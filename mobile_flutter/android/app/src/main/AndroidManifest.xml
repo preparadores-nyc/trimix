@@ -24,7 +24,7 @@
         </activity>
         <meta-data
             android:name="flutterEmbedding"
-            value="2" />
+            android:value="2" />
     </application>
     <queries>
         <intent>
