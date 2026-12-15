@@ -8,6 +8,9 @@ on:
       - '.github/workflows/build-android.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-android:
     name: Build Trimix Android APK & AAB
@@ -40,6 +43,7 @@ jobs:
         run: |
           flutter build appbundle --release
           flutter build apk --release
+          cp build/app/outputs/apk/release/app-release.apk Trimix-Android.apk
 
       - name: Upload Trimix Android AAB
         uses: actions/upload-artifact@v4
@@ -51,4 +55,15 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Trimix-Android-APK
-          path: mobile_flutter/build/app/outputs/apk/release/app-release.apk
+          path: mobile_flutter/Trimix-Android.apk
+
+      - name: Publish Public Latest APK Release for Web Download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Trimix Android App (Latest)
+          draft: false
+          prerelease: false
+          files: mobile_flutter/Trimix-Android.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

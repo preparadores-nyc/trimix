@@ -14,7 +14,8 @@ const {
   clearSessionCookies
 } = require('../src/vault/cryptoVault');
 const { listPlans, assertPlanAllowsAction, recommendPlanForSelection } = require('../src/plans/planCatalog');
-const { registerUser, loginUser, updateUserPlan } = require('../src/auth/userStore');
+const { registerUser, loginUser, activatePlanForUser, deleteUserAccount, upsertGoogleUser, upsertAppleUser } = require('../src/auth/userStore');
+const { verifyMercadoPagoSignature, parseExternalReference } = require('../src/billing/mercadoPago');
 const { analyzeConnectedPage } = require('../src/analyzer/pageAnalyzer');
 const { buildCreativeHtml, generateTrimixBatch } = require('../src/creative/trimixRenderer');
 const { app } = require('../src/server');
@@ -62,9 +63,23 @@ test('Public User Auth and Page Analyzer isolate tenants and generate tailored t
 
   const logged = loginUser({ email, password: 'Password123!' });
   assert.equal(logged.user.email, email);
+  assert.equal(logged.user.subscription.status, 'trial');
 
-  const upgraded = updateUserPlan(logged.user.id, 'pro');
-  assert.equal(upgraded.planId, 'pro');
+  const act = activatePlanForUser(logged.user.id, 'pro', { paymentRef: `REF-${Date.now()}`, billingType: 'subscription', autoRenew: true, amountClp: 34990 });
+  assert.equal(act.user.planId, 'pro');
+  assert.equal(act.user.autoRenew, true);
+
+  const g = upsertGoogleUser({ googleSub: 'g123', email: `g_${Date.now()}@trimix.cl`, name: 'Google User' });
+  assert.equal(g.user.authProvider, 'google');
+  const a = upsertAppleUser({ appleSub: 'a123', email: `a_${Date.now()}@trimix.cl`, name: 'Apple User' });
+  assert.equal(a.user.authProvider, 'apple');
+
+  deleteUserAccount(logged.user.id);
+  deleteUserAccount(g.user.id);
+  deleteUserAccount(a.user.id);
+
+  assert.deepEqual(parseExternalReference('usr_1::pro::chk_1'), { userId: 'usr_1', planId: 'pro', checkoutId: 'chk_1' });
+  assert.equal(verifyMercadoPagoSignature({ headers: {}, dataId: '123', secret: '' }), true);
 
   const analysis = await analyzeConnectedPage({
     platform: 'instagram',
@@ -114,6 +129,14 @@ test('Public API exposes plans, health, and never exposes internal brands', asyn
 
     const p = await fetch(`http://127.0.0.1:${port}/api/plans`).then((r) => r.json());
     assert.equal(p.plans.length, 4);
+
+    const cfg = await fetch(`http://127.0.0.1:${port}/api/auth/config`).then((r) => r.json());
+    assert.equal(cfg.appleAuthEnabled, true);
+    assert.equal(cfg.androidDownloadUrl, '/descargar-android');
+
+    const dl = await fetch(`http://127.0.0.1:${port}/descargar-android`, { redirect: 'manual' });
+    assert.equal(dl.status, 302);
+    assert.match(dl.headers.get('location'), /Trimix-Android\.apk/);
 
     const b = await fetch(`http://127.0.0.1:${port}/api/brands`).then((r) => r.json());
     assert.equal(JSON.stringify(b.brands).toLowerCase().includes('preparadores'), false);

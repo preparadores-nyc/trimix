@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 const String kDefaultTrimixApi = 'https://trimix-production.up.railway.app';
 
@@ -37,8 +40,9 @@ class TrimixHomeScreen extends StatefulWidget {
 
 class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerProviderStateMixin {
   int _tabIndex = 0;
-  String _apiBase = kDefaultTrimixApi;
+  final String _apiBase = kDefaultTrimixApi;
   String _token = '';
+  Map<String, dynamic> _authConfig = {};
   Map<String, dynamic>? _user;
   Map<String, dynamic>? _plan;
   List<dynamic> _plans = [];
@@ -102,18 +106,20 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
   Future<void> _bootstrap() async {
     final prefs = await SharedPreferences.getInstance();
     _token = prefs.getString('trimix_token') ?? '';
-    final customApi = prefs.getString('trimix_api');
-    if (customApi != null && customApi.isNotEmpty) _apiBase = customApi;
-    await Future.wait([_loadPlans(), _refreshSession()]);
+    await Future.wait([_loadConfigAndPlans(), _refreshSession()]);
   }
 
-  Future<void> _loadPlans() async {
+  Future<void> _loadConfigAndPlans() async {
     try {
-      final resp = await http.get(Uri.parse('$_apiBase/api/plans')).timeout(const Duration(seconds: 8));
-      final json = jsonDecode(resp.body) as Map<String, dynamic>;
-      if (json['ok'] == true && mounted) {
-        setState(() => _plans = (json['plans'] as List<dynamic>?) ?? []);
-      }
+      final cfgR = await http.get(Uri.parse('$_apiBase/api/auth/config')).timeout(const Duration(seconds: 8));
+      final plR = await http.get(Uri.parse('$_apiBase/api/plans')).timeout(const Duration(seconds: 8));
+      final cfgJ = jsonDecode(cfgR.body) as Map<String, dynamic>;
+      final plJ = jsonDecode(plR.body) as Map<String, dynamic>;
+      if (!mounted) return;
+      setState(() {
+        _authConfig = cfgJ;
+        if (plJ['ok'] == true) _plans = (plJ['plans'] as List<dynamic>?) ?? [];
+      });
     } catch (_) {}
   }
 
@@ -135,11 +141,72 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     } catch (_) {}
   }
 
+  Future<String?> _signInWithGoogle() async {
+    try {
+      final gs = GoogleSignIn(scopes: const ['email', 'profile']);
+      final acc = await gs.signIn();
+      if (acc == null) return 'Inicio con Google cancelado.';
+      final auth = await acc.authentication;
+      final resp = await http.post(
+        Uri.parse('$_apiBase/api/auth/google'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'idToken': auth.idToken, 'accessToken': auth.accessToken}),
+      );
+      final j = jsonDecode(resp.body) as Map<String, dynamic>;
+      if (j['ok'] == true) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('trimix_token', j['token'] as String);
+        _token = j['token'] as String;
+        await _refreshSession();
+        return null;
+      }
+      return (j['error'] ?? 'No se pudo iniciar con Google').toString();
+    } catch (e) {
+      return 'Error Google: $e';
+    }
+  }
+
+  Future<String?> _signInWithApple() async {
+    try {
+      final clientId = (_authConfig['appleClientId'] ?? 'cl.trimix.web').toString();
+      final redirectUri = (_authConfig['appleRedirectUri'] ?? '$_apiBase/api/auth/apple/callback').toString();
+      final cred = await SignInWithApple.getAppleIDCredential(
+        scopes: [AppleIDAuthorizationScopes.email, AppleIDAuthorizationScopes.fullName],
+        webAuthenticationOptions: WebAuthenticationOptions(
+          clientId: clientId,
+          redirectUri: Uri.parse(redirectUri),
+        ),
+      );
+      final resp = await http.post(
+        Uri.parse('$_apiBase/api/auth/apple'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'identityToken': cred.identityToken,
+          'givenName': cred.givenName,
+          'familyName': cred.familyName,
+          'email': cred.email,
+        }),
+      );
+      final j = jsonDecode(resp.body) as Map<String, dynamic>;
+      if (j['ok'] == true) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('trimix_token', j['token'] as String);
+        _token = j['token'] as String;
+        await _refreshSession();
+        return null;
+      }
+      return (j['error'] ?? 'No se pudo iniciar con Apple').toString();
+    } catch (e) {
+      return 'Error Apple: $e';
+    }
+  }
+
   Future<void> _openAccountDialog() async {
     final nameCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
     final passCtrl = TextEditingController();
     String errMsg = '';
+    final isLogged = _token.isNotEmpty && _user != null && _user!['email'] != null;
 
     await showDialog<void>(
       context: context,
@@ -150,11 +217,69 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (_user != null && _user!['email'] != null)
+                if (isLogged) ...[
                   Chip(label: Text('${_user!['email']} · ${(_plan?['name'] ?? 'Demo').toString()}')),
-                TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Nombre (al registrarte)')),
-                TextField(controller: emailCtrl, decoration: const InputDecoration(labelText: 'Correo electrónico')),
-                TextField(controller: passCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Contraseña')),
+                  const SizedBox(height: 12),
+                  OutlinedButton(
+                    onPressed: () async {
+                      await http.post(Uri.parse('$_apiBase/api/plans/sync-subscription'), headers: _headers());
+                      await _refreshSession();
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
+                    child: const Text('Sincronizar suscripción Mercado Pago'),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () async {
+                      await http.delete(Uri.parse('$_apiBase/api/auth/account'), headers: _headers());
+                      final prefs = await SharedPreferences.getInstance();
+                      await prefs.remove('trimix_token');
+                      _token = '';
+                      await _refreshSession();
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
+                    child: const Text('Eliminar mi cuenta', style: TextStyle(color: Colors.red)),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      final prefs = await SharedPreferences.getInstance();
+                      await prefs.remove('trimix_token');
+                      _token = '';
+                      await _refreshSession();
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
+                    child: const Text('Cerrar sesión'),
+                  ),
+                ] else ...[
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton(
+                      onPressed: () async {
+                        final err = await _signInWithGoogle();
+                        if (err == null && ctx.mounted) Navigator.pop(ctx);
+                        else setS(() => errMsg = err ?? '');
+                      },
+                      child: const Text('Continuar con Google'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF111827)),
+                      onPressed: () async {
+                        final err = await _signInWithApple();
+                        if (err == null && ctx.mounted) Navigator.pop(ctx);
+                        else setS(() => errMsg = err ?? '');
+                      },
+                      child: const Text('Continuar con Apple'),
+                    ),
+                  ),
+                  const Divider(height: 22),
+                  TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Nombre (al registrarte)')),
+                  TextField(controller: emailCtrl, decoration: const InputDecoration(labelText: 'Correo electrónico')),
+                  TextField(controller: passCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Contraseña')),
+                ],
                 if (errMsg.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
@@ -163,73 +288,75 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
               ],
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () async {
-                final resp = await http.post(
-                  Uri.parse('$_apiBase/api/auth/login'),
-                  headers: {'Content-Type': 'application/json'},
-                  body: jsonEncode({'email': emailCtrl.text.trim(), 'password': passCtrl.text}),
-                );
-                final j = jsonDecode(resp.body) as Map<String, dynamic>;
-                if (j['ok'] == true) {
-                  final prefs = await SharedPreferences.getInstance();
-                  await prefs.setString('trimix_token', j['token'] as String);
-                  _token = j['token'] as String;
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  await _refreshSession();
-                } else {
-                  setS(() => errMsg = (j['error'] ?? 'Error').toString());
-                }
-              },
-              child: const Text('Iniciar Sesión'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEC4899)),
-              onPressed: () async {
-                final resp = await http.post(
-                  Uri.parse('$_apiBase/api/auth/register'),
-                  headers: {'Content-Type': 'application/json'},
-                  body: jsonEncode({
-                    'name': nameCtrl.text.trim(),
-                    'email': emailCtrl.text.trim(),
-                    'password': passCtrl.text,
-                  }),
-                );
-                final j = jsonDecode(resp.body) as Map<String, dynamic>;
-                if (j['ok'] == true) {
-                  final prefs = await SharedPreferences.getInstance();
-                  await prefs.setString('trimix_token', j['token'] as String);
-                  _token = j['token'] as String;
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  await _refreshSession();
-                } else {
-                  setS(() => errMsg = (j['error'] ?? 'Error').toString());
-                }
-              },
-              child: const Text('Crear Cuenta'),
-            ),
-          ],
+          actions: isLogged
+              ? [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar'))]
+              : [
+                  TextButton(
+                    onPressed: () async {
+                      final resp = await http.post(
+                        Uri.parse('$_apiBase/api/auth/login'),
+                        headers: {'Content-Type': 'application/json'},
+                        body: jsonEncode({'email': emailCtrl.text.trim(), 'password': passCtrl.text}),
+                      );
+                      final j = jsonDecode(resp.body) as Map<String, dynamic>;
+                      if (j['ok'] == true) {
+                        final prefs = await SharedPreferences.getInstance();
+                        await prefs.setString('trimix_token', j['token'] as String);
+                        _token = j['token'] as String;
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        await _refreshSession();
+                      } else {
+                        setS(() => errMsg = (j['error'] ?? 'Error').toString());
+                      }
+                    },
+                    child: const Text('Entrar'),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEC4899)),
+                    onPressed: () async {
+                      final resp = await http.post(
+                        Uri.parse('$_apiBase/api/auth/register'),
+                        headers: {'Content-Type': 'application/json'},
+                        body: jsonEncode({'name': nameCtrl.text.trim(), 'email': emailCtrl.text.trim(), 'password': passCtrl.text}),
+                      );
+                      final j = jsonDecode(resp.body) as Map<String, dynamic>;
+                      if (j['ok'] == true) {
+                        final prefs = await SharedPreferences.getInstance();
+                        await prefs.setString('trimix_token', j['token'] as String);
+                        _token = j['token'] as String;
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        await _refreshSession();
+                      } else {
+                        setS(() => errMsg = (j['error'] ?? 'Error').toString());
+                      }
+                    },
+                    child: const Text('Crear Cuenta'),
+                  ),
+                ],
         ),
       ),
     );
   }
 
-  Future<void> _selectPlan(String planId) async {
+  Future<void> _checkoutPlanWithMercadoPago(String planId, String billingType) async {
     if (_token.isEmpty) {
       await _openAccountDialog();
       if (_token.isEmpty) return;
     }
     final resp = await http.post(
-      Uri.parse('$_apiBase/api/auth/plan'),
+      Uri.parse('$_apiBase/api/plans/checkout'),
       headers: _headers(),
-      body: jsonEncode({'planId': planId}),
+      body: jsonEncode({'planId': planId, 'billingType': billingType}),
     );
     final j = jsonDecode(resp.body) as Map<String, dynamic>;
     if (!mounted) return;
     if (j['ok'] == true) {
-      await _refreshSession();
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Plan actualizado a ${(j['plan']?['name'] ?? planId)}')));
+      final url = (j['checkoutUrl'] ?? j['initPoint'] ?? '').toString();
+      if (url.isNotEmpty) {
+        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      } else {
+        await _refreshSession();
+      }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text((j['error'] ?? 'Error').toString())));
     }
@@ -317,14 +444,14 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
       } else {
         setState(() {
           _busy = false;
-          _statusMsg = (j['error'] ?? 'Actualiza tu plan para continuar').toString();
+          _statusMsg = (j['error'] ?? 'Activa tu suscripción para continuar').toString();
           if (j['recommendedPlan'] != null) _tabIndex = 1;
         });
       }
     } catch (e) {
       setState(() {
         _busy = false;
-        _statusMsg = 'Error al conectar: $e';
+        _statusMsg = 'Error de conexión: $e';
       });
     }
   }
@@ -519,9 +646,9 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                 ? ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
-                      const Text('Elige tu Plan Trimix', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+                      const Text('Suscripción Mercado Pago', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
                       const SizedBox(height: 6),
-                      const Text('El valor depende de las redes que conectes y si incluyes Video Reels diarios.', style: TextStyle(color: Colors.black54)),
+                      const Text('Elige suscripción mensual automática o pago por 1 mes.', style: TextStyle(color: Colors.black54)),
                       const SizedBox(height: 14),
                       for (final p in _plans.where((x) => x['id'] != 'trial'))
                         Container(
@@ -549,13 +676,23 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                                   child: Text('✦ $f', style: const TextStyle(fontSize: 13)),
                                 ),
                               const SizedBox(height: 10),
-                              SizedBox(
-                                width: double.infinity,
-                                child: FilledButton(
-                                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF111827)),
-                                  onPressed: () => _selectPlan(p['id'] as String),
-                                  child: Text(_plan?['id'] == p['id'] ? 'Plan Activo' : 'Activar ${p['name']}'),
-                                ),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: FilledButton(
+                                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEC4899)),
+                                      onPressed: () => _checkoutPlanWithMercadoPago(p['id'] as String, 'subscription'),
+                                      child: const Text('Suscripción'),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: OutlinedButton(
+                                      onPressed: () => _checkoutPlanWithMercadoPago(p['id'] as String, 'one_time'),
+                                      child: const Text('1 Mes Único'),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),

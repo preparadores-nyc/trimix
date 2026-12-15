@@ -7,6 +7,8 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" href="/assets/trimix-symbol.png" />
   <link rel="stylesheet" href="/styles.css" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js" async defer></script>
 </head>
 <body>
   <div class="promo-bar">⚡ <span>NUEVO MOTOR 3D</span> · ANALIZA TU PÁGINA Y PUBLICA 3 HISTORIAS + 1 VIDEO REEL AL DÍA</div>
@@ -369,36 +371,82 @@
     </div>
   </section>
 
-  <!-- APP ANDROID PROMO -->
-  <section class="section-band" id="android-app" style="padding:46px 22px;background:linear-gradient(135deg,#fdf2f8 0%,#ede9fe 100%);">
-    <div style="max-width:1100px;margin:0 auto;display:grid;grid-template-columns:1fr auto;gap:24px;align-items:center;">
+  <!-- APP ANDROID DESCARGABLE (COMO EN ZARATE) -->
+  <section class="section-band" id="android-app" style="padding:54px 22px;background:linear-gradient(135deg,#fdf2f8 0%,#ede9fe 52%,#e0f2fe 100%);">
+    <div style="max-width:1160px;margin:0 auto;display:grid;grid-template-columns:1.15fr auto;gap:28px;align-items:center;">
       <div>
-        <span class="blk-tag pink">SOLO ANDROID DISPONIBLE AHORA</span>
-        <h2 style="font-size:34px;font-weight:900;margin-top:10px;">Lleva Trimix en tu celular Android</h2>
-        <p style="margin-top:8px;font-size:15px;color:#3f3f46;max-width:620px;">Conecta tu cuenta, analiza tu página, mira tus 3 Historias + 1 Video Reel con animación 3D y publica al instante desde tu teléfono.</p>
+        <span class="blk-tag pink">PRONTO EN GOOGLE PLAY · DESCARGA DIRECTA ANDROID (.APK)</span>
+        <h2 style="font-size:clamp(28px,4vw,40px);font-weight:900;margin-top:12px;letter-spacing:-0.8px;">Descarga Trimix en tu celular Android</h2>
+        <p style="margin-top:10px;font-size:15px;line-height:1.55;color:#27272a;max-width:640px;">Inicia sesión con Google, Apple o tu correo, conecta tu Instagram, Facebook o TikTok, analiza tu marca y publica <strong>3 Historias + 1 Video Reel</strong> en un toque desde tu teléfono.</p>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:20px;align-items:center;">
+          <a id="btnDlAndroid" class="btn-pill pink-grad" href="/descargar-android?src=web" download="Trimix-Android.apk">📱 DESCARGAR APP ANDROID (.APK) →</a>
+          <span style="font-size:12.5px;font-weight:800;color:#52525b;">v1.0 · Android 7+ · Sincronizada con tu cuenta</span>
+        </div>
       </div>
-      <img src="/assets/trimix-symbol.png" alt="App Android Trimix" style="width:128px;height:128px;filter:drop-shadow(0 18px 28px rgba(236,72,153,0.35));" />
+      <img src="/assets/trimix-symbol.png" alt="App Android Trimix" style="width:142px;height:142px;filter:drop-shadow(0 22px 32px rgba(236,72,153,0.38));" />
     </div>
   </section>
 
-  <!-- MODAL CUENTA / PLANES -->
+  <!-- MODAL CUENTA / PLANES / MERCADO PAGO / GOOGLE & APPLE -->
   <div id="authModal" class="modal-backdrop">
-    <div class="modal-box">
+    <div class="modal-box" style="max-width:480px;max-height:92vh;overflow-y:auto;">
       <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong style="font-size:20px;font-weight:900;">Tu Cuenta Trimix</strong>
+        <strong style="font-size:21px;font-weight:900;">Tu Cuenta Trimix</strong>
         <button id="btnCloseAuth" class="pill-nav" style="padding:4px 12px;">✕</button>
       </div>
       <div id="authUserBox" style="margin-top:12px;"></div>
-      <div class="form-grid" style="grid-template-columns:1fr;margin-top:12px;">
-        <div class="field"><label>Nombre (solo al registrarte)</label><input id="authName" type="text" placeholder="Tu nombre o empresa" /></div>
-        <div class="field"><label>Correo electrónico</label><input id="authEmail" type="email" placeholder="tu@correo.com" /></div>
-        <div class="field"><label>Contraseña</label><input id="authPass" type="password" placeholder="Mínimo 6 caracteres" /></div>
+
+      <div id="authLoggedOutForms">
+        <p style="font-size:13px;color:var(--muted);margin-top:8px;">Ingresa con Google, Apple o tu correo. Tienes <strong>10 días gratis</strong> para probar el analizador y vistas previas sin tarjeta.</p>
+        <div style="display:flex;flex-direction:column;gap:9px;margin-top:14px;">
+          <button id="btnGoogleAuth" type="button" class="btn-pill outline" style="justify-content:center;width:100%;">
+            <span style="font-weight:900;color:#ea4335;">G</span> Continuar con Google
+          </button>
+          <button id="btnAppleAuth" type="button" class="btn-pill black" style="justify-content:center;width:100%;">
+             Continuar con Apple
+          </button>
+        </div>
+        <div style="text-align:center;font-size:11.5px;font-weight:800;color:var(--muted);margin:14px 0 6px;">O CON TU CORREO ELECTRÓNICO</div>
+        <div class="form-grid" style="grid-template-columns:1fr;">
+          <div class="field"><label>Nombre (al registrarte)</label><input id="authName" type="text" placeholder="Tu nombre o empresa" /></div>
+          <div class="field"><label>Correo electrónico</label><input id="authEmail" type="email" placeholder="tu@correo.com" /></div>
+          <div class="field"><label>Contraseña</label><input id="authPass" type="password" placeholder="Mínimo 6 caracteres" /></div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;">
+          <button id="btnLogin" type="button" class="btn-pill black">Iniciar Sesión</button>
+          <button id="btnRegister" type="button" class="btn-pill pink-grad">Crear Cuenta Gratis</button>
+        </div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;">
-        <button id="btnLogin" class="btn-pill black">Iniciar Sesión</button>
-        <button id="btnRegister" class="btn-pill pink-grad">Crear Cuenta Gratis</button>
+
+      <div id="authLoggedInPanel" style="display:none;margin-top:14px;">
+        <div class="box-card" style="padding:16px;">
+          <div id="accountPlanSummary" style="font-size:13.5px;line-height:1.5;"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+            <a class="btn-pill outline" href="/descargar-android?src=perfil" download="Trimix-Android.apk" style="padding:9px 14px;font-size:11.5px;">📱 Descargar APK Android</a>
+            <button id="btnCancelSub" type="button" class="btn-pill outline" style="padding:9px 14px;font-size:11.5px;display:none;">Cancelar renovación</button>
+            <button id="btnDeleteAccount" type="button" class="pill-nav" style="border-color:#ef4444;color:#ef4444;font-size:11px;">Eliminar mi cuenta</button>
+          </div>
+        </div>
+        <div id="ordersHistoryBox" style="margin-top:12px;font-size:12.5px;color:var(--muted);"></div>
       </div>
+
       <div id="authMsg" style="margin-top:10px;font-size:12.5px;font-weight:700;color:var(--pink);"></div>
+    </div>
+  </div>
+
+  <!-- MODAL CHECKOUT MERCADO PAGO -->
+  <div id="checkoutModal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:460px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong style="font-size:20px;font-weight:900;">Suscripción Mercado Pago</strong>
+        <button id="btnCloseCheckout" class="pill-nav" style="padding:4px 12px;">✕</button>
+      </div>
+      <div id="checkoutPlanDetails" style="margin-top:12px;padding:14px;border-radius:16px;background:var(--pink-soft);border:1px solid var(--pink);"></div>
+      <div style="display:flex;flex-direction:column;gap:10px;margin-top:16px;">
+        <button id="btnPaySub" type="button" class="btn-pill pink-grad" style="justify-content:center;width:100%;">💳 Suscripción Mensual Automática →</button>
+        <button id="btnPayOnce" type="button" class="btn-pill black" style="justify-content:center;width:100%;">🧾 Pago Único por 1 Mes →</button>
+      </div>
+      <div id="checkoutMsg" style="margin-top:10px;font-size:12.5px;font-weight:700;color:var(--pink);"></div>
     </div>
   </div>
 

@@ -4,6 +4,7 @@ require('dotenv').config();
 
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const express = require('express');
 const multer = require('multer');
 const {
@@ -23,7 +24,8 @@ const {
   startDailyScheduler
 } = require('./jobs/scheduler');
 const { listPlans, getPlan, recommendPlanForSelection, assertPlanAllowsAction } = require('./plans/planCatalog');
-const { registerUser, loginUser, verifyToken, getUserById, sanitizeUser, updateUserPlan } = require('./auth/userStore');
+const userStore = require('./auth/userStore');
+const mercadoPago = require('./billing/mercadoPago');
 const { analyzeConnectedPage } = require('./analyzer/pageAnalyzer');
 const { submitTwoFactorCode } = require('./rpa/socialPublisher');
 
@@ -34,6 +36,15 @@ const PORT = Number(process.env.PORT || 3600);
 const LOGOS_DIR = path.join(DATA_DIR, 'logos');
 const DOCS_DIR = path.join(__dirname, '..', 'docs');
 fs.mkdirSync(LOGOS_DIR, { recursive: true });
+
+const MP_ACCESS_TOKEN = String(process.env.MP_ACCESS_TOKEN || '').trim();
+const MP_WEBHOOK_SECRET = String(process.env.MP_WEBHOOK_SECRET || '').trim();
+const GOOGLE_CLIENT_ID = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+const APPLE_CLIENT_ID = String(process.env.APPLE_CLIENT_ID || '').trim();
+const APPLE_BUNDLE_ID = String(process.env.APPLE_BUNDLE_ID || 'cl.trimix.app').trim();
+const PUBLIC_BASE_URL = String(process.env.PUBLIC_BASE_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : `http://localhost:${PORT}`)).replace(/\/+$/, '');
+const APPLE_REDIRECT_URI = String(process.env.APPLE_REDIRECT_URI || `${PUBLIC_BASE_URL}/api/auth/apple/callback`).trim();
+const ANDROID_APK_DOWNLOAD_URL = String(process.env.TRIMIX_ANDROID_APK_URL || 'https://github.com/preparadores-nyc/trimix/releases/latest/download/Trimix-Android.apk').trim();
 
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -47,16 +58,25 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '5mb' }));
 
 function resolveActor(req) {
-  const auth = verifyToken(req.headers.authorization || '');
+  const auth = userStore.verifyToken(req.headers.authorization || '');
   if (auth?.sub) {
-    const user = getUserById(auth.sub);
-    if (user) return { ownerId: user.id, user: sanitizeUser(user), isGuest: false };
+    const user = userStore.getUserById(auth.sub);
+    if (user) return { ownerId: user.id, user: userStore.sanitizeUser(user), isGuest: false };
   }
   return {
     ownerId: 'guest',
     user: { id: 'guest', name: 'Visitante', planId: 'trial', usage: { month: new Date().toISOString().slice(0, 7), batches: 0 } },
     isGuest: true
   };
+}
+
+function requireUser(req, res, next) {
+  const actor = resolveActor(req);
+  if (actor.isGuest) {
+    return res.status(401).json({ ok: false, error: 'Inicia sesión con Google, Apple o correo para continuar.' });
+  }
+  req.actor = actor;
+  next();
 }
 
 const uploadLogo = multer({
@@ -72,24 +92,47 @@ const uploadLogo = multer({
 });
 
 app.get('/health', (_req, res) => {
-  res.json({ ok: true, service: 'trimix', status: 'operational' });
+  res.json({
+    ok: true,
+    service: 'trimix',
+    status: 'operational',
+    mercadoPagoEnabled: Boolean(MP_ACCESS_TOKEN),
+    googleAuthEnabled: Boolean(GOOGLE_CLIENT_ID),
+    appleAuthEnabled: true
+  });
 });
 
-// Planes comerciales y recomendación dinámica
-app.get('/api/plans', (_req, res) => {
-  res.json({ ok: true, plans: listPlans() });
+// Descarga directa App Android (.apk) como en Zarate
+function handleAndroidApkDownload(_req, res) {
+  return res.redirect(302, ANDROID_APK_DOWNLOAD_URL);
+}
+app.get('/descargar-android', handleAndroidApkDownload);
+app.get('/api/download/android', handleAndroidApkDownload);
+app.post('/api/events/app-download', (_req, res) => res.json({ ok: true }));
+
+// Configuración OAuth pública (Google + Apple Sign-In)
+app.get('/api/auth/config', (_req, res) => {
+  const primaryGoogle = GOOGLE_CLIENT_ID.split(',').map((s) => s.trim()).filter(Boolean)[0] || null;
+  const primaryApple = APPLE_CLIENT_ID.split(',').map((s) => s.trim()).filter(Boolean)[0] || null;
+  res.json({
+    ok: true,
+    googleAuthEnabled: Boolean(primaryGoogle),
+    googleClientId: primaryGoogle,
+    appleAuthEnabled: true,
+    appleWebEnabled: Boolean(primaryApple),
+    appleClientId: primaryApple,
+    appleBundleId: APPLE_BUNDLE_ID,
+    appleRedirectUri: APPLE_REDIRECT_URI,
+    mercadoPagoEnabled: Boolean(MP_ACCESS_TOKEN),
+    androidDownloadUrl: '/descargar-android'
+  });
 });
 
-app.post('/api/plans/recommend', (req, res) => {
-  const rec = recommendPlanForSelection(req.body || {});
-  res.json({ ok: true, recommended: rec });
-});
-
-// Registro / Login de clientes Trimix
+// Autenticación Correo / Google / Apple / Eliminar Cuenta
 app.post('/api/auth/register', (req, res) => {
   try {
-    const result = registerUser(req.body || {});
-    res.json({ ok: true, ...result, plan: getPlan(result.user.planId) });
+    const result = userStore.registerUser(req.body || {});
+    res.status(201).json({ ok: true, ...result, plan: getPlan(result.user.planId) });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
   }
@@ -97,10 +140,118 @@ app.post('/api/auth/register', (req, res) => {
 
 app.post('/api/auth/login', (req, res) => {
   try {
-    const result = loginUser(req.body || {});
+    const result = userStore.loginUser(req.body || {});
     res.json({ ok: true, ...result, plan: getPlan(result.user.planId) });
   } catch (err) {
     res.status(401).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/auth/google', async (req, res) => {
+  try {
+    const idToken = String(req.body?.idToken || '').trim();
+    const accessToken = String(req.body?.accessToken || '').trim();
+    if (!idToken && !accessToken) return res.status(400).json({ ok: false, error: 'Falta token de Google.' });
+
+    let profile = null;
+    if (idToken) {
+      const gResp = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`, { signal: AbortSignal.timeout(10000) });
+      const info = await gResp.json();
+      if (!gResp.ok || !info.email) return res.status(401).json({ ok: false, error: 'Token de Google inválido.' });
+      const allowed = GOOGLE_CLIENT_ID.split(',').map((s) => s.trim()).filter(Boolean);
+      if (allowed.length && info.aud && !allowed.includes(info.aud)) {
+        return res.status(401).json({ ok: false, error: 'Token de Google no corresponde a Trimix.' });
+      }
+      profile = { googleSub: info.sub, email: info.email, name: info.name, picture: info.picture };
+    } else {
+      const gResp = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(10000)
+      });
+      const info = await gResp.json();
+      if (!gResp.ok || !info.email) return res.status(401).json({ ok: false, error: 'No se pudo validar sesión con Google.' });
+      profile = { googleSub: info.sub, email: info.email, name: info.name, picture: info.picture };
+    }
+
+    const result = userStore.upsertGoogleUser(profile);
+    return res.json({ ok: true, ...result, plan: getPlan(result.user.planId) });
+  } catch (err) {
+    return res.status(401).json({ ok: false, error: err.message });
+  }
+});
+
+let appleJwksCache = { keys: [], fetchedAt: 0 };
+async function getAppleJwks(force = false) {
+  if (!force && appleJwksCache.keys.length && (Date.now() - appleJwksCache.fetchedAt) < 3600000) return appleJwksCache.keys;
+  const r = await fetch('https://appleid.apple.com/auth/keys', { signal: AbortSignal.timeout(10000) });
+  const data = await r.json();
+  if (!Array.isArray(data?.keys) || !data.keys.length) throw new Error('Error leyendo llaves de Apple.');
+  appleJwksCache = { keys: data.keys, fetchedAt: Date.now() };
+  return data.keys;
+}
+
+function b64UrlDec(s) {
+  const pad = '='.repeat((4 - (s.length % 4)) % 4);
+  return Buffer.from((s + pad).replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+}
+
+async function verifyAppleIdentityToken(identityToken) {
+  const parts = String(identityToken || '').trim().split('.');
+  if (parts.length !== 3) throw new Error('Token de Apple malformado.');
+  const header = JSON.parse(b64UrlDec(parts[0]).toString('utf8'));
+  const payload = JSON.parse(b64UrlDec(parts[1]).toString('utf8'));
+  const signature = b64UrlDec(parts[2]);
+  if (!header.kid || header.alg !== 'RS256') throw new Error('Algoritmo de Apple no soportado.');
+
+  let keys = await getAppleJwks(false);
+  let jwk = keys.find((k) => k.kid === header.kid);
+  if (!jwk) {
+    keys = await getAppleJwks(true);
+    jwk = keys.find((k) => k.kid === header.kid);
+  }
+  if (!jwk) throw new Error('Llave pública de Apple no encontrada.');
+
+  const pubKey = crypto.createPublicKey({ key: jwk, format: 'jwk' });
+  const ok = crypto.verify('RSA-SHA256', Buffer.from(`${parts[0]}.${parts[1]}`, 'utf8'), pubKey, signature);
+  if (!ok) throw new Error('Firma de Apple inválida.');
+  if (payload.iss !== 'https://appleid.apple.com') throw new Error('Emisor de Apple inválido.');
+  if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000) - 30) throw new Error('Token de Apple expirado.');
+  return payload;
+}
+
+app.post('/api/auth/apple', async (req, res) => {
+  try {
+    const idTok = String(req.body?.identityToken || req.body?.idToken || '').trim();
+    if (!idTok) return res.status(400).json({ ok: false, error: 'Falta identityToken de Apple.' });
+    const claims = await verifyAppleIdentityToken(idTok);
+    const fullName = [req.body?.givenName, req.body?.familyName].map((s) => String(s || '').trim()).filter(Boolean).join(' ') || req.body?.name;
+    const result = userStore.upsertAppleUser({ appleSub: claims.sub, email: claims.email || req.body?.email || '', name: fullName });
+    return res.json({ ok: true, ...result, plan: getPlan(result.user.planId) });
+  } catch (err) {
+    return res.status(401).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/auth/apple/callback', express.urlencoded({ extended: false }), async (req, res) => {
+  try {
+    const idTok = String(req.body?.id_token || '').trim();
+    if (!idTok) return res.status(400).send('No se recibió autorización de Apple.');
+    const claims = await verifyAppleIdentityToken(idTok);
+    let parsedUser = {};
+    if (req.body?.user) try { parsedUser = JSON.parse(req.body.user); } catch {}
+    const fullName = [parsedUser?.name?.firstName, parsedUser?.name?.lastName].filter(Boolean).join(' ');
+    const result = userStore.upsertAppleUser({ appleSub: claims.sub, email: claims.email || parsedUser?.email || '', name: fullName });
+    const safeU = JSON.stringify(result.user).replace(/</g, '\\u003c');
+    const safeT = JSON.stringify(result.token).replace(/</g, '\\u003c');
+    return res.send(`<!doctype html><meta charset="utf-8"><script>
+      try { localStorage.setItem('trimix_token', ${safeT}); } catch (e) {}
+      if (window.opener && !window.opener.closed) {
+        try { window.opener.postMessage({ type: 'trimix_apple_auth', ok: true, user: ${safeU}, token: ${safeT} }, '*'); } catch (e) {}
+        window.close();
+      } else { window.location.replace('/'); }
+    </script><p>Sesión iniciada con Apple. Redirigiendo a Trimix...</p>`);
+  } catch (err) {
+    return res.status(401).send(`Error Apple Sign-In: ${String(err.message).replace(/</g, '&lt;')}`);
   }
 });
 
@@ -110,18 +261,124 @@ app.get('/api/auth/me', (req, res) => {
     ok: true,
     isGuest: actor.isGuest,
     user: actor.user,
-    plan: getPlan(actor.user.planId)
+    plan: getPlan(actor.user.planId),
+    orders: actor.isGuest ? [] : userStore.getUserOrders(actor.user.id)
   });
 });
 
-app.post('/api/auth/plan', (req, res) => {
-  const actor = resolveActor(req);
-  if (actor.isGuest) return res.status(401).json({ ok: false, error: 'Inicia sesión o crea tu cuenta gratis para activar un plan.' });
+function handleDeleteAccount(req, res) {
+  userStore.deleteUserAccount(req.actor.user.id);
+  res.json({ ok: true, message: 'Tu cuenta Trimix ha sido eliminada.' });
+}
+app.delete('/api/auth/account', requireUser, handleDeleteAccount);
+app.post('/api/auth/delete-account', requireUser, handleDeleteAccount);
+
+// Planes y Suscripciones Mercado Pago Chile
+app.get('/api/plans', (_req, res) => {
+  res.json({ ok: true, plans: listPlans(), mercadoPagoEnabled: Boolean(MP_ACCESS_TOKEN) });
+});
+
+app.post('/api/plans/recommend', (req, res) => {
+  res.json({ ok: true, recommended: recommendPlanForSelection(req.body || {}) });
+});
+
+app.post('/api/plans/checkout', requireUser, async (req, res) => {
+  const planId = String(req.body?.planId || '').trim();
+  const billingType = req.body?.billingType === 'one_time' ? 'one_time' : 'subscription';
+  const plan = listPlans().find((p) => p.id === planId && p.priceClp > 0);
+  if (!plan) return res.status(404).json({ ok: false, error: 'Plan de pago no encontrado.' });
+
+  if (!MP_ACCESS_TOKEN) {
+    const allowMock = process.env.ALLOW_MOCK_CHECKOUT === 'true' && process.env.NODE_ENV !== 'production';
+    if (!allowMock) {
+      return res.status(503).json({
+        ok: false,
+        code: 'PAYMENTS_NOT_CONFIGURED',
+        error: 'Pasarela Mercado Pago pendiente de activación en el servidor.'
+      });
+    }
+    const activated = userStore.activatePlanForUser(req.actor.user.id, plan.id, {
+      paymentRef: `TRIMIX-DEV-${Date.now()}`,
+      billingType,
+      autoRenew: billingType === 'subscription',
+      amountClp: plan.priceClp
+    });
+    return res.json({ ok: true, mode: 'instant_sandbox', user: activated.user, plan: getPlan(plan.id) });
+  }
+
   try {
-    const user = updateUserPlan(actor.user.id, req.body?.planId);
-    res.json({ ok: true, user, plan: getPlan(user.planId) });
+    const origin = String(req.headers.origin || '').replace(/\/+$/, '');
+    const returnBase = origin && origin.startsWith('https://') ? origin : PUBLIC_BASE_URL;
+    const session = await mercadoPago.createPlanCheckoutSession({
+      user: req.actor.user,
+      plan,
+      billingType,
+      returnBase,
+      webhookUrl: `${PUBLIC_BASE_URL}/api/mp-webhook`,
+      accessToken: MP_ACCESS_TOKEN,
+      store: userStore
+    });
+    return res.json({ ok: true, ...session });
   } catch (err) {
-    res.status(400).json({ ok: false, error: err.message });
+    return res.status(502).json({ ok: false, error: err.message });
+  }
+});
+
+async function handleSyncSubscription(req, res) {
+  if (!MP_ACCESS_TOKEN) return res.json({ ok: true, user: req.actor.user, synced: false });
+  const preapprovalId = String(req.query?.preapproval_id || req.body?.preapproval_id || req.actor.user.mpPreapprovalId || '').trim();
+  const paymentId = String(req.query?.payment_id || req.query?.collection_id || req.body?.payment_id || '').trim();
+  const plans = listPlans();
+
+  try {
+    let outcome = null;
+    if (preapprovalId) {
+      outcome = await mercadoPago.reconcilePreapprovalFromMp({ preapprovalId, expectedUserId: req.actor.user.id, accessToken: MP_ACCESS_TOKEN, store: userStore, plans });
+    }
+    if (paymentId) {
+      outcome = await mercadoPago.reconcilePaymentFromMp({ paymentId, expectedUserId: req.actor.user.id, accessToken: MP_ACCESS_TOKEN, store: userStore, plans });
+    }
+    const fresh = userStore.sanitizeUser(userStore.getUserById(req.actor.user.id));
+    return res.json({ ok: true, synced: true, outcome, user: fresh, plan: getPlan(fresh?.planId) });
+  } catch (err) {
+    return res.status(502).json({ ok: false, error: err.message });
+  }
+}
+app.get('/api/plans/verify-return', requireUser, handleSyncSubscription);
+app.post('/api/plans/sync-subscription', requireUser, handleSyncSubscription);
+
+app.post('/api/plans/cancel-subscription', requireUser, async (req, res) => {
+  const user = userStore.getUserById(req.actor.user.id);
+  if (!user) return res.status(404).json({ ok: false, error: 'Usuario no encontrado.' });
+  if (user.mpPreapprovalId && MP_ACCESS_TOKEN) {
+    await mercadoPago.cancelPreapprovalOnMp({ preapprovalId: user.mpPreapprovalId, accessToken: MP_ACCESS_TOKEN }).catch(() => {});
+  }
+  const updated = userStore.updateSubscriptionStatusFromMp({
+    userId: user.id,
+    preapprovalId: user.mpPreapprovalId || null,
+    status: 'cancelled',
+    reason: 'Suscripción cancelada por el usuario.'
+  });
+  return res.json({ ok: true, user: updated, message: 'Renovación automática cancelada.' });
+});
+
+app.post('/api/mp-webhook', async (req, res) => {
+  try {
+    const eventType = String(req.body?.type || req.query?.topic || req.query?.type || 'payment').toLowerCase();
+    const dataId = String(req.body?.data?.id || req.query?.['data.id'] || req.query?.id || '').trim();
+    if (!MP_ACCESS_TOKEN || !dataId) return res.sendStatus(200);
+    if (!mercadoPago.verifyMercadoPagoSignature({ headers: req.headers, dataId, secret: MP_WEBHOOK_SECRET })) {
+      return res.status(401).json({ ok: false, error: 'Invalid Mercado Pago signature' });
+    }
+    const plans = listPlans();
+    if (eventType.includes('preapproval')) {
+      await mercadoPago.reconcilePreapprovalFromMp({ preapprovalId: dataId, accessToken: MP_ACCESS_TOKEN, store: userStore, plans });
+    } else {
+      await mercadoPago.reconcilePaymentFromMp({ paymentId: dataId, accessToken: MP_ACCESS_TOKEN, store: userStore, plans });
+    }
+    return res.sendStatus(200);
+  } catch {
+    return res.sendStatus(200);
   }
 });
 
@@ -230,7 +487,6 @@ app.post('/api/brands/:brandId/schedule', (req, res) => {
   res.json({ ok: true, schedule: updated.schedule });
 });
 
-// Ejecución de generación y publicación
 app.post('/api/jobs/run', (req, res) => {
   try {
     const actor = resolveActor(req);

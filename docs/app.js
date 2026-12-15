@@ -2,10 +2,13 @@
 
 const API_BASE = window.TRIMIX_API_BASE || '';
 let authToken = localStorage.getItem('trimix_token') || '';
+let authConfig = {};
+let plansList = [];
 let currentUser = null;
 let currentPlan = null;
 let brands = [];
 let activeBrandId = '';
+let selectedCheckoutPlanId = 'pro';
 let currentJobId = null;
 let pollTimer = null;
 
@@ -24,12 +27,13 @@ async function api(path, opts = {}) {
   if (!res.ok || json.ok === false) {
     const err = new Error(json.error || `Error ${res.status}`);
     err.recommendedPlan = json.recommendedPlan;
+    err.code = json.code;
     throw err;
   }
   return json;
 }
 
-// Efecto 3D interactivo al mover el mouse sobre el Hero
+// Efecto 3D interactivo en Hero
 const wrap3d = $('hero3dWrap');
 const stage3d = $('hero3dStage');
 if (wrap3d && stage3d) {
@@ -80,25 +84,45 @@ async function refreshRecommendedPlan() {
   } catch {}
 }
 
-['chkIg', 'chkFb', 'chkTk'].forEach((id) => {
-  $(id).addEventListener('change', refreshRecommendedPlan);
-});
+['chkIg', 'chkFb', 'chkTk'].forEach((id) => $(id).addEventListener('change', refreshRecommendedPlan));
 
 async function refreshSessionAndBrands() {
-  const me = await api('/api/auth/me');
+  const [cfgRes, plansRes, me] = await Promise.all([
+    api('/api/auth/config').catch(() => ({})),
+    api('/api/plans').catch(() => ({ plans: [] })),
+    api('/api/auth/me')
+  ]);
+  authConfig = cfgRes || {};
+  plansList = plansRes.plans || [];
   currentUser = me.user;
   currentPlan = me.plan;
 
   const planLabel = `${currentPlan.name}${currentUser && !me.isGuest ? ` · ${currentUser.name}` : ''}`;
   $('navPlanBadge').textContent = currentPlan.name;
   $('studioPlanChip').textContent = `Plan: ${planLabel}`;
-  $('authUserBox').innerHTML = me.isGuest
-    ? `<span class="badge warn">Modo Visitante (Demo Gratis)</span>`
-    : `<span class="badge ok">Conectado: ${currentUser.email} · Plan ${currentPlan.name}</span> <button id="btnLogout" class="pill-nav" style="margin-left:8px;padding:4px 10px;">Salir</button>`;
+  $('btnOpenAuth').textContent = me.isGuest ? 'Mi Cuenta' : currentUser.name.split(' ')[0];
 
-  const lo = $('btnLogout');
-  if (lo) {
-    lo.addEventListener('click', async () => {
+  if (me.isGuest) {
+    $('authUserBox').innerHTML = `<span class="badge warn">Modo Visitante (10 días de prueba al registrarte)</span>`;
+    $('authLoggedOutForms').style.display = 'block';
+    $('authLoggedInPanel').style.display = 'none';
+  } else {
+    const sub = currentUser.subscription || {};
+    $('authUserBox').innerHTML = `<span class="badge ok">${currentUser.email}</span> <button id="btnLogout" class="pill-nav" style="margin-left:8px;padding:4px 10px;">Cerrar sesión</button>`;
+    $('authLoggedOutForms').style.display = 'none';
+    $('authLoggedInPanel').style.display = 'block';
+    $('accountPlanSummary').innerHTML = `
+      <strong>Plan activo:</strong> ${currentPlan.name} (${currentPlan.billingLabel})<br/>
+      <strong>Estado suscripción:</strong> ${sub.status || 'trial'} (${sub.daysRemaining || 0} días restantes)<br/>
+      <strong>Lotes este mes:</strong> ${currentUser.usage?.batches || 0} / ${currentPlan.monthlyBatches}
+    `;
+    $('btnCancelSub').style.display = currentUser.autoRenew ? 'inline-flex' : 'none';
+    const ords = me.orders || [];
+    $('ordersHistoryBox').innerHTML = ords.length
+      ? `<strong>Últimos pagos:</strong><br/>` + ords.slice(0, 4).map((o) => `• ${o.planId.toUpperCase()} — $${Number(o.amountClp || 0).toLocaleString('es-CL')} CLP (${new Date(o.createdAt).toLocaleDateString('es-CL')})`).join('<br/>')
+      : 'Sin pagos registrados aún.';
+
+    $('btnLogout')?.addEventListener('click', async () => {
       authToken = '';
       localStorage.removeItem('trimix_token');
       await refreshSessionAndBrands();
@@ -107,9 +131,7 @@ async function refreshSessionAndBrands() {
 
   const res = await api('/api/brands');
   brands = res.brands || [];
-  if (!brands.some((b) => b.id === activeBrandId) && brands[0]) {
-    activeBrandId = brands[0].id;
-  }
+  if (!brands.some((b) => b.id === activeBrandId) && brands[0]) activeBrandId = brands[0].id;
   $('brandSelect').innerHTML = brands
     .map((b) => `<option value="${b.id}" ${b.id === activeBrandId ? 'selected' : ''}>${b.name}</option>`)
     .join('');
@@ -134,23 +156,119 @@ $('brandSelect').addEventListener('change', (e) => {
   refreshSessionAndBrands();
 });
 
-// Elegir Plan desde la grilla 3D
+// Abrir Checkout Mercado Pago para un Plan
+function openCheckoutForPlan(planId) {
+  if (!authToken) {
+    $('authModal').classList.add('open');
+    $('authMsg').textContent = 'Inicia sesión con Google, Apple o correo para suscribir este plan.';
+    return;
+  }
+  const p = plansList.find((x) => x.id === planId) || { id: planId, name: planId, billingLabel: '' };
+  selectedCheckoutPlanId = p.id;
+  $('checkoutPlanDetails').innerHTML = `
+    <strong style="font-size:17px;">${p.name}</strong><br/>
+    <span style="font-size:14px;font-weight:800;color:var(--pink);">${p.billingLabel}</span>
+    <div style="font-size:12px;color:var(--muted);margin-top:4px;">Pago seguro con Mercado Pago Chile (Tarjeta, Débito o Suscripción mensual).</div>
+  `;
+  $('checkoutMsg').textContent = '';
+  $('checkoutModal').classList.add('open');
+}
+
 document.querySelectorAll('.btn-choose-plan').forEach((btn) => {
-  btn.addEventListener('click', async () => {
-    const planId = btn.dataset.plan;
-    if (!authToken) {
-      $('authModal').classList.add('open');
-      $('authMsg').textContent = 'Crea tu cuenta gratis o inicia sesión para activar este plan.';
+  btn.addEventListener('click', () => openCheckoutForPlan(btn.dataset.plan));
+});
+
+$('btnCloseCheckout').addEventListener('click', () => $('checkoutModal').classList.remove('open'));
+
+async function startMpCheckout(billingType) {
+  $('checkoutMsg').textContent = 'Conectando con Mercado Pago Chile...';
+  try {
+    const res = await api('/api/plans/checkout', {
+      method: 'POST',
+      body: JSON.stringify({ planId: selectedCheckoutPlanId, billingType })
+    });
+    if (res.initPoint || res.checkoutUrl) {
+      window.location.href = res.initPoint || res.checkoutUrl;
       return;
     }
-    try {
-      await api('/api/auth/plan', { method: 'POST', body: JSON.stringify({ planId }) });
-      await refreshSessionAndBrands();
-      document.getElementById('estudio').scrollIntoView({ behavior: 'smooth' });
-    } catch (err) {
-      alert(err.message);
+    $('checkoutModal').classList.remove('open');
+    await refreshSessionAndBrands();
+  } catch (err) {
+    $('checkoutMsg').textContent = `⚠️ ${err.message}`;
+  }
+}
+
+$('btnPaySub').addEventListener('click', () => startMpCheckout('subscription'));
+$('btnPayOnce').addEventListener('click', () => startMpCheckout('one_time'));
+
+// Google Sign-In y Apple Sign-In (estilo Zarate)
+$('btnGoogleAuth').addEventListener('click', () => {
+  if (!authConfig.googleAuthEnabled || !authConfig.googleClientId || !window.google?.accounts?.oauth2) {
+    $('authMsg').textContent = 'Acceso rápido con Google pendiente de Client ID; puedes crear tu cuenta abajo con correo.';
+    return;
+  }
+  const client = window.google.accounts.oauth2.initTokenClient({
+    client_id: authConfig.googleClientId,
+    scope: 'openid email profile',
+    callback: async (tokenResponse) => {
+      if (!tokenResponse?.access_token) return;
+      try {
+        const res = await api('/api/auth/google', {
+          method: 'POST',
+          body: JSON.stringify({ accessToken: tokenResponse.access_token })
+        });
+        authToken = res.token;
+        localStorage.setItem('trimix_token', authToken);
+        $('authModal').classList.remove('open');
+        await refreshSessionAndBrands();
+      } catch (err) {
+        $('authMsg').textContent = err.message;
+      }
     }
   });
+  client.requestAccessToken();
+});
+
+window.addEventListener('message', async (evt) => {
+  if (evt.data?.type === 'trimix_apple_auth' && evt.data.ok && evt.data.token) {
+    authToken = evt.data.token;
+    localStorage.setItem('trimix_token', authToken);
+    $('authModal').classList.remove('open');
+    await refreshSessionAndBrands();
+  }
+});
+
+$('btnAppleAuth').addEventListener('click', async () => {
+  if (!authConfig.appleWebEnabled || !authConfig.appleClientId || !window.AppleID?.auth) {
+    $('authMsg').textContent = 'Acceso con Apple web listo al configurar Services ID; usa Google o correo por ahora.';
+    return;
+  }
+  try {
+    window.AppleID.auth.init({
+      clientId: authConfig.appleClientId,
+      scope: 'name email',
+      redirectURI: authConfig.appleRedirectUri,
+      usePopup: true
+    });
+    const data = await window.AppleID.auth.signIn();
+    const idToken = data?.authorization?.id_token;
+    if (!idToken) return;
+    const res = await api('/api/auth/apple', {
+      method: 'POST',
+      body: JSON.stringify({
+        identityToken: idToken,
+        givenName: data?.user?.name?.firstName,
+        familyName: data?.user?.name?.lastName,
+        email: data?.user?.email
+      })
+    });
+    authToken = res.token;
+    localStorage.setItem('trimix_token', authToken);
+    $('authModal').classList.remove('open');
+    await refreshSessionAndBrands();
+  } catch (err) {
+    $('authMsg').textContent = err.message || 'No se completó Apple Sign-In.';
+  }
 });
 
 $('btnOpenAuth').addEventListener('click', () => $('authModal').classList.add('open'));
@@ -193,6 +311,23 @@ $('btnLogin').addEventListener('click', async () => {
   }
 });
 
+$('btnCancelSub').addEventListener('click', async () => {
+  if (!confirm('¿Cancelar la renovación automática de tu plan en Mercado Pago?')) return;
+  const res = await api('/api/plans/cancel-subscription', { method: 'POST' });
+  $('authMsg').textContent = res.message || 'Suscripción cancelada.';
+  await refreshSessionAndBrands();
+});
+
+$('btnDeleteAccount').addEventListener('click', async () => {
+  if (!confirm('¿Eliminar permanentemente tu cuenta Trimix y tus datos?')) return;
+  await api('/api/auth/account', { method: 'DELETE' });
+  authToken = '';
+  localStorage.removeItem('trimix_token');
+  $('authModal').classList.remove('open');
+  await refreshSessionAndBrands();
+});
+
+// Guardar conexiones, Analizador y Publicación 3+1
 $('btnSaveCreds').addEventListener('click', async () => {
   try {
     await api(`/api/brands/${activeBrandId}/credentials`, {
@@ -242,7 +377,7 @@ $('btnAnalyze').addEventListener('click', async () => {
         whatsapp: $('anWa').value.trim()
       })
     });
-    $('analyzeResult').innerHTML = `✅ <strong>${res.analyzed.name}</strong> analizada con éxito. Se generaron 3 temas personalizados listos para tus Historias y Reel.`;
+    $('analyzeResult').innerHTML = `✅ <strong>${res.analyzed.name}</strong> analizada con éxito. Se generaron 3 temas personalizados listos.`;
     await refreshSessionAndBrands();
     document.querySelector('[data-stab="generar"]').click();
   } catch (err) {
@@ -290,10 +425,8 @@ async function pollJob(jobId) {
     $('consoleBox').innerHTML = (job.logs || []).map((l) => `<div>${l}</div>`).join('');
     $('consoleBox').scrollTop = $('consoleBox').scrollHeight;
     $('jobStatusLine').textContent = job.status === 'completed' ? '✅ ¡Contenido listo!' : `Estado: ${job.status.toUpperCase()}`;
-
     if (job.manifest) renderBatchPreviews(job);
     $('twoFaModal').classList.toggle('open', job.status === 'waiting_2fa');
-
     if (job.status === 'running' || job.status === 'waiting_2fa') {
       pollTimer = setTimeout(() => pollJob(jobId), 2000);
     } else {
@@ -322,9 +455,7 @@ async function launchJob(mode) {
     $('consoleBox').textContent = err.message;
     $('btnPreview').disabled = false;
     $('btnPublish').disabled = false;
-    if (err.recommendedPlan) {
-      document.getElementById('planes').scrollIntoView({ behavior: 'smooth' });
-    }
+    if (err.recommendedPlan) openCheckoutForPlan(err.recommendedPlan);
   }
 }
 
@@ -343,11 +474,7 @@ $('btnSaveSchedule').addEventListener('click', async () => {
   try {
     await api(`/api/brands/${activeBrandId}/schedule`, {
       method: 'POST',
-      body: JSON.stringify({
-        enabled: $('schedEnabled').value === 'true',
-        time: $('schedTime').value,
-        targets: selectedChannels()
-      })
+      body: JSON.stringify({ enabled: $('schedEnabled').value === 'true', time: $('schedTime').value, targets: selectedChannels() })
     });
     $('schedMsg').textContent = '✅ Horario diario activado.';
   } catch (err) {
@@ -393,5 +520,24 @@ $('btnNewBrand').addEventListener('click', async () => {
   }
 });
 
-refreshRecommendedPlan();
-refreshSessionAndBrands().catch(() => {});
+// Registrar descarga APK y verificar retorno automático de Mercado Pago
+$('btnDlAndroid')?.addEventListener('click', () => {
+  fetch(`${API_BASE}/api/events/app-download`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ platform: 'ANDROID_APK', source: 'landing' })
+  }).catch(() => {});
+});
+
+(async () => {
+  await refreshRecommendedPlan();
+  await refreshSessionAndBrands().catch(() => {});
+  const qs = new URLSearchParams(window.location.search);
+  if (qs.get('mp_status') && authToken) {
+    const preId = qs.get('preapproval_id') || '';
+    const payId = qs.get('payment_id') || qs.get('collection_id') || '';
+    await api(`/api/plans/verify-return?preapproval_id=${encodeURIComponent(preId)}&payment_id=${encodeURIComponent(payId)}`).catch(() => {});
+    await refreshSessionAndBrands().catch(() => {});
+    window.history.replaceState({}, '', '/');
+  }
+})();
