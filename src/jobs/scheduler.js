@@ -6,188 +6,91 @@ const crypto = require('node:crypto');
 const { DATA_DIR } = require('../vault/cryptoVault');
 const { generateTrimixBatch } = require('../creative/trimixRenderer');
 const { publishToMetaSuiteHeadless, publishToTikTokHeadless } = require('../rpa/socialPublisher');
+const { getPlan, assertPlanAllowsAction } = require('../plans/planCatalog');
+const { getUserById, incrementUserUsage } = require('../auth/userStore');
 
 const STATE_FILE = path.join(DATA_DIR, 'trimix-state.json');
 const BATCHES_DIR = path.join(DATA_DIR, 'batches');
 
-function defaultBrands() {
+function defaultBrands(ownerId = 'guest') {
   return [
     {
-      id: 'preparadores-nyc',
-      name: 'Preparadores NYC Chile',
-      shortBadge: 'ÚNICOS EN CHILE',
-      uniqueBadge: 'ÚNICOS EN CHILE CON ESTE SOFTWARE',
-      pillWin: '$0 adelantado · Menos de 2 min',
-      website: 'preparadoresnyc.com',
-      whatsapp: '+56 9 3368 6427',
-      logoUrl: 'https://49659256.fs1.hubspotusercontent-na1.net/hubfs/49659256/PDFS/LOGOS%20AFP/logo%20miniatura%20preparadores%20nyc.png',
+      id: ownerId === 'guest' ? 'marca-demo' : `marca-${ownerId.slice(-6)}`,
+      ownerId,
+      name: 'Tu Marca Aquí',
+      shortBadge: 'AUTOMATIZADO 24/7',
+      uniqueBadge: 'TU MARCA · AUTOMATIZADO 24/7',
+      pillWin: 'Rápido · Claro · Sin esperas',
+      website: 'tumarca.cl',
+      whatsapp: '+56 9 0000 0000',
+      logoUrl: '/assets/trimix-symbol.png',
       palette: 'nycCoral',
       schedule: {
         enabled: false,
         time: '11:00',
         timezone: 'America/Santiago',
-        targets: ['facebook', 'instagram', 'tiktok'],
+        targets: ['instagram', 'facebook'],
         lastRunDate: null
       },
       topics: [
         {
-          slug: 'paquete-arriendo',
-          tag: 'ARRIENDOS CHILE · PACK COMPLETO',
-          headline: 'Tu paquete de arriendo',
+          slug: 'servicio-estrella',
+          tag: 'NUEVO LANZAMIENTO · 24/7',
+          headline: 'Resultados reales',
           accent: 'en menos de 2 min',
-          painUser: '@buscando_depto',
-          painMsg: 'Me piden mil papeles y en otros lados cobran antes.',
-          painPill: 'Horas perdidas · Piden abono previo',
-          winUser: '@arriendo_aprobado',
-          winMsg: '¡Revisé todo gratis y lo enviaron en 2 minutos! 🙌',
-          panelTitle: 'PAQUETE ARRIENDO AUTOMÁTICO',
-          ctaLabel: 'VER VISTA PREVIA GRATIS',
-          ctaUrl: 'preparadoresnyc.com/chile/',
-          palette: 'nycRoyal',
-          cards: [
-            { icon: '📄', title: '6 Liquidaciones', desc: 'Cálculo legal chileno exacto', tag: 'LISTO', time: '0:30 min' },
-            { icon: '🏛️', title: '12 Cotizaciones AFP', desc: 'Todas las AFP ordenadas', tag: 'PDF REAL', time: '1:10 min' },
-            { icon: '✍️', title: 'Contrato + DICOM', desc: 'Listo para presentar', tag: '$0 ANTES', time: '1:45 min' }
-          ]
-        },
-        {
-          slug: 'edita-tu-documento',
-          tag: 'EXCLUSIVO · CUALQUIER PDF',
-          headline: 'Edita tu propio PDF',
-          accent: '100% idéntico',
-          painUser: '@cliente_urgente',
-          painMsg: 'Al editar mi PDF se descuadra todo el formato.',
-          painPill: 'Se rompen tablas y tipografías',
+          painUser: '@cliente_actual',
+          painMsg: 'Tardan horas en responder y todo es súper lento.',
+          painPill: 'Respuestas lentas y procesos manuales',
           winUser: '@cliente_feliz',
-          winMsg: '¡Quedó idéntico al original y llegó en 2 min! ✨',
-          panelTitle: 'EDITOR QUIRÚRGICO 1:1',
-          ctaLabel: 'EDITAR MI PDF AHORA',
-          ctaUrl: 'preparadoresnyc.com/servicios/edita-tu-documento.html',
+          winMsg: '¡Súper rápido, claro y directo al grano! 💖',
+          panelTitle: 'PANEL INTELIGENTE 24/7',
+          ctaLabel: 'CONOCER MÁS AHORA',
+          ctaUrl: 'tumarca.cl',
           palette: 'nycCoral',
           cards: [
-            { icon: '📎', title: 'Sube 1 a 6 archivos', desc: 'PDF multipágina o foto', tag: '24/7', time: '0:20 min' },
-            { icon: '✨', title: 'Diseño 1:1 intacto', desc: 'Firmas, logos y tablas reales', tag: 'ÚNICOS', time: '1:05 min' },
-            { icon: '👀', title: 'Revisas primero', desc: 'Sin transferir por adelantado', tag: '$0 ANTES', time: '1:50 min' }
+            { icon: '⚡', title: 'Atención inmediata', desc: 'Sin filas ni esperas', tag: 'RÁPIDO', time: '< 2 min' },
+            { icon: '💎', title: 'Calidad garantizada', desc: 'Diseño y servicio premium', tag: 'TOP', time: '24/7' },
+            { icon: '📲', title: 'Directo a tu móvil', desc: '100% digital y simple', tag: 'ONLINE', time: 'AHORA' }
           ]
         },
         {
-          slug: 'carpeta-tributaria',
-          tag: 'SII CHILE · EMPRESAS Y HONORARIOS',
-          headline: 'Tu Carpeta Tributaria',
-          accent: 'lista al instante',
-          painUser: '@pyme_chile',
-          painMsg: 'El banco me pide la carpeta hoy y nadie responde.',
-          painPill: 'Esperas eternas · Piden depósito',
-          winUser: '@empresa_ok',
-          winMsg: '¡36 F29 y 3 F22 cuadrados en menos de 2 min! 🚀',
-          panelTitle: 'GENERADOR TRIBUTARIO SII',
-          ctaLabel: 'SOLICITAR CARPETA SII',
-          ctaUrl: 'preparadoresnyc.com/servicios/carpeta-tributaria.html',
+          slug: 'confianza-cliente',
+          tag: 'CLIENTES VERIFICADOS',
+          headline: 'Olvídate de esperar',
+          accent: 'por una respuesta',
+          painUser: '@buscando_opcion',
+          painMsg: 'Escribo a mil lugares y nadie responde claro.',
+          painPill: 'Sin seguimiento ni claridad',
+          winUser: '@cliente_vip',
+          winMsg: '¡Me atendieron al instante y sin complicaciones! ✨',
+          panelTitle: 'EXPERIENCIA SIN FRICCIÓN',
+          ctaLabel: 'PROBAR HOY MISMO',
+          ctaUrl: 'tumarca.cl',
           palette: 'nycIndigo',
           cards: [
-            { icon: '📊', title: '36 F29 + 3 F22', desc: 'Cuadratura mensual exacta', tag: 'EXACTO', time: '0:40 min' },
-            { icon: '📑', title: 'Regular o Honorarios', desc: '1ª y 2ª Categoría Chile', tag: 'PDF REAL', time: '1:15 min' },
-            { icon: '⚡', title: 'Envío automático', desc: '$0 adelantado · Ves primero', tag: '< 2 MIN', time: '1:50 min' }
+            { icon: '🎯', title: 'Todo en 1 clic', desc: 'Proceso guiado paso a paso', tag: 'FÁCIL', time: '0:30 min' },
+            { icon: '🛡️', title: 'Compra transparente', desc: 'Sabes todo desde el inicio', tag: 'SEGURO', time: '100%' },
+            { icon: '🚀', title: 'Entrega el mismo día', desc: 'Velocidad garantizada', tag: 'EXPRESS', time: '< 2 min' }
           ]
         },
         {
-          slug: 'cotizaciones-afp',
-          tag: 'CERTIFICADO PREVISIONAL AL INSTANTE',
-          headline: 'Cotizaciones AFP',
-          accent: '12 meses al instante',
-          painUser: '@cliente_esperando',
-          painMsg: 'Llevo horas esperando mi certificado y me piden abono.',
-          painPill: '8h de espera · Piden abono previo',
-          winUser: '@cliente_feliz',
-          winMsg: '¡Qué rápido! Revisé primero gratis y listo en 2 min 🙌',
-          panelTitle: 'CERTIFICADO COTIZACIONES AFP',
-          ctaLabel: 'PEDIR VISTA PREVIA GRATIS',
-          ctaUrl: 'preparadoresnyc.com/servicios/certificado-cotizaciones.html',
-          palette: 'nycTeal',
-          cards: [
-            { icon: '🏛️', title: 'Todas las AFP', desc: 'Formato corporativo Chile', tag: 'LISTO', time: '0:30 min' },
-            { icon: '📅', title: 'Últimos 12 meses', desc: 'Renta y empleador al día', tag: 'EXACTO', time: '1:05 min' },
-            { icon: '👁️', title: 'Revisas primero', desc: '$0 por adelantado', tag: '< 2 MIN', time: '1:45 min' }
-          ]
-        }
-      ]
-    },
-    {
-      id: 'mi-marca',
-      name: 'Mi Negocio Pro',
-      shortBadge: 'AUTOMATIZADO 24/7',
-      uniqueBadge: 'ÚNICOS EN CHILE CON ESTE SOFTWARE',
-      pillWin: '$0 adelantado · Menos de 2 min',
-      website: 'tunegocio.cl',
-      whatsapp: '+56 9 0000 0000',
-      logoUrl: '',
-      palette: 'nycBlue',
-      schedule: {
-        enabled: false,
-        time: '10:30',
-        timezone: 'America/Santiago',
-        targets: ['facebook', 'instagram', 'tiktok'],
-        lastRunDate: null
-      },
-      topics: [
-        {
-          slug: 'servicio-1',
-          tag: 'SERVICIO ESTRELLA',
-          headline: 'Tu servicio digital',
-          accent: 'listo en minutos',
-          painUser: '@cliente_actual',
-          painMsg: 'En otros lados tardan días en responder.',
-          painPill: 'Demoras y trámites manuales',
-          winUser: '@cliente_feliz',
-          winMsg: '¡Atención automática y resultado inmediato! ⭐',
-          panelTitle: 'PANEL AUTOMATIZADO',
-          ctaLabel: 'COTIZAR GRATIS',
-          ctaUrl: 'tunegocio.cl',
-          palette: 'nycBlue',
-          cards: [
-            { icon: '⚡', title: 'Proceso rápido', desc: 'Resultados en menos de 2 min', tag: '24/7', time: '0:30 min' },
-            { icon: '🛡️', title: 'Sin pago previo', desc: 'Ves el avance primero', tag: '$0 ANTES', time: '1:00 min' },
-            { icon: '📲', title: 'Todo digital', desc: 'Directo desde tu celular', tag: 'ONLINE', time: '1:45 min' }
-          ]
-        },
-        {
-          slug: 'servicio-2',
-          tag: 'CALIDAD PREMIUM',
-          headline: 'Resultados reales',
-          accent: 'sin complicaciones',
-          painUser: '@empresa_cl',
-          painMsg: 'Necesito resolver esto hoy sin perder tiempo.',
-          painPill: 'Filas y esperas innecesarias',
-          winUser: '@cliente_pro',
-          winMsg: '¡Súper simple, claro y rápido! 🚀',
-          panelTitle: 'SOLUCIÓN EMPRESARIAL',
-          ctaLabel: 'PROBAR AHORA',
-          ctaUrl: 'tunegocio.cl',
-          palette: 'nycIndigo',
-          cards: [
-            { icon: '✅', title: 'Cero errores', desc: 'Formato profesional limpio', tag: 'EXACTO', time: '0:35 min' },
-            { icon: '👀', title: 'Vista previa', desc: 'Apruebas antes de pagar', tag: 'GRATIS', time: '1:10 min' },
-            { icon: '⚡', title: 'Entrega récord', desc: 'Envío automático al instante', tag: '< 2 MIN', time: '1:50 min' }
-          ]
-        },
-        {
-          slug: 'servicio-3',
-          tag: 'ATENCIÓN 24/7',
-          headline: 'Tu aliado digital',
-          accent: 'siempre activo',
+          slug: 'oferta-hoy',
+          tag: 'EXCLUSIVO ONLINE',
+          headline: 'Impulsa tu día',
+          accent: 'con calidad real',
           painUser: '@usuario_cl',
-          painMsg: 'Nadie atiende fuera de horario de oficina.',
-          painPill: 'Horarios limitados',
-          winUser: '@cliente_247',
-          winMsg: '¡Me atendió en segundos un domingo! 🙌',
-          panelTitle: 'PLATAFORMA 24/7',
-          ctaLabel: 'COMENZAR AHORA',
-          ctaUrl: 'tunegocio.cl',
+          painMsg: '¿De verdad funciona tan rápido como dicen?',
+          painPill: 'Dudas antes de elegir',
+          winUser: '@recomendado_ok',
+          winMsg: '¡100% recomendado, volvería a elegirlos! ⭐',
+          panelTitle: 'GARANTÍA DE MARCA',
+          ctaLabel: 'EMPEZAR AHORA',
+          ctaUrl: 'tumarca.cl',
           palette: 'nycTeal',
           cards: [
-            { icon: '🤖', title: '100% Automático', desc: 'Funciona día y noche', tag: '24/7', time: '0:20 min' },
-            { icon: '💬', title: 'Soporte directo', desc: 'Atención clara por WhatsApp', tag: 'CHILE', time: '1:00 min' },
-            { icon: '🏆', title: 'Garantía total', desc: 'Satisfacción asegurada', tag: 'TOP', time: '1:40 min' }
+            { icon: '🔥', title: 'Alta demanda', desc: 'Cupos y atención diaria', tag: 'HOY', time: 'ACTIVO' },
+            { icon: '💬', title: 'Soporte directo', desc: 'Acompañamiento personalizado', tag: 'DIRECTO', time: '24/7' },
+            { icon: '🏆', title: 'Marca verificada', desc: 'Cientos de clientes felices', tag: '5 ★', time: 'TOP' }
           ]
         }
       ]
@@ -199,17 +102,20 @@ function readState() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.mkdirSync(BATCHES_DIR, { recursive: true });
   if (!fs.existsSync(STATE_FILE)) {
-    const initial = { brands: defaultBrands(), jobs: [] };
+    const initial = { brands: defaultBrands('guest'), jobs: [] };
     fs.writeFileSync(STATE_FILE, JSON.stringify(initial, null, 2));
     return initial;
   }
   try {
     const parsed = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
-    if (!Array.isArray(parsed.brands) || !parsed.brands.length) parsed.brands = defaultBrands();
+    if (!Array.isArray(parsed.brands)) parsed.brands = defaultBrands('guest');
     if (!Array.isArray(parsed.jobs)) parsed.jobs = [];
+    // Limpieza automática: nunca exponer marcas internas de otros proyectos
+    parsed.brands = parsed.brands.filter((b) => !['preparadores-nyc', 'zarate'].includes(b.id));
+    if (!parsed.brands.length) parsed.brands = defaultBrands('guest');
     return parsed;
   } catch {
-    return { brands: defaultBrands(), jobs: [] };
+    return { brands: defaultBrands('guest'), jobs: [] };
   }
 }
 
@@ -220,34 +126,58 @@ function writeState(state) {
   fs.renameSync(tmp, STATE_FILE);
 }
 
-function listBrands() {
-  return readState().brands;
-}
-
-function getBrand(brandId) {
-  return listBrands().find((b) => b.id === brandId) || null;
-}
-
-function upsertBrand(payload) {
+function listBrands(ownerId = 'guest') {
   const state = readState();
-  const id = String(payload.id || payload.name || `marca-${Date.now()}`)
+  const mine = state.brands.filter((b) => (b.ownerId || 'guest') === ownerId);
+  if (!mine.length && ownerId !== 'guest') {
+    const seeded = defaultBrands(ownerId)[0];
+    state.brands.push(seeded);
+    writeState(state);
+    return [seeded];
+  }
+  return mine;
+}
+
+function getBrand(brandId, ownerId = null) {
+  const b = readState().brands.find((x) => x.id === brandId) || null;
+  if (!b) return null;
+  if (ownerId && (b.ownerId || 'guest') !== ownerId) return null;
+  return b;
+}
+
+function upsertBrand(payload, ownerId = 'guest') {
+  const state = readState();
+  const rawId = String(payload.id || payload.name || `marca-${Date.now()}`)
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/^-+|-+$/g, '') || `marca-${Date.now()}`;
 
-  const idx = state.brands.findIndex((b) => b.id === id);
+  const id = payload.id ? rawId : `${ownerId.slice(-4)}-${rawId}`;
+  const idx = state.brands.findIndex((b) => b.id === id && (b.ownerId || 'guest') === ownerId);
+
+  if (idx < 0 && ownerId !== 'guest') {
+    const user = getUserById(ownerId);
+    const plan = getPlan(user?.planId || 'trial');
+    const existingCount = state.brands.filter((b) => b.ownerId === ownerId).length;
+    if (existingCount >= plan.maxBrands) {
+      throw new Error(`Tu plan ${plan.name} permite hasta ${plan.maxBrands} marca(s). Mejora a Full 360° para gestionar hasta 5 marcas.`);
+    }
+  }
+
   const prev = idx >= 0 ? state.brands[idx] : {
     id,
-    topics: defaultBrands()[1].topics,
-    schedule: { enabled: false, time: '11:00', timezone: 'America/Santiago', targets: ['facebook', 'instagram', 'tiktok'], lastRunDate: null }
+    ownerId,
+    topics: defaultBrands(ownerId)[0].topics,
+    schedule: { enabled: false, time: '11:00', timezone: 'America/Santiago', targets: ['instagram', 'facebook'], lastRunDate: null }
   };
 
   const merged = {
     ...prev,
     ...payload,
     id,
+    ownerId,
     schedule: {
       ...(prev.schedule || {}),
       ...(payload.schedule || {})
@@ -261,12 +191,15 @@ function upsertBrand(payload) {
   return merged;
 }
 
-function listJobs(limit = 25) {
-  return readState().jobs.slice(0, limit);
+function listJobs(ownerId = 'guest', limit = 25) {
+  return readState().jobs.filter((j) => (j.ownerId || 'guest') === ownerId).slice(0, limit);
 }
 
-function getJob(jobId) {
-  return readState().jobs.find((j) => j.id === jobId) || null;
+function getJob(jobId, ownerId = null) {
+  const j = readState().jobs.find((x) => x.id === jobId) || null;
+  if (!j) return null;
+  if (ownerId && (j.ownerId || 'guest') !== ownerId) return null;
+  return j;
 }
 
 function saveJob(job) {
@@ -274,41 +207,53 @@ function saveJob(job) {
   const idx = state.jobs.findIndex((j) => j.id === job.id);
   if (idx >= 0) state.jobs[idx] = job;
   else state.jobs.unshift(job);
-  state.jobs = state.jobs.slice(0, 40);
+  state.jobs = state.jobs.slice(0, 60);
   writeState(state);
   return job;
 }
 
-/**
- * Ejecuta un lote completo Trimix:
- *   1. Genera 3 Historias (9:16) + 1 Flyer Feed (4:5) + 1 Video Reel MP4 (9:16)
- *   2. Si mode === 'publish', ejecuta Playwright headless oculto en FB, IG y TikTok
- */
-function startTrimixBatchJob({ brandId, mode = 'preview', targets = ['facebook', 'instagram', 'tiktok'], dayOffset = 0 }) {
-  const brand = getBrand(brandId);
-  if (!brand) throw new Error(`Marca no encontrada: ${brandId}`);
+function startTrimixBatchJob({ brandId, ownerId = 'guest', mode = 'preview', targets = ['facebook', 'instagram'], dayOffset = 0 }) {
+  const brand = getBrand(brandId, ownerId);
+  if (!brand) throw new Error('Marca no encontrada en tu cuenta.');
+
+  const user = ownerId !== 'guest' ? getUserById(ownerId) : { id: 'guest', planId: 'trial', usage: { month: new Date().toISOString().slice(0, 7), batches: 0 } };
+  const gate = assertPlanAllowsAction(user, { targets, mode, wantVideo: true });
+  if (!gate.ok) {
+    const err = new Error(gate.error);
+    err.code = gate.code;
+    err.recommendedPlan = gate.recommendedPlan;
+    err.status = 403;
+    throw err;
+  }
+
+  if (ownerId !== 'guest') incrementUserUsage(ownerId);
 
   const jobId = `job_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
   const outDir = path.join(BATCHES_DIR, jobId);
 
   const job = {
     id: jobId,
+    ownerId,
     brandId: brand.id,
     brandName: brand.name,
     mode,
     targets,
+    planId: gate.plan.id,
     status: 'running',
     needs2FA: null,
     createdAt: new Date().toISOString(),
     finishedAt: null,
-    logs: [`[${new Date().toISOString()}] Iniciando Trimix (${mode}) para ${brand.name}...`],
+    logs: [`[${new Date().toLocaleTimeString('es-CL', { hour12: false })}] Analizando estilo y generando tu contenido Trimix...`],
     manifest: null,
     results: null
   };
   saveJob(job);
 
   const appendLog = (msg) => {
-    job.logs.push(`[${new Date().toLocaleTimeString('es-CL', { hour12: false })}] ${msg}`);
+    const clean = String(msg || '')
+      .replace(/playwright|chromium|ffmpeg/gi, 'Motor Trimix')
+      .replace(/\/app[^\s]*/g, '');
+    job.logs.push(`[${new Date().toLocaleTimeString('es-CL', { hour12: false })}] ${clean}`);
     saveJob(job);
   };
 
@@ -319,11 +264,13 @@ function startTrimixBatchJob({ brandId, mode = 'preview', targets = ['facebook',
         outDir,
         batchId: jobId,
         dayOffset,
-        includeVideo: true,
+        includeVideo: Boolean(gate.allowVideoReels),
         onProgress: appendLog
       });
       job.manifest = manifest;
-      appendLog('Piezas generadas con éxito: 3 Historias + 1 Flyer Feed + Video Reel.');
+      appendLog(gate.allowVideoReels
+        ? '¡Listo! Se crearon tus 3 Historias + 1 Flyer Feed + 1 Video Reel.'
+        : '¡Listo! Se crearon tus 3 Historias + 1 Flyer Feed (actualiza a Pro Viral para incluir Video Reels MP4).');
 
       if (mode === 'publish') {
         const results = { meta: null, tiktok: null };
@@ -344,9 +291,9 @@ function startTrimixBatchJob({ brandId, mode = 'preview', targets = ['facebook',
           });
           job.needs2FA = null;
           if (results.meta.ok) {
-            appendLog(`Meta Suite OK: ${results.meta.storiesPublished} historias + 1 ${results.meta.feedType}.`);
+            appendLog(`Publicado en Meta: ${results.meta.storiesPublished} historias + 1 ${results.meta.feedType === 'reel_video' ? 'Reel' : 'Post'}.`);
           } else {
-            appendLog(`Meta Suite aviso (${results.meta.code}): ${results.meta.message}`);
+            appendLog(`Aviso Meta: ${results.meta.message}`);
           }
         }
 
@@ -358,9 +305,9 @@ function startTrimixBatchJob({ brandId, mode = 'preview', targets = ['facebook',
             log: appendLog
           });
           if (results.tiktok.ok) {
-            appendLog('TikTok OK: Reel publicado correctamente.');
+            appendLog('Video publicado en TikTok.');
           } else {
-            appendLog(`TikTok aviso (${results.tiktok.code}): ${results.tiktok.message}`);
+            appendLog(`Aviso TikTok: ${results.tiktok.message}`);
           }
         }
 
@@ -373,7 +320,7 @@ function startTrimixBatchJob({ brandId, mode = 'preview', targets = ['facebook',
         job.status = 'completed';
       }
     } catch (err) {
-      appendLog(`Error fatal: ${err.message}`);
+      appendLog(`Error en el proceso: ${err.message}`);
       job.status = 'failed';
     } finally {
       job.finishedAt = new Date().toISOString();
@@ -410,14 +357,20 @@ function startDailyScheduler() {
       for (const brand of state.brands) {
         const sc = brand.schedule || {};
         if (!sc.enabled || !sc.time) continue;
+        const ownerId = brand.ownerId || 'guest';
+        if (ownerId === 'guest') continue;
+        const user = getUserById(ownerId);
+        const plan = getPlan(user?.planId || 'trial');
+        if (!plan.allowAutoSchedule) continue;
         const { dateKey, hm } = getLocalClock(sc.timezone || 'America/Santiago');
         if (hm === sc.time && sc.lastRunDate !== dateKey) {
           sc.lastRunDate = dateKey;
           writeState(state);
           startTrimixBatchJob({
             brandId: brand.id,
+            ownerId,
             mode: 'publish',
-            targets: sc.targets || ['facebook', 'instagram', 'tiktok'],
+            targets: sc.targets || ['facebook', 'instagram'],
             dayOffset: 0
           });
         }

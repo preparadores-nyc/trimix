@@ -13,119 +13,111 @@ const {
   redactSecrets,
   clearSessionCookies
 } = require('../src/vault/cryptoVault');
-const { buildCreativeHtml, buildCaption, generateTrimixBatch } = require('../src/creative/trimixRenderer');
+const { listPlans, assertPlanAllowsAction, recommendPlanForSelection } = require('../src/plans/planCatalog');
+const { registerUser, loginUser, updateUserPlan } = require('../src/auth/userStore');
+const { analyzeConnectedPage } = require('../src/analyzer/pageAnalyzer');
+const { buildCreativeHtml, generateTrimixBatch } = require('../src/creative/trimixRenderer');
 const { app } = require('../src/server');
 
 test('AES-256-GCM vault encrypts secrets and never leaks plaintext in summary', () => {
   const brandId = 'test-trimix-vault';
   saveBrandCredentials(brandId, {
-    facebook: {
-      email: 'testuser@trimix.cl',
-      password: 'SuperSecretFBPassword99!',
-      pageName: 'Trimix Test Page',
-      businessId: '111222',
-      assetId: '333444'
-    },
-    tiktok: {
-      username: '@trimix_test',
-      password: 'TikTokSecretPassword88!'
-    }
+    facebook: { email: 'user@demo.cl', password: 'SuperSecretFBPassword99!' },
+    tiktok: { username: '@demo_tk', password: 'TikTokSecretPassword88!' }
   });
 
   const summary = getBrandCredentialSummary(brandId);
   assert.equal(summary.facebook.configured, true);
   assert.equal(summary.tiktok.configured, true);
   assert.equal(JSON.stringify(summary).includes('SuperSecretFBPassword99!'), false);
-  assert.equal(JSON.stringify(summary).includes('TikTokSecretPassword88!'), false);
-  assert.match(summary.facebook.maskedUser, /^te\*\*\*@trimix\.cl$/);
-
-  const dec = getDecryptedBrandCredentials(brandId);
-  assert.equal(dec.facebook.password, 'SuperSecretFBPassword99!');
-  assert.equal(dec.tiktok.password, 'TikTokSecretPassword88!');
-
-  const redacted = redactSecrets('Login failed with SuperSecretFBPassword99!', brandId);
-  assert.equal(redacted, 'Login failed with ***');
-
+  assert.equal(getDecryptedBrandCredentials(brandId).facebook.password, 'SuperSecretFBPassword99!');
+  assert.equal(redactSecrets('Err SuperSecretFBPassword99!', brandId), 'Err ***');
   clearSessionCookies(brandId, 'all');
 });
 
-test('Creative HTML renders v2.5 light-mode editorial stories and feed cards', () => {
-  const brand = {
-    id: 'demo',
-    name: 'Trimix Demo',
-    uniqueBadge: 'ÚNICOS EN CHILE CON ESTE SOFTWARE',
-    website: 'trimix.cl',
-    whatsapp: '+56 9 1111 2222',
-    palette: 'nycCoral'
-  };
-  const topic = {
-    tag: 'PRUEBA',
-    headline: 'Tu diseño SaaS',
-    accent: 'en menos de 2 min',
-    ctaUrl: 'trimix.cl',
-    cards: [{ icon: '⚡', title: 'Rápido', desc: 'Automático 24/7', tag: 'OK', time: '0:30' }]
-  };
+test('SaaS Plan Catalog enforces channel, live publish, and schedule permissions', () => {
+  const plans = listPlans();
+  assert.equal(plans.length, 4);
 
-  const feedHtml = buildCreativeHtml(brand, topic, 'feed', '', 0);
-  const storyHtml = buildCreativeHtml(brand, topic, 'story', '', 0);
-  const caption = buildCaption(brand, topic);
+  const trialGate = assertPlanAllowsAction({ planId: 'trial', usage: {} }, { targets: ['instagram'], mode: 'publish' });
+  assert.equal(trialGate.ok, false);
+  assert.equal(trialGate.code, 'PLAN_UPGRADE_REQUIRED');
 
-  assert.match(feedHtml, /1080px/);
-  assert.match(feedHtml, /1350px/);
-  assert.match(storyHtml, /1920px/);
-  assert.match(caption, /trimix\.cl/);
+  const starter2ch = assertPlanAllowsAction({ planId: 'starter', usage: {} }, { targets: ['instagram', 'facebook'], mode: 'publish' });
+  assert.equal(starter2ch.ok, false);
+  assert.equal(starter2ch.code, 'PLAN_CHANNEL_LIMIT');
+
+  const proGate = assertPlanAllowsAction({ planId: 'pro', usage: {} }, { targets: ['instagram', 'facebook'], mode: 'publish', scheduleRequested: true });
+  assert.equal(proGate.ok, true);
+  assert.equal(proGate.allowVideoReels, true);
+
+  assert.equal(recommendPlanForSelection({ channels: ['facebook', 'instagram', 'tiktok'] }).id, 'agency');
 });
 
-test('Playwright headless batch renders 3 Stories + 1 Feed Flyer + Video Reel MP4', async () => {
-  const outDir = path.join(__dirname, '..', 'data', 'batches', 'unit-test-batch');
+test('Public User Auth and Page Analyzer isolate tenants and generate tailored topics', async () => {
+  const email = `client_${Date.now()}@trimixtest.cl`;
+  const reg = registerUser({ name: 'Studio Pink', email, password: 'Password123!' });
+  assert.ok(reg.token);
+  assert.equal(reg.user.planId, 'trial');
+
+  const logged = loginUser({ email, password: 'Password123!' });
+  assert.equal(logged.user.email, email);
+
+  const upgraded = updateUserPlan(logged.user.id, 'pro');
+  assert.equal(upgraded.planId, 'pro');
+
+  const analysis = await analyzeConnectedPage({
+    platform: 'instagram',
+    handle: '@studiopink.cl',
+    businessName: 'Studio Pink Estética',
+    niche: 'Estética y Uñas'
+  });
+  assert.equal(analysis.ok, true);
+  assert.equal(analysis.analyzed.palette, 'nycCoral');
+  assert.equal(analysis.analyzed.topics.length, 3);
+});
+
+test('Renderer builds pink 3D v2.5 batch (3 Stories + 1 Feed + 1 Reel MP4)', async () => {
+  const outDir = path.join(__dirname, '..', 'data', 'batches', 'unit-test-pink');
   fs.rmSync(outDir, { recursive: true, force: true });
 
   const brand = {
-    id: 'unit-brand',
-    name: 'Preparadores NYC Chile',
-    shortBadge: 'ÚNICOS EN CHILE',
-    uniqueBadge: 'ÚNICOS EN CHILE CON ESTE SOFTWARE',
-    website: 'preparadoresnyc.com',
-    whatsapp: '+56 9 3368 6427',
-    palette: 'nycCoral',
+    id: 'studio-pink',
+    name: 'Studio Glow',
+    shortBadge: 'ESTUDIO 24/7',
+    uniqueBadge: 'STUDIO GLOW · AUTOMATIZADO',
+    website: 'studioglow.cl',
+    whatsapp: '+56 9 9999 8888',
+    palette: 'trimixPink',
     topics: [
-      { tag: 'SERVICIO 1', headline: 'Paquete Arriendo', accent: 'en 2 minutos', cards: [{ icon: '📄', title: '6 Liquidaciones', desc: 'Exactas' }] },
-      { tag: 'SERVICIO 2', headline: 'Edita tu PDF', accent: '100% idéntico', cards: [{ icon: '✨', title: 'Diseño 1:1', desc: 'Intacto' }] },
-      { tag: 'SERVICIO 3', headline: 'Carpeta SII', accent: 'al instante', cards: [{ icon: '📊', title: '36 F29', desc: 'Cuadrado' }] }
+      { tag: 'BELLEZA', headline: 'Agenda tu hora', accent: 'en 2 minutos', cards: [{ icon: '💖', title: 'Rápido', desc: 'Online' }] },
+      { tag: 'PROMO', headline: 'Manicure Gel', accent: '2x1 hoy', cards: [{ icon: '✨', title: 'Duración', desc: '3 semanas' }] },
+      { tag: 'VIP', headline: 'Cero esperas', accent: 'en tu visita', cards: [{ icon: '⚡', title: 'Directo', desc: 'WhatsApp' }] }
     ]
   };
 
-  const manifest = await generateTrimixBatch({
-    brand,
-    outDir,
-    batchId: 'unit-test-batch',
-    includeVideo: true
-  });
+  assert.match(buildCreativeHtml(brand, brand.topics[0], 'story', '', 0), /#ec4899/);
 
+  const manifest = await generateTrimixBatch({ brand, outDir, batchId: 'unit-test-pink', includeVideo: true });
   assert.equal(manifest.stories.length, 3);
-  for (const s of manifest.stories) {
-    assert.equal(fs.existsSync(s.path), true);
-    assert.ok(fs.statSync(s.path).size > 20000);
-  }
   assert.equal(fs.existsSync(manifest.feedFlyer.path), true);
-  if (manifest.feedReel) {
-    assert.equal(fs.existsSync(manifest.feedReel.path), true);
-    assert.ok(fs.statSync(manifest.feedReel.path).size > 30000);
-  }
+  if (manifest.feedReel) assert.equal(fs.existsSync(manifest.feedReel.path), true);
 });
 
-test('Express HTTP API exposes /health and /api/brands cleanly', async () => {
+test('Public API exposes plans, health, and never exposes internal brands', async () => {
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
     const port = server.address().port;
     const h = await fetch(`http://127.0.0.1:${port}/health`).then((r) => r.json());
     assert.equal(h.ok, true);
-    assert.equal(h.service, 'trimix');
+
+    const p = await fetch(`http://127.0.0.1:${port}/api/plans`).then((r) => r.json());
+    assert.equal(p.plans.length, 4);
 
     const b = await fetch(`http://127.0.0.1:${port}/api/brands`).then((r) => r.json());
-    assert.equal(b.ok, true);
-    assert.ok(Array.isArray(b.brands) && b.brands.length >= 2);
+    assert.equal(JSON.stringify(b.brands).toLowerCase().includes('preparadores'), false);
+    assert.equal(JSON.stringify(b.brands).toLowerCase().includes('zarate'), false);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

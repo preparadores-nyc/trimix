@@ -122,7 +122,7 @@ async function ensureMetaLoggedIn({ page, context, storageFile, fbCreds, igCreds
   const emailInput = page.locator('input[name="email"], input#email').first();
   const passInput = page.locator('input[name="pass"], input#pass, input[type="password"]').first();
   if (await emailInput.isVisible().catch(() => false)) {
-    log('Iniciando sesión en Meta Business Suite en segundo plano (Playwright headless)...');
+    log('Conectando de forma segura con tu cuenta Meta...');
     await emailInput.fill(user);
     await passInput.fill(pass);
     const submitBtn = page.locator('button[name="login"], button[type="submit"], #loginbutton').first();
@@ -138,7 +138,7 @@ async function ensureMetaLoggedIn({ page, context, storageFile, fbCreds, igCreds
   }
 
   if (chAfter?.type === 'TWO_FACTOR_REQUIRED') {
-    log('Meta solicita código 2FA. Esperando código ingresado por el usuario en Trimix...');
+    log('Meta solicita código 2FA. Esperando verificación en Trimix...');
     if (onNeed2FA) onNeed2FA('meta');
     const code = await waitForTwoFactorCode(jobId, 180000);
     if (!code) {
@@ -166,7 +166,7 @@ async function ensureMetaLoggedIn({ page, context, storageFile, fbCreds, igCreds
   }
 
   await context.storageState({ path: storageFile });
-  log('Sesión Meta Business Suite autenticada y guardada en caché cifrado.');
+  log('Sesión Meta conectada correctamente.');
   return { ok: true };
 }
 
@@ -224,7 +224,7 @@ async function publishMetaSingleStory(page, { businessQuery, storyPath, ctaUrl, 
 
 async function publishMetaReelOrFeed(page, { businessQuery, videoPath, feedImagePath, caption, pageName, wantFb, wantIg, log }) {
   if (videoPath && fs.existsSync(videoPath)) {
-    log('Subiendo Video Reel MP4 en Meta Business Suite...');
+    log('Preparando Video Reel vertical...');
     await page.goto(`https://business.facebook.com/latest/reels_composer${businessQuery}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await page.waitForTimeout(3500);
 
@@ -261,7 +261,7 @@ async function publishMetaReelOrFeed(page, { businessQuery, videoPath, feedImage
   }
 
   // Respaldo foto 4:5 al Feed
-  log('Subiendo Flyer 4:5 al Feed de Meta Business Suite...');
+  log('Preparando Flyer para tu Feed...');
   await page.goto(`https://business.facebook.com/latest/composer${businessQuery}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.waitForTimeout(3500);
 
@@ -304,7 +304,7 @@ async function publishToMetaSuiteHeadless({ brandId, manifest, outDir, jobId, ta
 
     let storiesPublished = 0;
     for (const st of manifest.stories) {
-      log(`Publicando Historia ${st.index}/3 en Meta Business Suite (modo oculto)...`);
+      log(`Publicando Historia ${st.index}/3 en tu cuenta...`);
       await publishMetaSingleStory(page, {
         businessQuery,
         storyPath: st.path,
@@ -351,7 +351,7 @@ async function publishToTikTokHeadless({ brandId, manifest, outDir, log }) {
   const { browser, context } = await launchHiddenContext(storageFile);
   try {
     const page = await context.newPage();
-    log('Accediendo a TikTok Studio (Playwright headless)...');
+    log('Conectando con TikTok...');
     await page.goto('https://www.tiktok.com/tiktokstudio/upload', { waitUntil: 'domcontentloaded', timeout: 45000 });
     await page.waitForTimeout(3500);
 
@@ -392,7 +392,7 @@ async function publishToTikTokHeadless({ brandId, manifest, outDir, log }) {
     const fileInput = page.locator('input[type="file"][accept*="video"], input[type="file"]').first();
     await fileInput.waitFor({ state: 'attached', timeout: 20000 });
     await fileInput.setInputFiles(manifest.feedReel.path);
-    log('Subiendo MP4 en TikTok Studio...');
+    log('Subiendo Video Reel vertical a TikTok...');
     await page.waitForTimeout(7000);
 
     const captionBox = page.locator('div[contenteditable="true"], textarea').first();

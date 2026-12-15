@@ -1,7 +1,7 @@
 name: trimix_app
-description: "Trimix — App Android para generar flyers v2.5, Reels MP4 y publicar automáticamente 3 Historias + 1 Feed/Reel vía Playwright headless en Facebook, Instagram y TikTok."
+description: "Trimix — App Android SaaS 3D para analizar tu marca, crear flyers v2.5 + Reels MP4 y publicar automáticamente 3 Historias + 1 Reel en Facebook, Instagram y TikTok."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.0+2
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -23,10 +23,11 @@ flutter:
   uses-material-design: true
   assets:
     - assets/logo_trimix.png
+    - assets/logo_trimix_full.png
 
 flutter_launcher_icons:
   android: true
   ios: false
   image_path: "assets/logo_trimix.png"
-  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_background: "#FFF0F7"
   adaptive_icon_foreground: "assets/logo_trimix.png"

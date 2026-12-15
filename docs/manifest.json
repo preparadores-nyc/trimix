@@ -1,13 +1,13 @@
 {
-  "name": "Trimix — Automatizador Social SaaS",
+  "name": "Trimix — Historias, Flyers y Reels en Piloto Automático",
   "short_name": "Trimix",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#e11d48",
+  "background_color": "#fff9fc",
+  "theme_color": "#ec4899",
   "icons": [
     {
-      "src": "/assets/logo-trimix.png",
+      "src": "/assets/trimix-symbol.png",
       "sizes": "512x512",
       "type": "image/png"
     }

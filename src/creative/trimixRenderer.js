@@ -6,6 +6,7 @@ const { execFile } = require('node:child_process');
 const { chromium } = require('playwright-core');
 
 const PALETTES = {
+  trimixPink: { name: 'Rosado Energético 3D', a: '#ec4899', b: '#8b5cf6', dot: '#f472b6', soft: '#fdf2f8', text: '#db2777', badgeBg: '#fce7f3', badgeText: '#be185d' },
   nycCoral: { name: 'Coral Moderno', a: '#f97316', b: '#e11d48', dot: '#fb7185', soft: '#fff1f2', text: '#e11d48', badgeBg: '#ffedd5', badgeText: '#c2410c' },
   nycRoyal: { name: 'Royal Tech', a: '#2563eb', b: '#e11d48', dot: '#60a5fa', soft: '#eff6ff', text: '#1d4ed8', badgeBg: '#dbeafe', badgeText: '#1d4ed8' },
   nycBlue: { name: 'Azul Corporativo', a: '#0284c7', b: '#2563eb', dot: '#38bdf8', soft: '#f0f9ff', text: '#0369a1', badgeBg: '#e0f2fe', badgeText: '#0369a1' },
