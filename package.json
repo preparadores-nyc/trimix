@@ -1,0 +1,19 @@
+{
+  "name": "trimix",
+  "version": "1.0.0",
+  "description": "Trimix — Generador editorial SaaS v2.5 de Flyers, Historias y Reels MP4 + Publicación autónoma por Playwright headless en Facebook, Instagram y TikTok.",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "multer": "^1.4.5-lts.1",
+    "playwright-core": "1.51.1"
+  }
+}

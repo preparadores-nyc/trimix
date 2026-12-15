@@ -1,0 +1,234 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+
+const DATA_DIR = path.join(__dirname, '..', '..', 'data');
+const SESSIONS_DIR = path.join(DATA_DIR, 'sessions');
+const VAULT_FILE = path.join(DATA_DIR, 'trimix-vault.enc.json');
+const KEY_FILE = path.join(DATA_DIR, '.vault.key');
+
+function ensureDirs() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(SESSIONS_DIR, { recursive: true });
+}
+
+function resolveVaultKey() {
+  ensureDirs();
+  const envSecret = String(process.env.TRIMIX_VAULT_SECRET || '').trim();
+  if (envSecret) {
+    return crypto.createHash('sha256').update(envSecret).digest();
+  }
+  if (fs.existsSync(KEY_FILE)) {
+    const raw = fs.readFileSync(KEY_FILE, 'utf8').trim();
+    if (/^[0-9a-f]{64}$/i.test(raw)) {
+      return Buffer.from(raw, 'hex');
+    }
+  }
+  const generated = crypto.randomBytes(32);
+  fs.writeFileSync(KEY_FILE, generated.toString('hex'), { mode: 0o600 });
+  return generated;
+}
+
+function encryptJson(obj) {
+  const key = resolveVaultKey();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const plain = JSON.stringify(obj);
+  const enc = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return {
+    v: 1,
+    alg: 'aes-256-gcm',
+    iv: iv.toString('base64'),
+    tag: tag.toString('base64'),
+    data: enc.toString('base64')
+  };
+}
+
+function decryptJson(envelope) {
+  if (!envelope || !envelope.iv || !envelope.tag || !envelope.data) return {};
+  const key = resolveVaultKey();
+  const decipher = crypto.createDecipheriv(
+    'aes-256-gcm',
+    key,
+    Buffer.from(envelope.iv, 'base64')
+  );
+  decipher.setAuthTag(Buffer.from(envelope.tag, 'base64'));
+  const dec = Buffer.concat([
+    decipher.update(Buffer.from(envelope.data, 'base64')),
+    decipher.final()
+  ]);
+  return JSON.parse(dec.toString('utf8'));
+}
+
+function readVaultRaw() {
+  ensureDirs();
+  if (!fs.existsSync(VAULT_FILE)) return {};
+  try {
+    const envelope = JSON.parse(fs.readFileSync(VAULT_FILE, 'utf8'));
+    return decryptJson(envelope);
+  } catch {
+    return {};
+  }
+}
+
+function writeVaultRaw(vaultObj) {
+  ensureDirs();
+  const tmp = `${VAULT_FILE}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(encryptJson(vaultObj), null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, VAULT_FILE);
+}
+
+function maskUser(val) {
+  const s = String(val || '').trim();
+  if (!s) return '';
+  if (s.includes('@')) {
+    const [u, dom] = s.split('@');
+    return `${u.slice(0, 2)}***@${dom}`;
+  }
+  if (s.length <= 4) return `${s[0]}***`;
+  return `${s.slice(0, 2)}***${s.slice(-2)}`;
+}
+
+function getSessionPath(brandId, platform) {
+  ensureDirs();
+  const safeBrand = String(brandId || 'default').replace(/[^a-z0-9_-]/gi, '_');
+  const safePlat = String(platform || 'meta').replace(/[^a-z0-9_-]/gi, '_');
+  return path.join(SESSIONS_DIR, `${safeBrand}-${safePlat}.json`);
+}
+
+function hasSessionCookies(brandId, platform) {
+  const p = getSessionPath(brandId, platform);
+  if (!fs.existsSync(p)) return false;
+  try {
+    const st = JSON.parse(fs.readFileSync(p, 'utf8'));
+    return Array.isArray(st.cookies) && st.cookies.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function clearSessionCookies(brandId, platform) {
+  const targets = platform === 'all' ? ['meta', 'instagram', 'tiktok'] : [platform];
+  for (const t of targets) {
+    const p = getSessionPath(brandId, t);
+    if (fs.existsSync(p)) fs.unlinkSync(p);
+  }
+}
+
+/**
+ * Guarda credenciales cifradas con AES-256-GCM para una marca sin perder campos no enviados.
+ */
+function saveBrandCredentials(brandId, patch = {}) {
+  const vault = readVaultRaw();
+  const cur = vault[brandId] || { facebook: {}, instagram: {}, tiktok: {} };
+
+  if (patch.facebook && typeof patch.facebook === 'object') {
+    const f = patch.facebook;
+    cur.facebook = {
+      ...cur.facebook,
+      email: f.email !== undefined ? String(f.email).trim() : cur.facebook.email || '',
+      password: f.password ? String(f.password) : cur.facebook.password || '',
+      businessId: f.businessId !== undefined ? String(f.businessId).trim() : cur.facebook.businessId || '',
+      assetId: f.assetId !== undefined ? String(f.assetId).trim() : cur.facebook.assetId || '',
+      pageName: f.pageName !== undefined ? String(f.pageName).trim() : cur.facebook.pageName || '',
+      updatedAt: new Date().toISOString()
+    };
+  }
+
+  if (patch.instagram && typeof patch.instagram === 'object') {
+    const ig = patch.instagram;
+    cur.instagram = {
+      ...cur.instagram,
+      username: ig.username !== undefined ? String(ig.username).trim() : cur.instagram.username || '',
+      password: ig.password ? String(ig.password) : cur.instagram.password || '',
+      viaMetaSuite: ig.viaMetaSuite !== undefined ? Boolean(ig.viaMetaSuite) : cur.instagram.viaMetaSuite !== false,
+      updatedAt: new Date().toISOString()
+    };
+  }
+
+  if (patch.tiktok && typeof patch.tiktok === 'object') {
+    const tk = patch.tiktok;
+    cur.tiktok = {
+      ...cur.tiktok,
+      username: tk.username !== undefined ? String(tk.username).trim() : cur.tiktok.username || '',
+      password: tk.password ? String(tk.password) : cur.tiktok.password || '',
+      updatedAt: new Date().toISOString()
+    };
+  }
+
+  vault[brandId] = cur;
+  writeVaultRaw(vault);
+  return getBrandCredentialSummary(brandId);
+}
+
+/**
+ * Retorna únicamente un resumen enmascarado (jamás expone contraseñas en claro).
+ */
+function getBrandCredentialSummary(brandId) {
+  const vault = readVaultRaw();
+  const cur = vault[brandId] || { facebook: {}, instagram: {}, tiktok: {} };
+  const fb = cur.facebook || {};
+  const ig = cur.instagram || {};
+  const tk = cur.tiktok || {};
+
+  return {
+    facebook: {
+      configured: Boolean(fb.email && fb.password),
+      maskedUser: maskUser(fb.email),
+      businessId: fb.businessId || '',
+      assetId: fb.assetId || '',
+      pageName: fb.pageName || '',
+      hasSession: hasSessionCookies(brandId, 'meta'),
+      updatedAt: fb.updatedAt || null
+    },
+    instagram: {
+      configured: Boolean((ig.username && ig.password) || (ig.viaMetaSuite !== false && fb.email && fb.password)),
+      hasOwnPassword: Boolean(ig.username && ig.password),
+      maskedUser: maskUser(ig.username),
+      viaMetaSuite: ig.viaMetaSuite !== false,
+      hasSession: hasSessionCookies(brandId, ig.viaMetaSuite !== false ? 'meta' : 'instagram'),
+      updatedAt: ig.updatedAt || null
+    },
+    tiktok: {
+      configured: Boolean(tk.username && tk.password),
+      maskedUser: maskUser(tk.username),
+      hasSession: hasSessionCookies(brandId, 'tiktok'),
+      updatedAt: tk.updatedAt || null
+    }
+  };
+}
+
+function getDecryptedBrandCredentials(brandId) {
+  const vault = readVaultRaw();
+  return vault[brandId] || { facebook: {}, instagram: {}, tiktok: {} };
+}
+
+function redactSecrets(text, brandId = null) {
+  let out = String(text || '');
+  if (!brandId) return out;
+  const creds = getDecryptedBrandCredentials(brandId);
+  const secrets = [
+    creds?.facebook?.password,
+    creds?.instagram?.password,
+    creds?.tiktok?.password
+  ].filter((s) => s && s.length >= 4);
+  for (const s of secrets) {
+    out = out.split(s).join('***');
+  }
+  return out;
+}
+
+module.exports = {
+  DATA_DIR,
+  SESSIONS_DIR,
+  getSessionPath,
+  hasSessionCookies,
+  clearSessionCookies,
+  saveBrandCredentials,
+  getBrandCredentialSummary,
+  getDecryptedBrandCredentials,
+  redactSecrets
+};

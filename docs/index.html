@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trimix — Generador SaaS y Publicador Headless FB · IG · TikTok</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/assets/logo-trimix.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-id">
+        <img src="/assets/logo-trimix.png" alt="Trimix Logo" />
+        <div>
+          <strong>Trimix</strong>
+          <span>3 Historias + 1 Reel/Feed · Playwright Oculto 24/7</span>
+        </div>
+      </div>
+      <div class="top-controls">
+        <select id="brandSelect" aria-label="Marca activa"></select>
+        <span id="healthBadge" class="badge ok">Servidor conectado</span>
+      </div>
+    </div>
+  </header>
+
+  <nav class="nav-tabs">
+    <button class="tab-btn active" data-tab="panel">Panel &amp; Vista Previa</button>
+    <button class="tab-btn" data-tab="claves">Claves (FB / IG / TikTok)</button>
+    <button class="tab-btn" data-tab="marca">Marca &amp; Servicios</button>
+    <button class="tab-btn" data-tab="historial">Historial</button>
+  </nav>
+
+  <main class="container">
+    <!-- TAB 1: PANEL Y VISTA PREVIA -->
+    <section id="tab-panel" class="tab-panel active">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Publicación Invisible por Playwright (Headless)</h2>
+          <p class="muted">Genera automáticamente <strong>3 Historias (9:16)</strong> + <strong>1 Flyer Feed (4:5)</strong> + <strong>1 Video Reel MP4</strong> con tu diseño moderno v2.5 y súbelos sin abrir ventanas visibles.</p>
+          <div class="pill-row">
+            <label class="chk-pill"><input type="checkbox" id="tgtFb" checked /> Facebook (3 Historias + Reel/Feed)</label>
+            <label class="chk-pill"><input type="checkbox" id="tgtIg" checked /> Instagram (3 Historias + Reel)</label>
+            <label class="chk-pill"><input type="checkbox" id="tgtTk" checked /> TikTok (Video Reel MP4)</label>
+          </div>
+          <div class="btn-row">
+            <button id="btnPreview" class="btn btn-dark">🎨 Generar Vista Previa (3+1)</button>
+            <button id="btnPublish" class="btn btn-primary">🚀 Publicar Ahora (Modo Oculto)</button>
+          </div>
+          <div id="jobStatusLine" class="muted" style="margin-top:12px;">Listo para generar tu lote del día.</div>
+          <div id="consoleBox" class="console-box">Esperando ejecución...</div>
+        </div>
+
+        <div class="card">
+          <h2>Programación Diaria Automática</h2>
+          <p class="muted">Ejecuta cada día a la hora elegida en segundo plano mientras el servidor esté activo.</p>
+          <div class="form-grid">
+            <div class="field">
+              <label for="schedEnabled">Estado diario</label>
+              <select id="schedEnabled">
+                <option value="false">Pausado (manual)</option>
+                <option value="true">Activo todos los días</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="schedTime">Hora (America/Santiago)</label>
+              <input id="schedTime" type="time" value="11:00" />
+            </div>
+          </div>
+          <div class="btn-row">
+            <button id="btnSaveSchedule" class="btn btn-soft">💾 Guardar Programación</button>
+          </div>
+          <div id="credQuickStatus" style="margin-top:14px;"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Vista Previa del Lote Generado (3 Historias + 1 Video Reel + 1 Feed)</h2>
+        <p class="muted">Verifica exactamente cómo saldrán tus 3 Historias verticales, tu Flyer 4:5 y tu Video Reel animado antes o después de publicar.</p>
+        <div id="previewGrid" class="preview-grid">
+          <div class="muted">Aún no hay lote generado en esta sesión. Presiona <strong>🎨 Generar Vista Previa</strong>.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: CLAVES CIFRADAS -->
+    <section id="tab-claves" class="tab-panel">
+      <div class="card">
+        <h2>Bóveda Cifrada de Credenciales (AES-256-GCM)</h2>
+        <p class="muted">Tus contraseñas se cifran en reposo con AES-256-GCM y nunca vuelven a enviarse en texto plano al navegador. Playwright guarda cookies de sesión para minimizar logins.</p>
+
+        <div class="grid-2" style="margin-top:16px;">
+          <div class="card" style="box-shadow:none;">
+            <h2>📘 Facebook / Meta Business Suite</h2>
+            <span id="fbBadge" class="badge warn">Sin configurar</span>
+            <div class="form-grid">
+              <div class="field"><label>Correo o teléfono Facebook</label><input id="fbEmail" type="text" placeholder="correo@ejemplo.com" /></div>
+              <div class="field"><label>Contraseña Facebook</label><input id="fbPass" type="password" placeholder="Dejar vacío para mantener actual" /></div>
+              <div class="field"><label>Nombre de Página Facebook</label><input id="fbPageName" type="text" placeholder="Ej: Preparadores NYC Chile" /></div>
+              <div class="field"><label>Meta Business ID (opcional)</label><input id="fbBizId" type="text" placeholder="Ej: 2062342471159555" /></div>
+              <div class="field"><label>Page Asset ID (opcional)</label><input id="fbAssetId" type="text" placeholder="Ej: 1327548517116230" /></div>
+            </div>
+          </div>
+
+          <div class="card" style="box-shadow:none;">
+            <h2>📸 Instagram &amp; 🎵 TikTok</h2>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+              <span id="igBadge" class="badge warn">IG sin configurar</span>
+              <span id="tkBadge" class="badge warn">TikTok sin configurar</span>
+            </div>
+            <div class="form-grid">
+              <div class="field"><label>Usuario Instagram</label><input id="igUser" type="text" placeholder="@tu_cuenta" /></div>
+              <div class="field"><label>Contraseña Instagram</label><input id="igPass" type="password" placeholder="Opcional si publica vía Meta Suite" /></div>
+              <div class="field">
+                <label>Modo Instagram</label>
+                <select id="igViaMeta">
+                  <option value="true">Vía Meta Business Suite (Recomendado)</option>
+                  <option value="false">Login directo Instagram</option>
+                </select>
+              </div>
+              <div class="field"><label>Usuario / Correo TikTok</label><input id="tkUser" type="text" placeholder="@tu_tiktok o correo" /></div>
+              <div class="field"><label>Contraseña TikTok</label><input id="tkPass" type="password" placeholder="Dejar vacío para mantener actual" /></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button id="btnSaveCreds" class="btn btn-primary">🔐 Guardar Claves Cifradas</button>
+          <button id="btnClearSessions" class="btn btn-soft">🧹 Limpiar Cookies de Sesión</button>
+        </div>
+        <div id="credsSavedMsg" class="muted" style="margin-top:10px;"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: MARCA Y SERVICIOS -->
+    <section id="tab-marca" class="tab-panel">
+      <div class="card">
+        <h2>Identidad de Marca y Temas Rotativos (Diseño v2.5)</h2>
+        <p class="muted">Cada ejecución elige 3 temas distintos para Historias + 1 tema principal para Feed y Video Reel manteniendo el diseño editorial SaaS v2.5.</p>
+        <div class="form-grid">
+          <div class="field"><label>Nombre de la Empresa</label><input id="mName" type="text" /></div>
+          <div class="field"><label>Sello Superior (Badge)</label><input id="mBadge" type="text" /></div>
+          <div class="field"><label>Sitio Web</label><input id="mWeb" type="text" /></div>
+          <div class="field"><label>WhatsApp</label><input id="mWa" type="text" /></div>
+          <div class="field">
+            <label>Paleta por defecto</label>
+            <select id="mPalette">
+              <option value="nycCoral">Coral Moderno</option>
+              <option value="nycRoyal">Royal Tech</option>
+              <option value="nycBlue">Azul Corporativo</option>
+              <option value="nycIndigo">Índigo SaaS</option>
+              <option value="nycTeal">Verde Esmeralda</option>
+            </select>
+          </div>
+          <div class="field"><label>URL del Logo</label><input id="mLogoUrl" type="text" placeholder="https://..." /></div>
+          <div class="field"><label>O subir Logo PNG/JPG</label><input id="mLogoFile" type="file" accept="image/*" /></div>
+        </div>
+        <div class="field" style="margin-top:14px;">
+          <label>Temas / Servicios (JSON editable)</label>
+          <textarea id="mTopicsJson" rows="10" style="font-family:monospace;font-size:12.5px;"></textarea>
+        </div>
+        <div class="btn-row">
+          <button id="btnSaveBrand" class="btn btn-primary">💾 Guardar Cambios de Marca</button>
+          <button id="btnNewBrand" class="btn btn-soft">➕ Crear Nueva Marca</button>
+        </div>
+        <div id="brandSavedMsg" class="muted" style="margin-top:10px;"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: HISTORIAL -->
+    <section id="tab-historial" class="tab-panel">
+      <div class="card">
+        <h2>Historial de Generaciones y Publicaciones</h2>
+        <div class="btn-row"><button id="btnRefreshJobs" class="btn btn-soft">🔄 Actualizar Historial</button></div>
+        <div id="jobsList" style="margin-top:14px;"></div>
+      </div>
+    </section>
+  </main>
+
+  <div id="twoFaModal" class="modal-backdrop">
+    <div class="modal-box">
+      <h2>🔐 Código 2FA Requerido</h2>
+      <p class="muted" style="margin-top:6px;">Meta solicitó verificación en dos pasos para iniciar sesión en segundo plano. Ingresa el código de 6 dígitos que recibiste:</p>
+      <input id="twoFaInput" type="text" placeholder="123456" style="width:100%;margin-top:14px;font-size:20px;text-align:center;letter-spacing:4px;" />
+      <div class="btn-row" style="justify-content:flex-end;">
+        <button id="btnSend2FA" class="btn btn-primary">Enviar Código</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="footer-links">
+    Trimix SaaS v1.0 ·
+    <a href="/privacidad.html">Privacidad</a> ·
+    <a href="/terminos.html">Términos</a>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>
