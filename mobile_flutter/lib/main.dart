@@ -143,7 +143,11 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
 
   Future<String?> _signInWithGoogle() async {
     try {
-      final gs = GoogleSignIn(scopes: const ['email', 'profile']);
+      final webClientId = (_authConfig['googleClientId'] ?? '3357726680-6he2hok3m45vlfm7g8jqju2haei721ss.apps.googleusercontent.com').toString().trim();
+      final gs = GoogleSignIn(
+        scopes: const ['email', 'profile'],
+        serverClientId: webClientId.isNotEmpty ? webClientId : null,
+      );
       final acc = await gs.signIn();
       if (acc == null) return 'Inicio con Google cancelado.';
       final auth = await acc.authentication;
@@ -168,6 +172,9 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
 
   Future<String?> _signInWithApple() async {
     try {
+      if (_authConfig['appleWebEnabled'] != true && Theme.of(context).platform != TargetPlatform.iOS) {
+        return 'Apple Sign-In requiere activar Services ID en Apple Developer Program. Usa Google o correo por ahora.';
+      }
       final clientId = (_authConfig['appleClientId'] ?? 'cl.trimix.web').toString();
       final redirectUri = (_authConfig['appleRedirectUri'] ?? '$_apiBase/api/auth/apple/callback').toString();
       final cred = await SignInWithApple.getAppleIDCredential(
@@ -391,34 +398,86 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
   }
 
   Future<void> _saveConnections() async {
-    final resp = await http.post(
-      Uri.parse('$_apiBase/api/brands/$_activeBrandId/credentials'),
-      headers: _headers(),
-      body: jsonEncode({
-        'facebook': {
-          if (_fbEmailCtrl.text.trim().isNotEmpty) 'email': _fbEmailCtrl.text.trim(),
-          if (_fbPassCtrl.text.isNotEmpty) 'password': _fbPassCtrl.text,
-          'pageName': _fbPageCtrl.text.trim(),
-        },
-        'instagram': {
-          if (_igUserCtrl.text.trim().isNotEmpty) 'username': _igUserCtrl.text.trim(),
-          if (_igPassCtrl.text.isNotEmpty) 'password': _igPassCtrl.text,
-          'viaMetaSuite': _igViaMeta,
-        },
-        'tiktok': {
-          if (_tkUserCtrl.text.trim().isNotEmpty) 'username': _tkUserCtrl.text.trim(),
-          if (_tkPassCtrl.text.isNotEmpty) 'password': _tkPassCtrl.text,
-        },
-      }),
-    );
-    final j = jsonDecode(resp.body) as Map<String, dynamic>;
-    _fbPassCtrl.clear();
-    _igPassCtrl.clear();
-    _tkPassCtrl.clear();
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(j['ok'] == true ? 'Cuentas conectadas de forma segura.' : (j['error'] ?? 'Error').toString())),
-    );
+    final platforms = <String>[
+      if (_chkIg) 'instagram',
+      if (_chkFb) 'facebook',
+      if (_chkTk) 'tiktok',
+    ];
+    if (platforms.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Activa al menos una red social.')));
+      }
+      return;
+    }
+    if (_activeBrandId.isEmpty) {
+      await _refreshSession();
+    }
+    setState(() {
+      _busy = true;
+      _statusMsg = 'Guardando credenciales y verificando acceso...';
+    });
+    try {
+      final resp = await http.post(
+        Uri.parse('$_apiBase/api/brands/$_activeBrandId/credentials'),
+        headers: _headers(),
+        body: jsonEncode({
+          if (_chkFb)
+            'facebook': {
+              if (_fbEmailCtrl.text.trim().isNotEmpty) 'email': _fbEmailCtrl.text.trim(),
+              if (_fbPassCtrl.text.isNotEmpty) 'password': _fbPassCtrl.text,
+              'pageName': _fbPageCtrl.text.trim(),
+            },
+          if (_chkIg)
+            'instagram': {
+              if (_igUserCtrl.text.trim().isNotEmpty) 'username': _igUserCtrl.text.trim(),
+              if (_igPassCtrl.text.isNotEmpty) 'password': _igPassCtrl.text,
+              'viaMetaSuite': _chkFb ? _igViaMeta : false,
+            },
+          if (_chkTk)
+            'tiktok': {
+              if (_tkUserCtrl.text.trim().isNotEmpty) 'username': _tkUserCtrl.text.trim(),
+              if (_tkPassCtrl.text.isNotEmpty) 'password': _tkPassCtrl.text,
+            },
+        }),
+      );
+      final j = jsonDecode(resp.body) as Map<String, dynamic>;
+      _fbPassCtrl.clear();
+      _igPassCtrl.clear();
+      _tkPassCtrl.clear();
+      if (j['ok'] != true) {
+        setState(() {
+          _busy = false;
+          _statusMsg = (j['error'] ?? 'Error al guardar conexión').toString();
+        });
+        return;
+      }
+
+      final testResp = await http.post(
+        Uri.parse('$_apiBase/api/brands/$_activeBrandId/test-connection'),
+        headers: _headers(),
+        body: jsonEncode({'platforms': platforms}),
+      );
+      final tj = jsonDecode(testResp.body) as Map<String, dynamic>;
+      if (tj['ok'] == true && tj['job'] != null) {
+        _activeJob = tj['job'] as Map<String, dynamic>;
+        _pollJob(_activeJob!['id'] as String);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Probando conexión segura en segundo plano...')),
+          );
+        }
+      } else {
+        setState(() {
+          _busy = false;
+          _statusMsg = 'Conexión guardada.';
+        });
+      }
+    } catch (e) {
+      setState(() {
+        _busy = false;
+        _statusMsg = 'Error conectando redes: $e';
+      });
+    }
   }
 
   Future<void> _launchBatch(String mode) async {
@@ -465,9 +524,17 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
         if (j['ok'] != true) return;
         final job = j['job'] as Map<String, dynamic>;
         final st = (job['status'] ?? '').toString();
+        final logs = (job['logs'] as List<dynamic>?) ?? [];
+        final lastLog = logs.isNotEmpty ? logs.last.toString() : '';
         setState(() {
           _activeJob = job;
-          _statusMsg = st == 'completed' ? '✅ ¡Lote 3+1 listo!' : 'Procesando...';
+          if (st == 'completed') {
+            _statusMsg = lastLog.isNotEmpty ? '✅ $lastLog' : '✅ ¡Listo!';
+          } else if (st == 'failed' || st == 'blocked_captcha') {
+            _statusMsg = '⚠️ ${(job['error'] ?? (lastLog.isNotEmpty ? lastLog : 'No se pudo completar')).toString()}';
+          } else {
+            _statusMsg = lastLog.isNotEmpty ? lastLog : 'Procesando...';
+          }
         });
         if (st == 'waiting_2fa') {
           t.cancel();
@@ -714,21 +781,73 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                         child: const Text('Analizar Página y Diseñar'),
                       ),
                       const Divider(height: 32),
-                      const Text('2. Conecta tus Redes (Meta / IG / TikTok)', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-                      TextField(controller: _fbEmailCtrl, decoration: const InputDecoration(labelText: 'Correo Facebook / Meta Suite')),
-                      TextField(controller: _fbPassCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Contraseña Facebook / Meta Suite')),
-                      TextField(controller: _fbPageCtrl, decoration: const InputDecoration(labelText: 'Nombre de Página (opcional)')),
-                      TextField(controller: _igUserCtrl, decoration: const InputDecoration(labelText: 'Usuario Instagram')),
-                      TextField(controller: _igPassCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Contraseña Instagram (si no es página)')),
-                      SwitchListTile(title: const Text('Instagram conectado vía Meta Suite'), value: _igViaMeta, onChanged: (v) => setState(() => _igViaMeta = v)),
-                      TextField(controller: _tkUserCtrl, decoration: const InputDecoration(labelText: 'Usuario TikTok')),
-                      TextField(controller: _tkPassCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Contraseña TikTok')),
-                      const SizedBox(height: 12),
-                      FilledButton(
-                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFF111827)),
-                        onPressed: _saveConnections,
-                        child: const Text('Guardar Conexión Segura'),
+                      const Text('2. Conecta tus Redes en 1 Clic', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 6),
+                      const Text('Elige solo las redes que usarás. Instagram personal funciona directo sin Página ni Meta Suite.', style: TextStyle(fontSize: 12, color: Colors.black54)),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          FilterChip(
+                            label: const Text('Instagram'),
+                            selected: _chkIg,
+                            onSelected: (v) => setState(() {
+                              _chkIg = v;
+                              if (v && !_chkFb) _igViaMeta = false;
+                            }),
+                          ),
+                          FilterChip(
+                            label: const Text('Facebook / Meta'),
+                            selected: _chkFb,
+                            onSelected: (v) => setState(() {
+                              _chkFb = v;
+                              if (!v && _chkIg) _igViaMeta = false;
+                            }),
+                          ),
+                          FilterChip(
+                            label: const Text('TikTok'),
+                            selected: _chkTk,
+                            onSelected: (v) => setState(() => _chkTk = v),
+                          ),
+                        ],
                       ),
+                      const SizedBox(height: 8),
+                      if (_chkFb) ...[
+                        TextField(controller: _fbEmailCtrl, decoration: const InputDecoration(labelText: 'Correo o teléfono Facebook / Meta')),
+                        TextField(controller: _fbPassCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Contraseña Facebook / Meta')),
+                        TextField(controller: _fbPageCtrl, decoration: const InputDecoration(labelText: 'Nombre de Página (vacío = perfil personal)')),
+                        const SizedBox(height: 8),
+                      ],
+                      if (_chkIg) ...[
+                        if (_chkFb)
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: const Text('Publicar Instagram usando Meta Suite'),
+                            value: _igViaMeta,
+                            onChanged: (v) => setState(() => _igViaMeta = v),
+                          ),
+                        TextField(controller: _igUserCtrl, decoration: const InputDecoration(labelText: 'Usuario Instagram (@tu_cuenta)')),
+                        if (!_chkFb || !_igViaMeta)
+                          TextField(controller: _igPassCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Contraseña Instagram')),
+                        const SizedBox(height: 8),
+                      ],
+                      if (_chkTk) ...[
+                        TextField(controller: _tkUserCtrl, decoration: const InputDecoration(labelText: 'Usuario o correo TikTok')),
+                        TextField(controller: _tkPassCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Contraseña TikTok')),
+                        const SizedBox(height: 8),
+                      ],
+                      const SizedBox(height: 8),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFF111827)),
+                        onPressed: _busy ? null : _saveConnections,
+                        icon: const Icon(Icons.lock_outline),
+                        label: const Text('Conectar y Probar Acceso'),
+                      ),
+                      if (_statusMsg.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(_statusMsg, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFFEC4899))),
+                        ),
                       const Divider(height: 28),
                       SwitchListTile(title: const Text('Publicar automáticamente todos los días'), value: _schedEnabled, onChanged: (v) => setState(() => _schedEnabled = v)),
                       TextField(controller: _schedTimeCtrl, decoration: const InputDecoration(labelText: 'Hora diaria (HH:MM)')),
