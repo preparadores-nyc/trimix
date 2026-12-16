@@ -250,25 +250,33 @@
                 Plan recomendado para tu selección: <span style="color:var(--pink);">Plan Pro Viral ($34.990/mes)</span>
               </div>
 
-              <div class="form-grid" style="margin-top:16px;">
-                <div class="field"><label>Usuario o Correo Facebook / Meta Suite</label><input id="fbEmail" type="text" placeholder="tu@correo.com" /></div>
-                <div class="field"><label>Clave Facebook / Meta Suite</label><input id="fbPass" type="password" placeholder="••••••••" /></div>
-                <div class="field"><label>Nombre de Página (opcional si usas perfil)</label><input id="fbPageName" type="text" placeholder="Ej: Mi Tienda CL" /></div>
-                <div class="field"><label>Usuario Instagram</label><input id="igUser" type="text" placeholder="@tu_instagram" /></div>
-                <div class="field"><label>Clave Instagram (si no es Página Meta)</label><input id="igPass" type="password" placeholder="••••••••" /></div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;" id="connBadgesRow"></div>
+
+              <div id="boxFbCreds" class="form-grid" style="margin-top:12px;padding:12px;border-radius:14px;background:#fff;border:1px solid var(--line-soft);">
+                <div class="field"><label>📘 Correo o teléfono Facebook / Meta Suite</label><input id="fbEmail" type="text" placeholder="tu@correo.com" /></div>
+                <div class="field"><label>Contraseña Facebook / Meta Suite</label><input id="fbPass" type="password" placeholder="••••••••" /></div>
+                <div class="field" style="grid-column:1 / -1;"><label>Nombre de Página (déjalo vacío si usas perfil personal)</label><input id="fbPageName" type="text" placeholder="Opcional: Ej. Mi Tienda CL" /></div>
+              </div>
+
+              <div id="boxIgCreds" class="form-grid" style="margin-top:10px;padding:12px;border-radius:14px;background:#fff;border:1px solid var(--line-soft);">
+                <div class="field"><label>📸 Usuario Instagram (@)</label><input id="igUser" type="text" placeholder="@tu_instagram" /></div>
                 <div class="field">
-                  <label>Tipo de Instagram</label>
+                  <label>¿Cómo conectas tu Instagram?</label>
                   <select id="igViaMeta">
-                    <option value="true">Conectado en Meta Suite</option>
-                    <option value="false">Cuenta Instagram directa (No es página)</option>
+                    <option value="true">Vía Meta Suite (usa la clave FB arriba)</option>
+                    <option value="false">Directo con clave de Instagram (si no es Página)</option>
                   </select>
                 </div>
-                <div class="field"><label>Usuario / Correo TikTok</label><input id="tkUser" type="text" placeholder="@tu_tiktok" /></div>
-                <div class="field"><label>Clave TikTok</label><input id="tkPass" type="password" placeholder="••••••••" /></div>
+                <div class="field" id="igPassWrap" style="display:none;grid-column:1 / -1;"><label>Contraseña de Instagram</label><input id="igPass" type="password" placeholder="••••••••" /></div>
+              </div>
+
+              <div id="boxTkCreds" class="form-grid" style="display:none;margin-top:10px;padding:12px;border-radius:14px;background:#fff;border:1px solid var(--line-soft);">
+                <div class="field"><label>🎵 Usuario o correo TikTok</label><input id="tkUser" type="text" placeholder="@tu_tiktok" /></div>
+                <div class="field"><label>Contraseña TikTok</label><input id="tkPass" type="password" placeholder="••••••••" /></div>
               </div>
 
               <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
-                <button id="btnSaveCreds" class="btn-pill black">🔐 Guardar Conexión Segura</button>
+                <button id="btnSaveCreds" class="btn-pill black">🔐 Conectar y Probar Acceso</button>
                 <button id="btnClearSessions" class="btn-pill outline">🧹 Reiniciar Sesiones</button>
               </div>
               <div id="credsMsg" style="margin-top:10px;font-size:13px;font-weight:700;color:var(--pink);"></div>

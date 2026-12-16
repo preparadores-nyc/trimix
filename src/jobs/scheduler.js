@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { DATA_DIR } = require('../vault/cryptoVault');
 const { generateTrimixBatch } = require('../creative/trimixRenderer');
-const { publishToMetaSuiteHeadless, publishToTikTokHeadless } = require('../rpa/socialPublisher');
+const { publishToMetaSuiteHeadless, publishToTikTokHeadless, testBrandConnectionsHeadless } = require('../rpa/socialPublisher');
 const { getPlan, assertPlanAllowsAction } = require('../plans/planCatalog');
 const { getUserById, incrementUserUsage } = require('../auth/userStore');
 
@@ -379,6 +379,74 @@ function startDailyScheduler() {
   }, 30000);
 }
 
+function startConnectionTestJob({ brandId, ownerId = 'guest', platforms = ['instagram', 'facebook', 'tiktok'] }) {
+  const brand = getBrand(brandId, ownerId);
+  if (!brand) throw new Error('Marca no encontrada en tu cuenta.');
+
+  const jobId = `conn_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+  const job = {
+    id: jobId,
+    ownerId,
+    brandId: brand.id,
+    brandName: brand.name,
+    mode: 'test_connection',
+    targets: platforms,
+    status: 'running',
+    needs2FA: null,
+    createdAt: new Date().toISOString(),
+    finishedAt: null,
+    logs: [`[${new Date().toLocaleTimeString('es-CL', { hour12: false })}] Probando acceso a tus redes conectadas...`],
+    results: null
+  };
+  saveJob(job);
+
+  const appendLog = (msg) => {
+    job.logs.push(`[${new Date().toLocaleTimeString('es-CL', { hour12: false })}] ${msg}`);
+    saveJob(job);
+  };
+
+  setImmediate(async () => {
+    try {
+      const results = await testBrandConnectionsHeadless({
+        brandId: brand.id,
+        platforms,
+        jobId,
+        log: appendLog,
+        onNeed2FA: (platform) => {
+          job.needs2FA = platform;
+          job.status = 'waiting_2fa';
+          saveJob(job);
+        }
+      });
+      job.needs2FA = null;
+      job.results = results;
+      const entries = Object.entries(results);
+      if (!entries.length) {
+        appendLog('Ingresa primero usuario y clave de al menos una red.');
+        job.status = 'completed_with_warnings';
+      } else {
+        let allOk = true;
+        for (const [plat, res] of entries) {
+          if (res.ok) appendLog(`✅ ${plat.toUpperCase()}: Conexión verificada y lista.`);
+          else {
+            allOk = false;
+            appendLog(`⚠️ ${plat.toUpperCase()}: ${res.message}`);
+          }
+        }
+        job.status = allOk ? 'completed' : 'completed_with_warnings';
+      }
+    } catch (err) {
+      appendLog(`Error probando conexión: ${err.message}`);
+      job.status = 'failed';
+    } finally {
+      job.finishedAt = new Date().toISOString();
+      saveJob(job);
+    }
+  });
+
+  return job;
+}
+
 module.exports = {
   BATCHES_DIR,
   listBrands,
@@ -387,5 +455,6 @@ module.exports = {
   listJobs,
   getJob,
   startTrimixBatchJob,
+  startConnectionTestJob,
   startDailyScheduler
 };

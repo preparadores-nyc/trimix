@@ -2,11 +2,11 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { chromium } = require('playwright-core');
+const { chromium, devices } = require('playwright-core');
 const { detectChromiumExecutable } = require('../creative/trimixRenderer');
 const { getSessionPath, getDecryptedBrandCredentials, redactSecrets } = require('../vault/cryptoVault');
 
-// Espera interactiva para códigos 2FA ingresados por el usuario desde la Web/Android (jamás resuelve CAPTCHAs)
+// Espera interactiva para códigos 2FA ingresados por el usuario desde Web/Android (jamás resuelve CAPTCHAs)
 const pendingTwoFactorResolvers = new Map();
 
 function waitForTwoFactorCode(jobId, timeoutMs = 180000) {
@@ -43,8 +43,8 @@ async function detectSecurityChallenge(page) {
   }
 
   if (
-    /checkpoint\/|two_step_verification|two-factor|approvals_code|código de confirmación|autenticación en dos pasos|enter the login code|ingresa el código/i.test(low) ||
-    await page.locator('input[name="approvals_code"], input[autocomplete="one-time-code"]').count().catch(() => 0) > 0
+    /checkpoint\/|two_step_verification|two-factor|approvals_code|código de confirmación|autenticación en dos pasos|enter the login code|ingresa el código|security code/i.test(low) ||
+    await page.locator('input[name="approvals_code"], input[name="verificationCode"], input[autocomplete="one-time-code"]').count().catch(() => 0) > 0
   ) {
     return { type: 'TWO_FACTOR_REQUIRED', url };
   }
@@ -52,7 +52,7 @@ async function detectSecurityChallenge(page) {
   return null;
 }
 
-async function launchHiddenContext(storageFile) {
+async function launchHiddenContext(storageFile, mobile = false) {
   const executablePath = detectChromiumExecutable();
   const browser = await chromium.launch({
     headless: true,
@@ -65,16 +65,18 @@ async function launchHiddenContext(storageFile) {
     ]
   });
 
-  const ctxOpts = {
-    viewport: { width: 1366, height: 900 },
-    locale: 'es-CL',
-    timezoneId: 'America/Santiago',
-    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-  };
+  const baseOpts = mobile
+    ? { ...devices['Pixel 7'], locale: 'es-CL', timezoneId: 'America/Santiago' }
+    : {
+        viewport: { width: 1366, height: 900 },
+        locale: 'es-CL',
+        timezoneId: 'America/Santiago',
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+      };
   if (storageFile && fs.existsSync(storageFile)) {
-    ctxOpts.storageState = storageFile;
+    baseOpts.storageState = storageFile;
   }
-  const context = await browser.newContext(ctxOpts);
+  const context = await browser.newContext(baseOpts);
   await context.addInitScript(() => {
     Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
   });
@@ -82,23 +84,27 @@ async function launchHiddenContext(storageFile) {
 }
 
 async function ensureMetaLoggedIn({ page, context, storageFile, fbCreds, igCreds, jobId, outDir, log, onNeed2FA }) {
+  const useSuite = Boolean(fbCreds.businessId && fbCreds.assetId) || Boolean(fbCreds.pageName);
   const businessQuery = fbCreds.businessId && fbCreds.assetId
     ? `?business_id=${encodeURIComponent(fbCreds.businessId)}&asset_id=${encodeURIComponent(fbCreds.assetId)}`
     : '';
-  await page.goto(`https://business.facebook.com/latest/home${businessQuery}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  const targetHome = useSuite
+    ? `https://business.facebook.com/latest/home${businessQuery}`
+    : 'https://www.facebook.com/';
+
+  await page.goto(targetHome, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.waitForTimeout(3000);
 
   const curUrl = page.url();
   const needsLogin = /login|checkpoint|business\/loginpage/i.test(curUrl) ||
     await page.locator('input[name="email"], input[name="pass"], button:has-text("Continuar con Facebook")').count().catch(() => 0) > 0;
 
-  if (!needsLogin && /business\.facebook\.com\/latest/i.test(curUrl)) {
-    log('Sesión de Meta Business Suite ya activa desde cookies guardadas.');
+  if (!needsLogin) {
+    log('Sesión de Facebook / Meta conectada desde cookies guardadas.');
     await context.storageState({ path: storageFile });
-    return { ok: true };
+    return { ok: true, mode: useSuite ? 'suite' : 'direct' };
   }
 
-  // Click "Continuar con Facebook" if landing on Meta Business Login selector
   const fbContinueBtn = page.locator('button:has-text("Continuar con Facebook"), div[role="button"]:has-text("Continuar con Facebook"), button:has-text("Continue with Facebook")').first();
   if (await fbContinueBtn.isVisible().catch(() => false)) {
     await fbContinueBtn.click().catch(() => {});
@@ -107,22 +113,20 @@ async function ensureMetaLoggedIn({ page, context, storageFile, fbCreds, igCreds
 
   const chBefore = await detectSecurityChallenge(page);
   if (chBefore?.type === 'CAPTCHA_REQUIRED') {
-    const snap = path.join(outDir, 'meta-challenge.png');
-    await page.screenshot({ path: snap }).catch(() => {});
-    return { ok: false, blocked: true, code: 'CAPTCHA_REQUIRED', message: 'Meta solicitó verificación humana / CAPTCHA. Trimix se detuvo por seguridad.', screenshot: snap };
+    if (outDir) await page.screenshot({ path: path.join(outDir, 'meta-challenge.png') }).catch(() => {});
+    return { ok: false, blocked: true, code: 'CAPTCHA_REQUIRED', message: 'Meta solicitó verificación humana / CAPTCHA. Se detuvo por seguridad.' };
   }
 
-  // Fill Facebook or Instagram credentials cleanly in headless mode
   const user = fbCreds.email || igCreds.username || '';
   const pass = fbCreds.password || igCreds.password || '';
   if (!user || !pass) {
-    return { ok: false, code: 'MISSING_CREDENTIALS', message: 'Faltan credenciales de Facebook/Meta Business Suite.' };
+    return { ok: false, code: 'MISSING_CREDENTIALS', message: 'Faltan usuario o contraseña de Facebook / Meta.' };
   }
 
   const emailInput = page.locator('input[name="email"], input#email').first();
   const passInput = page.locator('input[name="pass"], input#pass, input[type="password"]').first();
   if (await emailInput.isVisible().catch(() => false)) {
-    log('Conectando de forma segura con tu cuenta Meta...');
+    log('Conectando de forma segura con tu cuenta Facebook / Meta...');
     await emailInput.fill(user);
     await passInput.fill(pass);
     const submitBtn = page.locator('button[name="login"], button[type="submit"], #loginbutton').first();
@@ -132,18 +136,15 @@ async function ensureMetaLoggedIn({ page, context, storageFile, fbCreds, igCreds
 
   const chAfter = await detectSecurityChallenge(page);
   if (chAfter?.type === 'CAPTCHA_REQUIRED') {
-    const snap = path.join(outDir, 'meta-challenge.png');
-    await page.screenshot({ path: snap }).catch(() => {});
-    return { ok: false, blocked: true, code: 'CAPTCHA_REQUIRED', message: 'Meta mostró un CAPTCHA / control anti-bot. Resuélvelo manualmente sin automatizar.', screenshot: snap };
+    if (outDir) await page.screenshot({ path: path.join(outDir, 'meta-challenge.png') }).catch(() => {});
+    return { ok: false, blocked: true, code: 'CAPTCHA_REQUIRED', message: 'Meta mostró un control anti-bot / CAPTCHA. Complétalo manualmente antes de reintentar.' };
   }
 
   if (chAfter?.type === 'TWO_FACTOR_REQUIRED') {
-    log('Meta solicita código 2FA. Esperando verificación en Trimix...');
-    if (onNeed2FA) onNeed2FA('meta');
+    log('Meta solicita código de seguridad 2FA. Esperando tu confirmación...');
+    if (onNeed2FA) onNeed2FA('facebook');
     const code = await waitForTwoFactorCode(jobId, 180000);
-    if (!code) {
-      return { ok: false, code: 'TWO_FACTOR_TIMEOUT', message: 'Tiempo agotado esperando el código 2FA de Meta.' };
-    }
+    if (!code) return { ok: false, code: 'TWO_FACTOR_TIMEOUT', message: 'Tiempo agotado esperando código 2FA.' };
     const codeInput = page.locator('input[name="approvals_code"], input[autocomplete="one-time-code"], input[type="text"]').first();
     await codeInput.fill(code);
     const contBtn = page.locator('button[type="submit"], button:has-text("Continuar"), button:has-text("Enviar"), button:has-text("Continue")').first();
@@ -151,27 +152,164 @@ async function ensureMetaLoggedIn({ page, context, storageFile, fbCreds, igCreds
     await page.waitForTimeout(5000);
   }
 
-  const chPost2FA = await detectSecurityChallenge(page);
-  if (chPost2FA) {
-    const snap = path.join(outDir, 'meta-challenge.png');
-    await page.screenshot({ path: snap }).catch(() => {});
-    return { ok: false, blocked: true, code: chPost2FA.type, message: `Meta requiere revisión manual (${chPost2FA.type}).`, screenshot: snap };
-  }
-
-  await page.goto(`https://business.facebook.com/latest/home${businessQuery}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.goto(targetHome, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.waitForTimeout(2500);
-
-  if (/login|business\/loginpage/i.test(page.url())) {
-    return { ok: false, code: 'LOGIN_FAILED', message: 'No se pudo completar el inicio de sesión en Meta Business Suite. Verifica usuario y clave.' };
+  if (/login|business\/loginpage/i.test(page.url()) || await page.locator('input[name="email"]').isVisible().catch(() => false)) {
+    return { ok: false, code: 'LOGIN_FAILED', message: 'No se pudo iniciar sesión en Facebook / Meta. Revisa correo y contraseña.' };
   }
 
   await context.storageState({ path: storageFile });
-  log('Sesión Meta conectada correctamente.');
+  log('Sesión Facebook / Meta conectada correctamente.');
+  return { ok: true, mode: useSuite ? 'suite' : 'direct' };
+}
+
+async function ensureInstagramDirectLoggedIn({ page, context, storageFile, igCreds, jobId, outDir, log, onNeed2FA }) {
+  await page.goto('https://www.instagram.com/', { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForTimeout(3000);
+
+  const loginInput = page.locator('input[name="username"]').first();
+  if (!await loginInput.isVisible().catch(() => false) && !/accounts\/login/i.test(page.url())) {
+    log('Sesión directa de Instagram activa desde cookies guardadas.');
+    await context.storageState({ path: storageFile });
+    return { ok: true };
+  }
+
+  if (!igCreds.username || !igCreds.password) {
+    return { ok: false, code: 'MISSING_CREDENTIALS', message: 'Falta usuario o contraseña de Instagram.' };
+  }
+
+  log('Conectando directamente con tu cuenta de Instagram...');
+  await page.goto('https://www.instagram.com/accounts/login/', { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForTimeout(2500);
+  await page.locator('input[name="username"]').first().fill(igCreds.username);
+  await page.locator('input[name="password"]').first().fill(igCreds.password);
+  await page.locator('button[type="submit"]').first().click();
+  await page.waitForTimeout(5500);
+
+  const ch = await detectSecurityChallenge(page);
+  if (ch?.type === 'CAPTCHA_REQUIRED') {
+    if (outDir) await page.screenshot({ path: path.join(outDir, 'ig-challenge.png') }).catch(() => {});
+    return { ok: false, blocked: true, code: 'CAPTCHA_REQUIRED', message: 'Instagram solicitó verificación humana / CAPTCHA.' };
+  }
+  if (ch?.type === 'TWO_FACTOR_REQUIRED') {
+    log('Instagram solicita código 2FA...');
+    if (onNeed2FA) onNeed2FA('instagram');
+    const code = await waitForTwoFactorCode(jobId, 180000);
+    if (!code) return { ok: false, code: 'TWO_FACTOR_TIMEOUT', message: 'Tiempo agotado esperando código 2FA de Instagram.' };
+    const codeInput = page.locator('input[name="verificationCode"], input[autocomplete="one-time-code"], input[type="text"]').first();
+    await codeInput.fill(code);
+    await page.locator('button[type="submit"], button:has-text("Confirmar"), button:has-text("Confirm")').first().click();
+    await page.waitForTimeout(5000);
+  }
+
+  if (/accounts\/login|challenge/i.test(page.url())) {
+    return { ok: false, code: 'LOGIN_FAILED', message: 'No se pudo iniciar sesión en Instagram. Verifica @usuario y contraseña.' };
+  }
+
+  await context.storageState({ path: storageFile });
+  log('Sesión directa de Instagram conectada correctamente.');
   return { ok: true };
 }
 
+async function ensureTikTokLoggedIn({ page, context, storageFile, tkCreds, jobId, outDir, log, onNeed2FA }) {
+  await page.goto('https://www.tiktok.com/tiktokstudio/upload', { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForTimeout(3500);
+
+  if (!/login/i.test(page.url())) {
+    log('Sesión de TikTok conectada desde cookies guardadas.');
+    await context.storageState({ path: storageFile });
+    return { ok: true };
+  }
+  if (!tkCreds.username || !tkCreds.password) {
+    return { ok: false, code: 'MISSING_TIKTOK_CREDENTIALS', message: 'Falta usuario o contraseña de TikTok.' };
+  }
+
+  log('Conectando con TikTok...');
+  await page.goto('https://www.tiktok.com/login/phone-or-email/email', { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForTimeout(2500);
+  const userField = page.locator('input[name="username"], input[placeholder*="Correo"], input[placeholder*="Email"]').first();
+  const passField = page.locator('input[type="password"]').first();
+  if (await userField.isVisible().catch(() => false)) {
+    await userField.fill(tkCreds.username);
+    await passField.fill(tkCreds.password);
+    await page.locator('button[type="submit"], button[data-e2e="login-button"]').first().click();
+    await page.waitForTimeout(5500);
+  }
+
+  const ch = await detectSecurityChallenge(page);
+  if (ch?.type === 'CAPTCHA_REQUIRED') {
+    if (outDir) await page.screenshot({ path: path.join(outDir, 'tiktok-challenge.png') }).catch(() => {});
+    return { ok: false, blocked: true, code: 'CAPTCHA_REQUIRED', message: 'TikTok mostró un control anti-bot / CAPTCHA. Se detuvo por seguridad.' };
+  }
+  if (ch?.type === 'TWO_FACTOR_REQUIRED') {
+    log('TikTok solicita código de verificación...');
+    if (onNeed2FA) onNeed2FA('tiktok');
+    const code = await waitForTwoFactorCode(jobId, 180000);
+    if (!code) return { ok: false, code: 'TWO_FACTOR_TIMEOUT', message: 'Tiempo agotado esperando código de TikTok.' };
+    await page.locator('input[autocomplete="one-time-code"], input[type="text"]').first().fill(code);
+    await page.locator('button[type="submit"]').first().click();
+    await page.waitForTimeout(5000);
+  }
+
+  if (/login/i.test(page.url())) {
+    return { ok: false, code: 'TIKTOK_LOGIN_FAILED', message: 'No se pudo iniciar sesión en TikTok.' };
+  }
+
+  await context.storageState({ path: storageFile });
+  log('Sesión de TikTok conectada correctamente.');
+  return { ok: true };
+}
+
+/**
+ * Prueba en 1 clic si las credenciales guardadas inician sesión correctamente y guarda cookies listas.
+ */
+async function testBrandConnectionsHeadless({ brandId, platforms = [], jobId, outDir = null, log = () => {}, onNeed2FA = null }) {
+  const creds = getDecryptedBrandCredentials(brandId);
+  const results = {};
+
+  if (platforms.includes('facebook') || (platforms.includes('instagram') && creds.instagram?.viaMetaSuite !== false && creds.facebook?.email)) {
+    const sf = getSessionPath(brandId, 'meta');
+    const { browser, context } = await launchHiddenContext(sf);
+    try {
+      const page = await context.newPage();
+      results.facebook = await ensureMetaLoggedIn({ page, context, storageFile: sf, fbCreds: creds.facebook || {}, igCreds: creds.instagram || {}, jobId, outDir, log, onNeed2FA });
+    } catch (e) {
+      results.facebook = { ok: false, message: redactSecrets(e.message, brandId) };
+    } finally {
+      await browser.close().catch(() => {});
+    }
+  }
+
+  if (platforms.includes('instagram') && creds.instagram?.username && creds.instagram?.password && creds.instagram?.viaMetaSuite === false) {
+    const sf = getSessionPath(brandId, 'instagram');
+    const { browser, context } = await launchHiddenContext(sf, true);
+    try {
+      const page = await context.newPage();
+      results.instagram = await ensureInstagramDirectLoggedIn({ page, context, storageFile: sf, igCreds: creds.instagram, jobId, outDir, log, onNeed2FA });
+    } catch (e) {
+      results.instagram = { ok: false, message: redactSecrets(e.message, brandId) };
+    } finally {
+      await browser.close().catch(() => {});
+    }
+  }
+
+  if (platforms.includes('tiktok') && creds.tiktok?.username && creds.tiktok?.password) {
+    const sf = getSessionPath(brandId, 'tiktok');
+    const { browser, context } = await launchHiddenContext(sf);
+    try {
+      const page = await context.newPage();
+      results.tiktok = await ensureTikTokLoggedIn({ page, context, storageFile: sf, tkCreds: creds.tiktok, jobId, outDir, log, onNeed2FA });
+    } catch (e) {
+      results.tiktok = { ok: false, message: redactSecrets(e.message, brandId) };
+    } finally {
+      await browser.close().catch(() => {});
+    }
+  }
+
+  return results;
+}
+
 async function ensurePlacementCheckboxes(page, { pageName, wantFb = true, wantIg = true }) {
-  // Meta Business Suite composer displays "Compartir en" checkboxes for FB Page & IG account
   if (pageName) {
     const label = page.locator(`label:has-text("${pageName}"), div[role="checkbox"]:has-text("${pageName}")`).first();
     if (await label.isVisible().catch(() => false)) {
@@ -191,7 +329,6 @@ async function ensurePlacementCheckboxes(page, { pageName, wantFb = true, wantIg
 async function publishMetaSingleStory(page, { businessQuery, storyPath, ctaUrl, pageName, wantFb, wantIg, log }) {
   await page.goto(`https://business.facebook.com/latest/story_composer${businessQuery}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.waitForTimeout(3500);
-
   await ensurePlacementCheckboxes(page, { pageName, wantFb, wantIg });
 
   const fileInput = page.locator('input[type="file"]').first();
@@ -199,7 +336,6 @@ async function publishMetaSingleStory(page, { businessQuery, storyPath, ctaUrl, 
   await fileInput.setInputFiles(storyPath);
   await page.waitForTimeout(4500);
 
-  // Añadir enlace deslizable/sticker si está disponible y hay URL
   if (ctaUrl) {
     const linkBtn = page.locator('button:has-text("Agregar enlace"), div[role="button"]:has-text("Agregar enlace"), button:has-text("Add link"), div[role="button"]:has-text("Enlace")').first();
     if (await linkBtn.isVisible().catch(() => false)) {
@@ -219,7 +355,7 @@ async function publishMetaSingleStory(page, { businessQuery, storyPath, ctaUrl, 
   await shareBtn.waitFor({ state: 'visible', timeout: 15000 });
   await shareBtn.click();
   await page.waitForTimeout(6000);
-  log(`Historia publicada en Meta Suite (${path.basename(storyPath)}).`);
+  log(`Historia publicada (${path.basename(storyPath)}).`);
 }
 
 async function publishMetaReelOrFeed(page, { businessQuery, videoPath, feedImagePath, caption, pageName, wantFb, wantIg, log }) {
@@ -227,7 +363,6 @@ async function publishMetaReelOrFeed(page, { businessQuery, videoPath, feedImage
     log('Preparando Video Reel vertical...');
     await page.goto(`https://business.facebook.com/latest/reels_composer${businessQuery}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
     await page.waitForTimeout(3500);
-
     await ensurePlacementCheckboxes(page, { pageName, wantFb, wantIg });
 
     const fileInput = page.locator('input[type="file"][accept*="video"], input[type="file"]').first();
@@ -241,26 +376,22 @@ async function publishMetaReelOrFeed(page, { businessQuery, videoPath, feedImage
       await page.keyboard.insertText(caption);
     }
 
-    // Meta Reels composer puede mostrar "Siguiente" antes de "Compartir"
     for (let step = 0; step < 3; step++) {
       const nextBtn = page.locator('div[role="button"]:has-text("Siguiente"), button:has-text("Siguiente"), button:has-text("Next")').last();
       if (await nextBtn.isVisible().catch(() => false)) {
         await nextBtn.click();
         await page.waitForTimeout(2500);
-      } else {
-        break;
-      }
+      } else break;
     }
 
     const shareBtn = page.locator('div[role="button"]:has-text("Compartir"), button:has-text("Compartir"), button:has-text("Publicar"), button:has-text("Share")').last();
     await shareBtn.waitFor({ state: 'visible', timeout: 30000 });
     await shareBtn.click();
     await page.waitForTimeout(8000);
-    log('Video Reel MP4 publicado en Facebook e Instagram.');
+    log('Video Reel MP4 publicado.');
     return { type: 'reel_video', ok: true };
   }
 
-  // Respaldo foto 4:5 al Feed
   log('Preparando Flyer para tu Feed...');
   await page.goto(`https://business.facebook.com/latest/composer${businessQuery}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
   await page.waitForTimeout(3500);
@@ -280,14 +411,75 @@ async function publishMetaReelOrFeed(page, { businessQuery, videoPath, feedImage
   await pubBtn.waitFor({ state: 'visible', timeout: 20000 });
   await pubBtn.click();
   await page.waitForTimeout(7000);
-  log('Flyer 4:5 publicado en Feed de Facebook e Instagram.');
+  log('Flyer 4:5 publicado en Feed.');
   return { type: 'feed_photo', ok: true };
+}
+
+/**
+ * Publicación directa en perfil personal / cuenta Instagram sin Meta Business Suite.
+ */
+async function publishToInstagramDirectHeadless({ brandId, manifest, outDir, jobId, log, onNeed2FA }) {
+  const creds = getDecryptedBrandCredentials(brandId);
+  const igCreds = creds.instagram || {};
+  const storageFile = getSessionPath(brandId, 'instagram');
+  const { browser, context } = await launchHiddenContext(storageFile, true);
+  try {
+    const page = await context.newPage();
+    const auth = await ensureInstagramDirectLoggedIn({ page, context, storageFile, igCreds, jobId, outDir, log, onNeed2FA });
+    if (!auth.ok) return { ok: false, ...auth };
+
+    // Publica Reel/Flyer principal en cuenta directa IG
+    const mediaPath = (manifest.feedReel?.path && fs.existsSync(manifest.feedReel.path))
+      ? manifest.feedReel.path
+      : manifest.feedFlyer?.path;
+
+    const createBtn = page.locator('svg[aria-label*="Nueva publicación"], svg[aria-label*="New post"], a:has-text("Crear"), span:has-text("Crear")').first();
+    await createBtn.click({ timeout: 15000 });
+    await page.waitForTimeout(2000);
+
+    const fileInput = page.locator('input[type="file"]').first();
+    await fileInput.setInputFiles(mediaPath);
+    await page.waitForTimeout(4500);
+
+    for (let i = 0; i < 2; i++) {
+      const nextBtn = page.locator('button:has-text("Siguiente"), div[role="button"]:has-text("Siguiente"), button:has-text("Next")').first();
+      if (await nextBtn.isVisible().catch(() => false)) {
+        await nextBtn.click();
+        await page.waitForTimeout(2000);
+      }
+    }
+
+    const capBox = page.locator('div[aria-label*="Escribe un pie"], textarea[aria-label*="Write a caption"], div[role="textbox"]').first();
+    if (await capBox.isVisible().catch(() => false)) {
+      await capBox.click();
+      await page.keyboard.insertText(manifest.caption.slice(0, 1800));
+    }
+
+    const shareBtn = page.locator('button:has-text("Compartir"), div[role="button"]:has-text("Compartir"), button:has-text("Share")').first();
+    await shareBtn.click();
+    await page.waitForTimeout(7000);
+    await context.storageState({ path: storageFile });
+    log('Publicado directamente en tu cuenta de Instagram.');
+    return { ok: true, directInstagram: true };
+  } catch (err) {
+    return { ok: false, code: 'IG_DIRECT_ERROR', message: redactSecrets(err.message, brandId) };
+  } finally {
+    await browser.close().catch(() => {});
+  }
 }
 
 async function publishToMetaSuiteHeadless({ brandId, manifest, outDir, jobId, targets, log, onNeed2FA }) {
   const creds = getDecryptedBrandCredentials(brandId);
   const fbCreds = creds.facebook || {};
   const igCreds = creds.instagram || {};
+  const wantFb = targets.includes('facebook');
+  const wantIg = targets.includes('instagram');
+
+  // Si solo eligió Instagram con cuenta directa (sin Facebook / sin Meta Suite)
+  if (!wantFb && wantIg && igCreds.viaMetaSuite === false) {
+    return publishToInstagramDirectHeadless({ brandId, manifest, outDir, jobId, log, onNeed2FA });
+  }
+
   const storageFile = getSessionPath(brandId, 'meta');
   const businessQuery = fbCreds.businessId && fbCreds.assetId
     ? `?business_id=${encodeURIComponent(fbCreds.businessId)}&asset_id=${encodeURIComponent(fbCreds.assetId)}`
@@ -299,9 +491,6 @@ async function publishToMetaSuiteHeadless({ brandId, manifest, outDir, jobId, ta
     const auth = await ensureMetaLoggedIn({ page, context, storageFile, fbCreds, igCreds, jobId, outDir, log, onNeed2FA });
     if (!auth.ok) return { ok: false, ...auth, storiesPublished: 0, feedPublished: false };
 
-    const wantFb = targets.includes('facebook');
-    const wantIg = targets.includes('instagram');
-
     let storiesPublished = 0;
     for (const st of manifest.stories) {
       log(`Publicando Historia ${st.index}/3 en tu cuenta...`);
@@ -311,7 +500,7 @@ async function publishToMetaSuiteHeadless({ brandId, manifest, outDir, jobId, ta
         ctaUrl: manifest.ctaUrl,
         pageName: fbCreds.pageName,
         wantFb,
-        wantIg,
+        wantIg: wantIg && igCreds.viaMetaSuite !== false,
         log
       });
       storiesPublished += 1;
@@ -324,11 +513,17 @@ async function publishToMetaSuiteHeadless({ brandId, manifest, outDir, jobId, ta
       caption: manifest.caption,
       pageName: fbCreds.pageName,
       wantFb,
-      wantIg,
+      wantIg: wantIg && igCreds.viaMetaSuite !== false,
       log
     });
 
     await context.storageState({ path: storageFile });
+
+    // Si además Instagram estaba en modo directo sin Meta Suite, lo publica directo también
+    if (wantIg && igCreds.viaMetaSuite === false && igCreds.username && igCreds.password) {
+      await publishToInstagramDirectHeadless({ brandId, manifest, outDir, jobId, log, onNeed2FA });
+    }
+
     return { ok: true, storiesPublished, feedPublished: true, feedType: feedOut.type };
   } catch (err) {
     return { ok: false, code: 'META_PUBLISH_ERROR', message: redactSecrets(err.message, brandId) };
@@ -337,54 +532,22 @@ async function publishToMetaSuiteHeadless({ brandId, manifest, outDir, jobId, ta
   }
 }
 
-async function publishToTikTokHeadless({ brandId, manifest, outDir, log }) {
+async function publishToTikTokHeadless({ brandId, manifest, outDir, jobId = `tk_${Date.now()}`, log, onNeed2FA = null }) {
   const creds = getDecryptedBrandCredentials(brandId);
   const tkCreds = creds.tiktok || {};
   if (!tkCreds.username || !tkCreds.password) {
     return { ok: false, skipped: true, code: 'MISSING_TIKTOK_CREDENTIALS', message: 'TikTok omitido: no hay usuario/clave configurado.' };
   }
   if (!manifest.feedReel?.path || !fs.existsSync(manifest.feedReel.path)) {
-    return { ok: false, skipped: true, code: 'NO_VIDEO_FOR_TIKTOK', message: 'TikTok omitido: requiere Video Reel MP4 (verifica FFmpeg).' };
+    return { ok: false, skipped: true, code: 'NO_VIDEO_FOR_TIKTOK', message: 'TikTok omitido: requiere Video Reel MP4.' };
   }
 
   const storageFile = getSessionPath(brandId, 'tiktok');
   const { browser, context } = await launchHiddenContext(storageFile);
   try {
     const page = await context.newPage();
-    log('Conectando con TikTok...');
-    await page.goto('https://www.tiktok.com/tiktokstudio/upload', { waitUntil: 'domcontentloaded', timeout: 45000 });
-    await page.waitForTimeout(3500);
-
-    if (/login/i.test(page.url())) {
-      await page.goto('https://www.tiktok.com/login/phone-or-email/email', { waitUntil: 'domcontentloaded', timeout: 45000 });
-      await page.waitForTimeout(2500);
-      const userField = page.locator('input[name="username"], input[placeholder*="Correo"], input[placeholder*="Email"]').first();
-      const passField = page.locator('input[type="password"]').first();
-      if (await userField.isVisible().catch(() => false)) {
-        await userField.fill(tkCreds.username);
-        await passField.fill(tkCreds.password);
-        const loginBtn = page.locator('button[type="submit"], button[data-e2e="login-button"]').first();
-        await loginBtn.click();
-        await page.waitForTimeout(5000);
-      }
-    }
-
-    const ch = await detectSecurityChallenge(page);
-    if (ch) {
-      const snap = path.join(outDir, 'tiktok-challenge.png');
-      await page.screenshot({ path: snap }).catch(() => {});
-      return {
-        ok: false,
-        blocked: true,
-        code: ch.type,
-        message: 'TikTok solicitó verificación humana / CAPTCHA. Trimix detuvo la subida de TikTok sin intentar evadirlo.',
-        screenshot: snap
-      };
-    }
-
-    if (/login/i.test(page.url())) {
-      return { ok: false, code: 'TIKTOK_LOGIN_FAILED', message: 'No se pudo iniciar sesión automáticamente en TikTok.' };
-    }
+    const auth = await ensureTikTokLoggedIn({ page, context, storageFile, tkCreds, jobId, outDir, log, onNeed2FA });
+    if (!auth.ok) return auth;
 
     await page.goto('https://www.tiktok.com/tiktokstudio/upload', { waitUntil: 'domcontentloaded', timeout: 45000 });
     await page.waitForTimeout(3500);
@@ -408,7 +571,7 @@ async function publishToTikTokHeadless({ brandId, manifest, outDir, log }) {
     await page.waitForTimeout(7000);
 
     await context.storageState({ path: storageFile });
-    log('Video publicado en TikTok Studio.');
+    log('Video publicado en TikTok.');
     return { ok: true };
   } catch (err) {
     return { ok: false, code: 'TIKTOK_ERROR', message: redactSecrets(err.message, brandId) };
@@ -419,6 +582,8 @@ async function publishToTikTokHeadless({ brandId, manifest, outDir, log }) {
 
 module.exports = {
   submitTwoFactorCode,
+  testBrandConnectionsHeadless,
   publishToMetaSuiteHeadless,
+  publishToInstagramDirectHeadless,
   publishToTikTokHeadless
 };

@@ -21,6 +21,7 @@ const {
   listJobs,
   getJob,
   startTrimixBatchJob,
+  startConnectionTestJob,
   startDailyScheduler
 } = require('./jobs/scheduler');
 const { listPlans, getPlan, recommendPlanForSelection, assertPlanAllowsAction } = require('./plans/planCatalog');
@@ -461,6 +462,19 @@ app.post('/api/brands/:brandId/sessions/clear', (req, res) => {
   if (!getBrand(req.params.brandId, actor.ownerId)) return res.status(404).json({ ok: false, error: 'Marca no encontrada' });
   clearSessionCookies(req.params.brandId, req.body?.platform || 'all');
   res.json({ ok: true, summary: getBrandCredentialSummary(req.params.brandId) });
+});
+
+app.post('/api/brands/:brandId/test-connection', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const platforms = Array.isArray(req.body?.platforms) && req.body.platforms.length
+      ? req.body.platforms
+      : ['instagram', 'facebook', 'tiktok'];
+    const job = startConnectionTestJob({ brandId: req.params.brandId, ownerId: actor.ownerId, platforms });
+    res.json({ ok: true, job });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
 });
 
 app.post('/api/brands/:brandId/schedule', (req, res) => {

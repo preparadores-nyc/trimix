@@ -68,12 +68,27 @@ function selectedChannels() {
   return arr;
 }
 
+function syncConnectionInputsVisibility() {
+  const fbOn = $('chkFb').checked;
+  const igOn = $('chkIg').checked;
+  const tkOn = $('chkTk').checked;
+  $('boxFbCreds').style.display = fbOn ? 'grid' : 'none';
+  $('boxIgCreds').style.display = igOn ? 'grid' : 'none';
+  $('boxTkCreds').style.display = tkOn ? 'grid' : 'none';
+  // Si solo eligió IG sin FB, cambia automáticamente a modo directo para pedir su clave IG sin pedir FB
+  if (igOn && !fbOn && $('igViaMeta').value === 'true') {
+    $('igViaMeta').value = 'false';
+  }
+  $('igPassWrap').style.display = $('igViaMeta').value === 'false' ? 'flex' : 'none';
+}
+
 async function refreshRecommendedPlan() {
   ['Ig', 'Fb', 'Tk'].forEach((k) => {
     const chk = $(`chk${k}`);
     const tile = $(`tile-${k.toLowerCase()}`);
     if (tile) tile.classList.toggle('on', chk.checked);
   });
+  syncConnectionInputsVisibility();
   try {
     const channels = selectedChannels();
     const { recommended } = await api('/api/plans/recommend', {
@@ -84,6 +99,7 @@ async function refreshRecommendedPlan() {
   } catch {}
 }
 
+$('igViaMeta').addEventListener('change', syncConnectionInputsVisibility);
 ['chkIg', 'chkFb', 'chkTk'].forEach((id) => $(id).addEventListener('change', refreshRecommendedPlan));
 
 async function refreshSessionAndBrands() {
@@ -148,6 +164,14 @@ async function refreshSessionAndBrands() {
     const c = b.credentials || {};
     $('fbPageName').value = c.facebook?.pageName || '';
     $('igViaMeta').value = String(c.instagram?.viaMetaSuite !== false);
+    syncConnectionInputsVisibility();
+    if ($('connBadgesRow')) {
+      $('connBadgesRow').innerHTML = `
+        <span class="badge ${c.facebook?.hasSession ? 'ok' : c.facebook?.configured ? 'warn' : ''}">📘 FB: ${c.facebook?.hasSession ? 'Sesión Activa' : c.facebook?.configured ? 'Clave guardada' : 'Sin conectar'}</span>
+        <span class="badge ${c.instagram?.hasSession ? 'ok' : c.instagram?.configured ? 'warn' : ''}">📸 IG: ${c.instagram?.hasSession ? 'Sesión Activa' : c.instagram?.configured ? 'Lista' : 'Sin conectar'}</span>
+        <span class="badge ${c.tiktok?.hasSession ? 'ok' : c.tiktok?.configured ? 'warn' : ''}">🎵 TikTok: ${c.tiktok?.hasSession ? 'Sesión Activa' : c.tiktok?.configured ? 'Clave guardada' : 'Sin conectar'}</span>
+      `;
+    }
   }
 }
 
@@ -327,8 +351,10 @@ $('btnDeleteAccount').addEventListener('click', async () => {
   await refreshSessionAndBrands();
 });
 
-// Guardar conexiones, Analizador y Publicación 3+1
+// Guardar conexiones + Probar Acceso en 1 clic
 $('btnSaveCreds').addEventListener('click', async () => {
+  $('btnSaveCreds').disabled = true;
+  $('credsMsg').textContent = '🔐 Guardando y verificando acceso a tus redes...';
   try {
     await api(`/api/brands/${activeBrandId}/credentials`, {
       method: 'POST',
@@ -349,12 +375,34 @@ $('btnSaveCreds').addEventListener('click', async () => {
         }
       })
     });
-    $('credsMsg').textContent = '✅ Cuentas conectadas de forma segura y cifrada.';
+    const testRes = await api(`/api/brands/${activeBrandId}/test-connection`, {
+      method: 'POST',
+      body: JSON.stringify({ platforms: selectedChannels() })
+    });
+    currentJobId = testRes.job.id;
+    pollConnectionTest(testRes.job.id);
     await refreshSessionAndBrands();
   } catch (err) {
     $('credsMsg').textContent = `❌ ${err.message}`;
+    $('btnSaveCreds').disabled = false;
   }
 });
+
+async function pollConnectionTest(jobId) {
+  try {
+    const { job } = await api(`/api/jobs/${jobId}`);
+    $('credsMsg').innerHTML = (job.logs || []).slice(-2).join('<br/>');
+    $('twoFaModal').classList.toggle('open', job.status === 'waiting_2fa');
+    if (job.status === 'running' || job.status === 'waiting_2fa') {
+      setTimeout(() => pollConnectionTest(jobId), 2000);
+    } else {
+      $('btnSaveCreds').disabled = false;
+      await refreshSessionAndBrands();
+    }
+  } catch {
+    $('btnSaveCreds').disabled = false;
+  }
+}
 
 $('btnClearSessions').addEventListener('click', async () => {
   await api(`/api/brands/${activeBrandId}/sessions/clear`, { method: 'POST', body: JSON.stringify({ platform: 'all' }) });
