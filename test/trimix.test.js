@@ -29,8 +29,18 @@ test('AES-256-GCM vault encrypts secrets and never leaks plaintext in summary', 
 
   const summary = getBrandCredentialSummary(brandId);
   assert.equal(summary.facebook.configured, true);
+  assert.equal(summary.facebook.hasPassword, true);
   assert.equal(summary.tiktok.configured, true);
   assert.equal(JSON.stringify(summary).includes('SuperSecretFBPassword99!'), false);
+
+  // Updating with bullet placeholder must preserve existing saved password
+  saveBrandCredentials(brandId, {
+    facebook: { email: 'user@demo.cl', password: '••••••••', pageName: 'Mi Pagina' }
+  });
+  const ownerSummary = getBrandCredentialSummary(brandId, { includeOwnerHandles: true });
+  assert.equal(ownerSummary.facebook.email, 'user@demo.cl');
+  assert.equal(ownerSummary.facebook.hasPassword, true);
+  assert.equal(JSON.stringify(ownerSummary).includes('SuperSecretFBPassword99!'), false);
   assert.equal(getDecryptedBrandCredentials(brandId).facebook.password, 'SuperSecretFBPassword99!');
   assert.equal(redactSecrets('Err SuperSecretFBPassword99!', brandId), 'Err ***');
   clearSessionCookies(brandId, 'all');
@@ -141,6 +151,13 @@ test('Public API exposes plans, health, and never exposes internal brands', asyn
     const b = await fetch(`http://127.0.0.1:${port}/api/brands`).then((r) => r.json());
     assert.equal(JSON.stringify(b.brands).toLowerCase().includes('preparadores'), false);
     assert.equal(JSON.stringify(b.brands).toLowerCase().includes('zarate'), false);
+
+    const badConn = await fetch(`http://127.0.0.1:${port}/api/connect/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ platform: 'invalid_platform' })
+    }).then((r) => r.json());
+    assert.equal(badConn.ok, false);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

@@ -225,25 +225,34 @@
         <div id="spanel-conectar" class="spanel active">
           <div class="two-col">
             <div class="box-card">
-              <strong style="font-size:17px;">Paso A · Elige qué redes vas a conectar</strong>
-              <p style="font-size:13px;color:var(--muted);margin-top:4px;">El valor del plan se adapta automáticamente según tus canales elegidos.</p>
+              <strong style="font-size:17px;">Paso A · Conecta tus redes en 1 clic</strong>
+              <p style="font-size:13px;color:var(--muted);margin-top:4px;">Haz clic en cualquier plataforma para abrir su ventana de conexión directa. Trimix recordará tus accesos y sesiones de forma cifrada.</p>
 
               <div class="channel-grid">
-                <label class="ch-tile on" id="tile-ig">
-                  <input type="checkbox" id="chkIg" checked style="display:none;" />
-                  <strong>📸 Instagram</strong>
-                  <span>Perfil normal o Página</span>
-                </label>
-                <label class="ch-tile on" id="tile-fb">
-                  <input type="checkbox" id="chkFb" checked style="display:none;" />
-                  <strong>📘 Facebook / Meta Suite</strong>
-                  <span>Perfil personal o Página</span>
-                </label>
-                <label class="ch-tile" id="tile-tk">
-                  <input type="checkbox" id="chkTk" style="display:none;" />
-                  <strong>🎵 TikTok</strong>
-                  <span>Sube Video Reels MP4</span>
-                </label>
+                <div class="ch-tile on" id="tile-ig" style="display:flex;flex-direction:column;justify-content:space-between;gap:8px;">
+                  <label style="cursor:pointer;display:block;">
+                    <input type="checkbox" id="chkIg" checked style="display:none;" />
+                    <strong>📸 Instagram</strong>
+                    <span>Perfil normal o Página</span>
+                  </label>
+                  <button type="button" class="btn-pill pink-grad btn-direct-connect" data-platform="instagram" style="padding:7px 10px;font-size:11px;justify-content:center;width:100%;">🔗 Conectar Instagram</button>
+                </div>
+                <div class="ch-tile on" id="tile-fb" style="display:flex;flex-direction:column;justify-content:space-between;gap:8px;">
+                  <label style="cursor:pointer;display:block;">
+                    <input type="checkbox" id="chkFb" checked style="display:none;" />
+                    <strong>📘 Facebook / Meta</strong>
+                    <span>Perfil personal o Página</span>
+                  </label>
+                  <button type="button" class="btn-pill black btn-direct-connect" data-platform="facebook" style="padding:7px 10px;font-size:11px;justify-content:center;width:100%;">🔗 Conectar Facebook</button>
+                </div>
+                <div class="ch-tile" id="tile-tk" style="display:flex;flex-direction:column;justify-content:space-between;gap:8px;">
+                  <label style="cursor:pointer;display:block;">
+                    <input type="checkbox" id="chkTk" style="display:none;" />
+                    <strong>🎵 TikTok</strong>
+                    <span>Sube Video Reels MP4</span>
+                  </label>
+                  <button type="button" class="btn-pill outline btn-direct-connect" data-platform="tiktok" style="padding:7px 10px;font-size:11px;justify-content:center;width:100%;">🔗 Conectar TikTok</button>
+                </div>
               </div>
 
               <div id="planRecommenderBox" style="padding:12px 14px;border-radius:14px;background:#fff;border:1.5px solid var(--pink);font-size:13px;font-weight:700;">
@@ -252,33 +261,37 @@
 
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;" id="connBadgesRow"></div>
 
-              <div id="boxFbCreds" class="form-grid" style="margin-top:12px;padding:12px;border-radius:14px;background:#fff;border:1px solid var(--line-soft);">
-                <div class="field"><label>📘 Correo o teléfono Facebook / Meta Suite</label><input id="fbEmail" type="text" placeholder="tu@correo.com" /></div>
-                <div class="field"><label>Contraseña Facebook / Meta Suite</label><input id="fbPass" type="password" placeholder="••••••••" /></div>
-                <div class="field" style="grid-column:1 / -1;"><label>Nombre de Página (déjalo vacío si usas perfil personal)</label><input id="fbPageName" type="text" placeholder="Opcional: Ej. Mi Tienda CL" /></div>
-              </div>
+              <details id="manualCredsWrap" style="margin-top:12px;padding:10px 12px;border-radius:14px;background:#fff;border:1px solid var(--line-soft);">
+                <summary style="cursor:pointer;font-size:13px;font-weight:800;color:var(--ink);">🔑 Ver / Editar contraseñas recordadas (opcional)</summary>
 
-              <div id="boxIgCreds" class="form-grid" style="margin-top:10px;padding:12px;border-radius:14px;background:#fff;border:1px solid var(--line-soft);">
-                <div class="field"><label>📸 Usuario Instagram (@)</label><input id="igUser" type="text" placeholder="@tu_instagram" /></div>
-                <div class="field">
-                  <label>¿Cómo conectas tu Instagram?</label>
-                  <select id="igViaMeta">
-                    <option value="true">Vía Meta Suite (usa la clave FB arriba)</option>
-                    <option value="false">Directo con clave de Instagram (si no es Página)</option>
-                  </select>
+                <form id="boxFbCreds" class="form-grid" autocomplete="on" onsubmit="return false;" style="margin-top:12px;padding:12px;border-radius:14px;background:#fff;border:1px solid var(--line-soft);">
+                  <div class="field"><label>📘 Correo o teléfono Facebook / Meta</label><input id="fbEmail" name="fb_username" type="text" autocomplete="username" placeholder="tu@correo.com" /></div>
+                  <div class="field"><label>Contraseña Facebook <span id="fbPassSavedTag" class="badge ok" style="display:none;margin-left:4px;font-size:10px;">✓ Recordada</span></label><input id="fbPass" name="fb_password" type="password" autocomplete="current-password" placeholder="••••••••" /></div>
+                  <div class="field" style="grid-column:1 / -1;"><label>Nombre de Página (déjalo vacío si usas perfil personal)</label><input id="fbPageName" type="text" placeholder="Opcional: Ej. Mi Tienda CL" /></div>
+                </form>
+
+                <form id="boxIgCreds" class="form-grid" autocomplete="on" onsubmit="return false;" style="margin-top:10px;padding:12px;border-radius:14px;background:#fff;border:1px solid var(--line-soft);">
+                  <div class="field"><label>📸 Usuario Instagram (@)</label><input id="igUser" name="ig_username" type="text" autocomplete="username" placeholder="@tu_instagram" /></div>
+                  <div class="field">
+                    <label>¿Cómo conectas tu Instagram?</label>
+                    <select id="igViaMeta">
+                      <option value="true">Vía Meta Suite (usa la clave FB arriba)</option>
+                      <option value="false">Directo con clave de Instagram (si no es Página)</option>
+                    </select>
+                  </div>
+                  <div class="field" id="igPassWrap" style="display:none;grid-column:1 / -1;"><label>Contraseña de Instagram <span id="igPassSavedTag" class="badge ok" style="display:none;margin-left:4px;font-size:10px;">✓ Recordada</span></label><input id="igPass" name="ig_password" type="password" autocomplete="current-password" placeholder="••••••••" /></div>
+                </form>
+
+                <form id="boxTkCreds" class="form-grid" autocomplete="on" onsubmit="return false;" style="display:none;margin-top:10px;padding:12px;border-radius:14px;background:#fff;border:1px solid var(--line-soft);">
+                  <div class="field"><label>🎵 Usuario o correo TikTok</label><input id="tkUser" name="tk_username" type="text" autocomplete="username" placeholder="@tu_tiktok" /></div>
+                  <div class="field"><label>Contraseña TikTok <span id="tkPassSavedTag" class="badge ok" style="display:none;margin-left:4px;font-size:10px;">✓ Recordada</span></label><input id="tkPass" name="tk_password" type="password" autocomplete="current-password" placeholder="••••••••" /></div>
+                </form>
+
+                <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+                  <button id="btnSaveCreds" type="button" class="btn-pill black">🔐 Guardar y Probar Acceso</button>
+                  <button id="btnClearSessions" type="button" class="btn-pill outline">🧹 Reiniciar Sesiones</button>
                 </div>
-                <div class="field" id="igPassWrap" style="display:none;grid-column:1 / -1;"><label>Contraseña de Instagram</label><input id="igPass" type="password" placeholder="••••••••" /></div>
-              </div>
-
-              <div id="boxTkCreds" class="form-grid" style="display:none;margin-top:10px;padding:12px;border-radius:14px;background:#fff;border:1px solid var(--line-soft);">
-                <div class="field"><label>🎵 Usuario o correo TikTok</label><input id="tkUser" type="text" placeholder="@tu_tiktok" /></div>
-                <div class="field"><label>Contraseña TikTok</label><input id="tkPass" type="password" placeholder="••••••••" /></div>
-              </div>
-
-              <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
-                <button id="btnSaveCreds" class="btn-pill black">🔐 Conectar y Probar Acceso</button>
-                <button id="btnClearSessions" class="btn-pill outline">🧹 Reiniciar Sesiones</button>
-              </div>
+              </details>
               <div id="credsMsg" style="margin-top:10px;font-size:13px;font-weight:700;color:var(--pink);"></div>
             </div>
 
@@ -466,6 +479,37 @@
       <input id="twoFaInput" type="text" placeholder="123456" style="width:100%;margin-top:14px;font-size:22px;text-align:center;letter-spacing:5px;" />
       <div style="margin-top:14px;text-align:right;">
         <button id="btnSend2FA" class="btn-pill pink-grad">Confirmar Código</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL INTEGRACIÓN DIRECTA EN VIVO (INSTAGRAM / FACEBOOK / TIKTOK) -->
+  <div id="connectModal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:620px;width:96%;padding:18px;max-height:94vh;overflow:auto;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div>
+          <strong id="connectModalTitle" style="font-size:19px;font-weight:900;">🔗 Conectar Plataforma</strong>
+          <div id="connectStatusText" style="font-size:12.5px;font-weight:700;color:var(--pink);margin-top:2px;">Abriendo ventana segura...</div>
+        </div>
+        <button id="btnCloseConnectModal" type="button" class="pill-nav" style="padding:5px 12px;">✕ Cerrar</button>
+      </div>
+
+      <form autocomplete="on" onsubmit="return false;" style="margin-top:10px;padding:10px;border-radius:14px;background:var(--pink-soft);border:1px solid var(--pink);display:flex;gap:8px;flex-wrap:wrap;align-items:end;">
+        <div class="field" style="flex:1;min-width:140px;margin:0;"><label style="font-size:11px;">Usuario / Correo</label><input id="connectAutoUser" type="text" autocomplete="username" placeholder="@usuario o correo" style="padding:8px 10px;font-size:13px;" /></div>
+        <div class="field" style="flex:1;min-width:140px;margin:0;"><label style="font-size:11px;">Contraseña (se recordará)</label><input id="connectAutoPass" type="password" autocomplete="current-password" placeholder="••••••••" style="padding:8px 10px;font-size:13px;" /></div>
+        <button id="btnConnectAutoSubmit" type="button" class="btn-pill pink-grad" style="padding:9px 14px;font-size:12px;">⚡ Entrar y Recordar</button>
+      </form>
+
+      <div id="connectViewportWrap" tabindex="0" style="margin-top:10px;border-radius:16px;overflow:hidden;border:2px solid var(--ink);background:#111827;position:relative;cursor:pointer;outline:none;display:flex;justify-content:center;align-items:center;min-height:360px;">
+        <img id="connectFrameImg" alt="Ventana de plataforma" style="display:block;max-width:100%;max-height:56vh;width:auto;height:auto;user-select:none;" />
+        <div id="connectLoadingOverlay" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:13px;background:rgba(17,24,39,0.72);">Cargando ventana oficial...</div>
+      </div>
+
+      <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+        <input id="connectTypeInput" type="text" placeholder="Escribe aquí para enviar texto o código 2FA a la ventana..." style="flex:1;min-width:180px;padding:8px 10px;font-size:12.5px;" />
+        <button id="btnConnectSendText" type="button" class="pill-nav" style="padding:7px 12px;">Escribir</button>
+        <button id="btnConnectEnter" type="button" class="pill-nav" style="padding:7px 10px;">↵ Enter</button>
+        <button id="btnConnectScroll" type="button" class="pill-nav" style="padding:7px 10px;">↓ Bajar</button>
       </div>
     </div>
   </div>

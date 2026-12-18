@@ -102,6 +102,32 @@ async function refreshRecommendedPlan() {
 $('igViaMeta').addEventListener('change', syncConnectionInputsVisibility);
 ['chkIg', 'chkFb', 'chkTk'].forEach((id) => $(id).addEventListener('change', refreshRecommendedPlan));
 
+const CREDS_STORAGE_PREFIX = 'trimix_creds_v1_';
+function loadLocalRememberedCreds(brandId) {
+  try {
+    return JSON.parse(localStorage.getItem(`${CREDS_STORAGE_PREFIX}${brandId}`) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+function saveLocalRememberedCreds(brandId, patch = {}) {
+  if (!brandId) return;
+  const cur = loadLocalRememberedCreds(brandId);
+  const next = { ...cur };
+  Object.entries(patch).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '••••••••') next[k] = v;
+  });
+  try { localStorage.setItem(`${CREDS_STORAGE_PREFIX}${brandId}`, JSON.stringify(next)); } catch {}
+}
+
+function applySavedPassField(inputEl, tagEl, savedVal, serverHasPass) {
+  const hasAny = Boolean(savedVal || serverHasPass);
+  if (tagEl) tagEl.style.display = hasAny ? 'inline-flex' : 'none';
+  if (inputEl && !inputEl.value) {
+    inputEl.value = savedVal || (serverHasPass ? '••••••••' : '');
+  }
+}
+
 async function refreshSessionAndBrands() {
   const [cfgRes, plansRes, me] = await Promise.all([
     api('/api/auth/config').catch(() => ({})),
@@ -162,14 +188,24 @@ async function refreshSessionAndBrands() {
     $('schedEnabled').value = String(Boolean(b.schedule?.enabled));
     $('schedTime').value = b.schedule?.time || '11:00';
     const c = b.credentials || {};
-    $('fbPageName').value = c.facebook?.pageName || '';
+    const rem = loadLocalRememberedCreds(b.id);
+    if (!$('fbEmail').value) $('fbEmail').value = c.facebook?.email || rem.fbEmail || '';
+    $('fbPageName').value = c.facebook?.pageName || rem.fbPageName || '';
+    applySavedPassField($('fbPass'), $('fbPassSavedTag'), rem.fbPass, c.facebook?.hasPassword);
+
+    if (!$('igUser').value) $('igUser').value = c.instagram?.username || rem.igUser || '';
     $('igViaMeta').value = String(c.instagram?.viaMetaSuite !== false);
+    applySavedPassField($('igPass'), $('igPassSavedTag'), rem.igPass, c.instagram?.hasPassword);
+
+    if (!$('tkUser').value) $('tkUser').value = c.tiktok?.username || rem.tkUser || '';
+    applySavedPassField($('tkPass'), $('tkPassSavedTag'), rem.tkPass, c.tiktok?.hasPassword);
+
     syncConnectionInputsVisibility();
     if ($('connBadgesRow')) {
       $('connBadgesRow').innerHTML = `
-        <span class="badge ${c.facebook?.hasSession ? 'ok' : c.facebook?.configured ? 'warn' : ''}">📘 FB: ${c.facebook?.hasSession ? 'Sesión Activa' : c.facebook?.configured ? 'Clave guardada' : 'Sin conectar'}</span>
-        <span class="badge ${c.instagram?.hasSession ? 'ok' : c.instagram?.configured ? 'warn' : ''}">📸 IG: ${c.instagram?.hasSession ? 'Sesión Activa' : c.instagram?.configured ? 'Lista' : 'Sin conectar'}</span>
-        <span class="badge ${c.tiktok?.hasSession ? 'ok' : c.tiktok?.configured ? 'warn' : ''}">🎵 TikTok: ${c.tiktok?.hasSession ? 'Sesión Activa' : c.tiktok?.configured ? 'Clave guardada' : 'Sin conectar'}</span>
+        <span class="badge ${c.facebook?.hasSession ? 'ok' : c.facebook?.configured ? 'warn' : ''}">📘 FB: ${c.facebook?.hasSession ? 'Sesión Activa' : c.facebook?.configured ? 'Recordada' : 'Sin conectar'}</span>
+        <span class="badge ${c.instagram?.hasSession ? 'ok' : c.instagram?.configured ? 'warn' : ''}">📸 IG: ${c.instagram?.hasSession ? 'Sesión Activa' : c.instagram?.configured ? 'Recordada' : 'Sin conectar'}</span>
+        <span class="badge ${c.tiktok?.hasSession ? 'ok' : c.tiktok?.configured ? 'warn' : ''}">🎵 TikTok: ${c.tiktok?.hasSession ? 'Sesión Activa' : c.tiktok?.configured ? 'Recordada' : 'Sin conectar'}</span>
       `;
     }
   }
@@ -351,27 +387,38 @@ $('btnDeleteAccount').addEventListener('click', async () => {
   await refreshSessionAndBrands();
 });
 
-// Guardar conexiones + Probar Acceso en 1 clic
+// Guardar conexiones + Probar Acceso en 1 clic (conservando contraseñas recordadas)
 $('btnSaveCreds').addEventListener('click', async () => {
   $('btnSaveCreds').disabled = true;
-  $('credsMsg').textContent = '🔐 Guardando y verificando acceso a tus redes...';
+  $('credsMsg').textContent = '🔐 Guardando accesos recordados y verificando conexión...';
+  const fbEmail = $('fbEmail').value.trim();
+  const fbPass = $('fbPass').value;
+  const fbPageName = $('fbPageName').value.trim();
+  const igUser = $('igUser').value.trim();
+  const igPass = $('igPass').value;
+  const igViaMeta = $('igViaMeta').value === 'true';
+  const tkUser = $('tkUser').value.trim();
+  const tkPass = $('tkPass').value;
+
+  saveLocalRememberedCreds(activeBrandId, { fbEmail, fbPass, fbPageName, igUser, igPass, igViaMeta, tkUser, tkPass });
+
   try {
     await api(`/api/brands/${activeBrandId}/credentials`, {
       method: 'POST',
       body: JSON.stringify({
         facebook: {
-          ...( $('fbEmail').value.trim() ? { email: $('fbEmail').value.trim() } : {} ),
-          ...( $('fbPass').value ? { password: $('fbPass').value } : {} ),
-          pageName: $('fbPageName').value.trim()
+          ...(fbEmail ? { email: fbEmail } : {}),
+          ...(fbPass && fbPass !== '••••••••' ? { password: fbPass } : {}),
+          pageName: fbPageName
         },
         instagram: {
-          ...( $('igUser').value.trim() ? { username: $('igUser').value.trim() } : {} ),
-          ...( $('igPass').value ? { password: $('igPass').value } : {} ),
-          viaMetaSuite: $('igViaMeta').value === 'true'
+          ...(igUser ? { username: igUser } : {}),
+          ...(igPass && igPass !== '••••••••' ? { password: igPass } : {}),
+          viaMetaSuite: igViaMeta
         },
         tiktok: {
-          ...( $('tkUser').value.trim() ? { username: $('tkUser').value.trim() } : {} ),
-          ...( $('tkPass').value ? { password: $('tkPass').value } : {} )
+          ...(tkUser ? { username: tkUser } : {}),
+          ...(tkPass && tkPass !== '••••••••' ? { password: tkPass } : {})
         }
       })
     });
@@ -385,6 +432,197 @@ $('btnSaveCreds').addEventListener('click', async () => {
   } catch (err) {
     $('credsMsg').textContent = `❌ ${err.message}`;
     $('btnSaveCreds').disabled = false;
+  }
+});
+
+// Integración Directa con Ventana de Plataforma (Instagram / Facebook / TikTok)
+let connectSessionId = null;
+let connectPollTimer = null;
+let connectBlobUrl = null;
+let connectFrameBusy = false;
+
+async function refreshConnectFrame() {
+  if (!connectSessionId || connectFrameBusy) return;
+  connectFrameBusy = true;
+  try {
+    const res = await fetch(`${API_BASE}/api/connect/${connectSessionId}/frame?t=${Date.now()}`, {
+      headers: authToken ? { Authorization: `Bearer ${authToken}` } : {}
+    });
+    if (res.ok) {
+      const blob = await res.blob();
+      const nextUrl = URL.createObjectURL(blob);
+      const prevUrl = connectBlobUrl;
+      connectBlobUrl = nextUrl;
+      $('connectFrameImg').src = nextUrl;
+      $('connectLoadingOverlay').style.display = 'none';
+      if (prevUrl) URL.revokeObjectURL(prevUrl);
+    }
+  } catch {} finally {
+    connectFrameBusy = false;
+  }
+}
+
+async function closeDirectConnectModal() {
+  clearTimeout(connectPollTimer);
+  const sid = connectSessionId;
+  connectSessionId = null;
+  $('connectModal').classList.remove('open');
+  if (connectBlobUrl) {
+    URL.revokeObjectURL(connectBlobUrl);
+    connectBlobUrl = null;
+  }
+  if (sid) {
+    await api(`/api/connect/${sid}`, { method: 'DELETE' }).catch(() => {});
+  }
+}
+
+async function pollDirectConnectSession() {
+  if (!connectSessionId) return;
+  try {
+    const [{ session }] = await Promise.all([
+      api(`/api/connect/${connectSessionId}`),
+      refreshConnectFrame()
+    ]);
+    $('connectStatusText').textContent = session.message || 'Inicia sesión para conectar';
+    if (session.connected || session.status === 'connected') {
+      $('connectStatusText').style.color = '#10b981';
+      $('credsMsg').textContent = `✅ ${session.label} conectado y recordado.`;
+      await refreshSessionAndBrands();
+      setTimeout(() => { closeDirectConnectModal(); }, 1100);
+      return;
+    }
+    if (connectSessionId) {
+      connectPollTimer = setTimeout(pollDirectConnectSession, 850);
+    }
+  } catch {
+    if (connectSessionId) connectPollTimer = setTimeout(pollDirectConnectSession, 1200);
+  }
+}
+
+async function openDirectConnectWindow(platform) {
+  const mapChk = { instagram: 'chkIg', facebook: 'chkFb', tiktok: 'chkTk' };
+  const targetChk = $(mapChk[platform]);
+  if (targetChk && !targetChk.checked) {
+    targetChk.checked = true;
+    await refreshRecommendedPlan();
+  }
+  await closeDirectConnectModal();
+
+  const rem = loadLocalRememberedCreds(activeBrandId);
+  const b = brands.find((x) => x.id === activeBrandId) || {};
+  const c = b.credentials || {};
+  if (platform === 'instagram') {
+    $('connectModalTitle').textContent = '📸 Integración Directa con Instagram';
+    $('connectAutoUser').value = $('igUser').value.trim() || c.instagram?.username || rem.igUser || '';
+    $('connectAutoPass').value = $('igPass').value || rem.igPass || (c.instagram?.hasPassword ? '••••••••' : '');
+  } else if (platform === 'facebook') {
+    $('connectModalTitle').textContent = '📘 Integración Directa con Facebook / Meta';
+    $('connectAutoUser').value = $('fbEmail').value.trim() || c.facebook?.email || rem.fbEmail || '';
+    $('connectAutoPass').value = $('fbPass').value || rem.fbPass || (c.facebook?.hasPassword ? '••••••••' : '');
+  } else {
+    $('connectModalTitle').textContent = '🎵 Integración Directa con TikTok';
+    $('connectAutoUser').value = $('tkUser').value.trim() || c.tiktok?.username || rem.tkUser || '';
+    $('connectAutoPass').value = $('tkPass').value || rem.tkPass || (c.tiktok?.hasPassword ? '••••••••' : '');
+  }
+
+  $('connectStatusText').style.color = 'var(--pink)';
+  $('connectStatusText').textContent = 'Abriendo ventana oficial...';
+  $('connectLoadingOverlay').style.display = 'flex';
+  $('connectFrameImg').removeAttribute('src');
+  $('connectModal').classList.add('open');
+
+  try {
+    const res = await api('/api/connect/start', {
+      method: 'POST',
+      body: JSON.stringify({
+        brandId: activeBrandId,
+        platform,
+        useSuite: platform === 'facebook' && Boolean($('fbPageName').value.trim())
+      })
+    });
+    connectSessionId = res.session.id;
+    pollDirectConnectSession();
+  } catch (err) {
+    $('connectStatusText').textContent = `⚠️ ${err.message}`;
+    $('connectLoadingOverlay').style.display = 'none';
+  }
+}
+
+document.querySelectorAll('.btn-direct-connect').forEach((btn) => {
+  btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openDirectConnectWindow(btn.dataset.platform);
+  });
+});
+
+$('btnCloseConnectModal').addEventListener('click', closeDirectConnectModal);
+
+$('connectFrameImg').addEventListener('click', async (e) => {
+  if (!connectSessionId) return;
+  const r = e.target.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const xNorm = (e.clientX - r.left) / r.width;
+  const yNorm = (e.clientY - r.top) / r.height;
+  $('connectViewportWrap').focus();
+  await api(`/api/connect/${connectSessionId}/click`, {
+    method: 'POST',
+    body: JSON.stringify({ xNorm, yNorm })
+  }).catch(() => {});
+  await refreshConnectFrame();
+});
+
+$('connectViewportWrap').addEventListener('keydown', async (e) => {
+  if (!connectSessionId) return;
+  if (['Enter', 'Backspace', 'Tab', 'Escape', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
+    e.preventDefault();
+    await api(`/api/connect/${connectSessionId}/type`, { method: 'POST', body: JSON.stringify({ key: e.key }) }).catch(() => {});
+    await refreshConnectFrame();
+  } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    await api(`/api/connect/${connectSessionId}/type`, { method: 'POST', body: JSON.stringify({ text: e.key }) }).catch(() => {});
+    await refreshConnectFrame();
+  }
+});
+
+$('btnConnectSendText').addEventListener('click', async () => {
+  const txt = $('connectTypeInput').value;
+  if (!connectSessionId || !txt) return;
+  $('connectTypeInput').value = '';
+  await api(`/api/connect/${connectSessionId}/type`, { method: 'POST', body: JSON.stringify({ text: txt }) }).catch(() => {});
+  await refreshConnectFrame();
+});
+
+$('btnConnectEnter').addEventListener('click', async () => {
+  if (!connectSessionId) return;
+  await api(`/api/connect/${connectSessionId}/type`, { method: 'POST', body: JSON.stringify({ key: 'Enter' }) }).catch(() => {});
+  await refreshConnectFrame();
+});
+
+$('btnConnectScroll').addEventListener('click', async () => {
+  if (!connectSessionId) return;
+  await api(`/api/connect/${connectSessionId}/scroll`, { method: 'POST', body: JSON.stringify({ deltaY: 280 }) }).catch(() => {});
+  await refreshConnectFrame();
+});
+
+$('btnConnectAutoSubmit').addEventListener('click', async () => {
+  if (!connectSessionId) return;
+  const username = $('connectAutoUser').value.trim();
+  const password = $('connectAutoPass').value;
+  $('connectStatusText').textContent = '⚡ Conectando y guardando tu clave...';
+  try {
+    const { session } = await api(`/api/connect/${connectSessionId}/autofill`, {
+      method: 'POST',
+      body: JSON.stringify({ username, password, pageName: $('fbPageName').value.trim() })
+    });
+    if (session.platform === 'instagram') saveLocalRememberedCreds(activeBrandId, { igUser: username, igPass: password, igViaMeta: false });
+    if (session.platform === 'facebook') saveLocalRememberedCreds(activeBrandId, { fbEmail: username, fbPass: password });
+    if (session.platform === 'tiktok') saveLocalRememberedCreds(activeBrandId, { tkUser: username, tkPass: password });
+    $('connectStatusText').textContent = session.message || 'Procesando acceso...';
+    await refreshConnectFrame();
+    await refreshSessionAndBrands();
+  } catch (err) {
+    $('connectStatusText').textContent = `⚠️ ${err.message}`;
   }
 });
 

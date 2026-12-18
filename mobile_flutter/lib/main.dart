@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
@@ -123,6 +124,59 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     } catch (_) {}
   }
 
+  Future<void> _saveLocalRememberedCreds() async {
+    if (_activeBrandId.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('trimix_creds_$_activeBrandId');
+    final cur = raw != null ? (jsonDecode(raw) as Map<String, dynamic>) : <String, dynamic>{};
+    if (_fbEmailCtrl.text.trim().isNotEmpty) cur['fbEmail'] = _fbEmailCtrl.text.trim();
+    if (_fbPassCtrl.text.isNotEmpty && _fbPassCtrl.text != '••••••••') cur['fbPass'] = _fbPassCtrl.text;
+    cur['fbPageName'] = _fbPageCtrl.text.trim();
+    if (_igUserCtrl.text.trim().isNotEmpty) cur['igUser'] = _igUserCtrl.text.trim();
+    if (_igPassCtrl.text.isNotEmpty && _igPassCtrl.text != '••••••••') cur['igPass'] = _igPassCtrl.text;
+    cur['igViaMeta'] = _igViaMeta;
+    if (_tkUserCtrl.text.trim().isNotEmpty) cur['tkUser'] = _tkUserCtrl.text.trim();
+    if (_tkPassCtrl.text.isNotEmpty && _tkPassCtrl.text != '••••••••') cur['tkPass'] = _tkPassCtrl.text;
+    await prefs.setString('trimix_creds_$_activeBrandId', jsonEncode(cur));
+  }
+
+  Future<void> _hydrateRememberedCreds() async {
+    if (_activeBrandId.isEmpty || !mounted) return;
+    final brand = _brands.cast<Map<String, dynamic>?>().firstWhere(
+          (b) => b?['id'] == _activeBrandId,
+          orElse: () => null,
+        );
+    final c = (brand?['credentials'] as Map<String, dynamic>?) ?? {};
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('trimix_creds_$_activeBrandId');
+    final loc = raw != null ? (jsonDecode(raw) as Map<String, dynamic>) : <String, dynamic>{};
+
+    final fb = (c['facebook'] as Map<String, dynamic>?) ?? {};
+    final ig = (c['instagram'] as Map<String, dynamic>?) ?? {};
+    final tk = (c['tiktok'] as Map<String, dynamic>?) ?? {};
+
+    if (!mounted) return;
+    setState(() {
+      if (_fbEmailCtrl.text.isEmpty) _fbEmailCtrl.text = (fb['email'] ?? loc['fbEmail'] ?? '').toString();
+      if (_fbPageCtrl.text.isEmpty) _fbPageCtrl.text = (fb['pageName'] ?? loc['fbPageName'] ?? '').toString();
+      if (_fbPassCtrl.text.isEmpty) {
+        final savedFb = (loc['fbPass'] ?? '').toString();
+        _fbPassCtrl.text = savedFb.isNotEmpty ? savedFb : (fb['hasPassword'] == true ? '••••••••' : '');
+      }
+      if (_igUserCtrl.text.isEmpty) _igUserCtrl.text = (ig['username'] ?? loc['igUser'] ?? '').toString();
+      _igViaMeta = ig['viaMetaSuite'] != false;
+      if (_igPassCtrl.text.isEmpty) {
+        final savedIg = (loc['igPass'] ?? '').toString();
+        _igPassCtrl.text = savedIg.isNotEmpty ? savedIg : (ig['hasPassword'] == true ? '••••••••' : '');
+      }
+      if (_tkUserCtrl.text.isEmpty) _tkUserCtrl.text = (tk['username'] ?? loc['tkUser'] ?? '').toString();
+      if (_tkPassCtrl.text.isEmpty) {
+        final savedTk = (loc['tkPass'] ?? '').toString();
+        _tkPassCtrl.text = savedTk.isNotEmpty ? savedTk : (tk['hasPassword'] == true ? '••••••••' : '');
+      }
+    });
+  }
+
   Future<void> _refreshSession() async {
     try {
       final meResp = await http.get(Uri.parse('$_apiBase/api/auth/me'), headers: _headers()).timeout(const Duration(seconds: 8));
@@ -138,6 +192,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
           _activeBrandId = _brands.first['id'] as String;
         }
       });
+      await _hydrateRememberedCreds();
     } catch (_) {}
   }
 
@@ -412,9 +467,10 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     if (_activeBrandId.isEmpty) {
       await _refreshSession();
     }
+    await _saveLocalRememberedCreds();
     setState(() {
       _busy = true;
-      _statusMsg = 'Guardando credenciales y verificando acceso...';
+      _statusMsg = 'Guardando accesos recordados y verificando conexión...';
     });
     try {
       final resp = await http.post(
@@ -424,26 +480,23 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
           if (_chkFb)
             'facebook': {
               if (_fbEmailCtrl.text.trim().isNotEmpty) 'email': _fbEmailCtrl.text.trim(),
-              if (_fbPassCtrl.text.isNotEmpty) 'password': _fbPassCtrl.text,
+              if (_fbPassCtrl.text.isNotEmpty && _fbPassCtrl.text != '••••••••') 'password': _fbPassCtrl.text,
               'pageName': _fbPageCtrl.text.trim(),
             },
           if (_chkIg)
             'instagram': {
               if (_igUserCtrl.text.trim().isNotEmpty) 'username': _igUserCtrl.text.trim(),
-              if (_igPassCtrl.text.isNotEmpty) 'password': _igPassCtrl.text,
+              if (_igPassCtrl.text.isNotEmpty && _igPassCtrl.text != '••••••••') 'password': _igPassCtrl.text,
               'viaMetaSuite': _chkFb ? _igViaMeta : false,
             },
           if (_chkTk)
             'tiktok': {
               if (_tkUserCtrl.text.trim().isNotEmpty) 'username': _tkUserCtrl.text.trim(),
-              if (_tkPassCtrl.text.isNotEmpty) 'password': _tkPassCtrl.text,
+              if (_tkPassCtrl.text.isNotEmpty && _tkPassCtrl.text != '••••••••') 'password': _tkPassCtrl.text,
             },
         }),
       );
       final j = jsonDecode(resp.body) as Map<String, dynamic>;
-      _fbPassCtrl.clear();
-      _igPassCtrl.clear();
-      _tkPassCtrl.clear();
       if (j['ok'] != true) {
         setState(() {
           _busy = false;
@@ -477,6 +530,200 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
         _busy = false;
         _statusMsg = 'Error conectando redes: $e';
       });
+    }
+  }
+
+  Future<void> _openDirectConnectModal(String platform) async {
+    if (_activeBrandId.isEmpty) await _refreshSession();
+    setState(() {
+      if (platform == 'instagram') {
+        _chkIg = true;
+        if (!_chkFb) _igViaMeta = false;
+      } else if (platform == 'facebook') {
+        _chkFb = true;
+      } else if (platform == 'tiktok') {
+        _chkTk = true;
+      }
+    });
+
+    final userCtrl = TextEditingController(
+      text: platform == 'instagram' ? _igUserCtrl.text : (platform == 'facebook' ? _fbEmailCtrl.text : _tkUserCtrl.text),
+    );
+    final passCtrl = TextEditingController(
+      text: platform == 'instagram' ? _igPassCtrl.text : (platform == 'facebook' ? _fbPassCtrl.text : _tkPassCtrl.text),
+    );
+    final typeCtrl = TextEditingController();
+    String sessionId = '';
+    String modalMsg = 'Abriendo ventana oficial...';
+    Uint8List? frameBytes;
+    bool connectedDone = false;
+    Timer? modalTimer;
+
+    try {
+      final startResp = await http.post(
+        Uri.parse('$_apiBase/api/connect/start'),
+        headers: _headers(),
+        body: jsonEncode({
+          'brandId': _activeBrandId,
+          'platform': platform,
+          'useSuite': platform == 'facebook' && _fbPageCtrl.text.trim().isNotEmpty,
+        }),
+      );
+      final sj = jsonDecode(startResp.body) as Map<String, dynamic>;
+      if (sj['ok'] == true && sj['session'] != null) {
+        sessionId = (sj['session']['id'] ?? '').toString();
+        modalMsg = (sj['session']['message'] ?? modalMsg).toString();
+        connectedDone = sj['session']['connected'] == true;
+      } else {
+        modalMsg = (sj['error'] ?? 'No se pudo abrir la ventana').toString();
+      }
+    } catch (e) {
+      modalMsg = 'Error: $e';
+    }
+    if (!mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) {
+          Future<void> pullFrameAndState() async {
+            if (sessionId.isEmpty) return;
+            try {
+              final stR = await http.get(Uri.parse('$_apiBase/api/connect/$sessionId'), headers: _headers());
+              final frR = await http.get(Uri.parse('$_apiBase/api/connect/$sessionId/frame'), headers: _headers());
+              if (!ctx.mounted) return;
+              final stJ = jsonDecode(stR.body) as Map<String, dynamic>;
+              final sess = stJ['session'] as Map<String, dynamic>?;
+              setS(() {
+                if (frR.statusCode == 200 && frR.bodyBytes.isNotEmpty) frameBytes = frR.bodyBytes;
+                if (sess != null) {
+                  modalMsg = (sess['message'] ?? modalMsg).toString();
+                  if (sess['connected'] == true && !connectedDone) {
+                    connectedDone = true;
+                    modalTimer?.cancel();
+                    _refreshSession();
+                    Future.delayed(const Duration(milliseconds: 900), () {
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    });
+                  }
+                }
+              });
+            } catch (_) {}
+          }
+
+          modalTimer ??= Timer.periodic(const Duration(milliseconds: 950), (_) => pullFrameAndState());
+
+          return Dialog(
+            insetPadding: const EdgeInsets.all(12),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Conectar ${platform == 'instagram' ? 'Instagram' : (platform == 'facebook' ? 'Facebook / Meta' : 'TikTok')}',
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                          ),
+                        ),
+                        IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
+                      ],
+                    ),
+                    Text(modalMsg, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: connectedDone ? Colors.green : const Color(0xFFEC4899))),
+                    const SizedBox(height: 8),
+                    TextField(controller: userCtrl, decoration: const InputDecoration(labelText: 'Usuario / Correo', isDense: true)),
+                    TextField(controller: passCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Contraseña (se recordará)', isDense: true)),
+                    const SizedBox(height: 6),
+                    FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEC4899)),
+                      onPressed: sessionId.isEmpty
+                          ? null
+                          : () async {
+                              if (platform == 'instagram') {
+                                _igUserCtrl.text = userCtrl.text.trim();
+                                _igPassCtrl.text = passCtrl.text;
+                                _igViaMeta = false;
+                              } else if (platform == 'facebook') {
+                                _fbEmailCtrl.text = userCtrl.text.trim();
+                                _fbPassCtrl.text = passCtrl.text;
+                              } else {
+                                _tkUserCtrl.text = userCtrl.text.trim();
+                                _tkPassCtrl.text = passCtrl.text;
+                              }
+                              await _saveLocalRememberedCreds();
+                              await http.post(
+                                Uri.parse('$_apiBase/api/connect/$sessionId/autofill'),
+                                headers: _headers(),
+                                body: jsonEncode({'username': userCtrl.text.trim(), 'password': passCtrl.text, 'pageName': _fbPageCtrl.text.trim()}),
+                              );
+                              await pullFrameAndState();
+                            },
+                      child: const Text('Entrar y Recordar'),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      height: 300,
+                      decoration: BoxDecoration(color: const Color(0xFF111827), borderRadius: BorderRadius.circular(12)),
+                      clipBehavior: Clip.antiAlias,
+                      child: frameBytes == null
+                          ? const Center(child: CircularProgressIndicator())
+                          : LayoutBuilder(
+                              builder: (c2, box) => GestureDetector(
+                                onTapUp: (d) async {
+                                  if (sessionId.isEmpty || box.maxWidth <= 0 || box.maxHeight <= 0) return;
+                                  final xNorm = (d.localPosition.dx / box.maxWidth).clamp(0.01, 0.99);
+                                  final yNorm = (d.localPosition.dy / box.maxHeight).clamp(0.01, 0.99);
+                                  await http.post(
+                                    Uri.parse('$_apiBase/api/connect/$sessionId/click'),
+                                    headers: _headers(),
+                                    body: jsonEncode({'xNorm': xNorm, 'yNorm': yNorm}),
+                                  );
+                                  await pullFrameAndState();
+                                },
+                                child: Image.memory(frameBytes!, fit: BoxFit.fill, width: box.maxWidth, height: box.maxHeight, gaplessPlayback: true),
+                              ),
+                            ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(child: TextField(controller: typeCtrl, decoration: const InputDecoration(hintText: 'Texto o código 2FA...', isDense: true))),
+                        TextButton(
+                          onPressed: () async {
+                            final txt = typeCtrl.text;
+                            if (sessionId.isEmpty || txt.isEmpty) return;
+                            typeCtrl.clear();
+                            await http.post(Uri.parse('$_apiBase/api/connect/$sessionId/type'), headers: _headers(), body: jsonEncode({'text': txt}));
+                            await pullFrameAndState();
+                          },
+                          child: const Text('Enviar'),
+                        ),
+                        TextButton(
+                          onPressed: () async {
+                            if (sessionId.isEmpty) return;
+                            await http.post(Uri.parse('$_apiBase/api/connect/$sessionId/type'), headers: _headers(), body: jsonEncode({'key': 'Enter'}));
+                            await pullFrameAndState();
+                          },
+                          child: const Text('Enter'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    modalTimer?.cancel();
+    if (sessionId.isNotEmpty) {
+      unawaited(http.delete(Uri.parse('$_apiBase/api/connect/$sessionId'), headers: _headers()));
     }
   }
 
@@ -783,7 +1030,31 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                       const Divider(height: 32),
                       const Text('2. Conecta tus Redes en 1 Clic', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
                       const SizedBox(height: 6),
-                      const Text('Elige solo las redes que usarás. Instagram personal funciona directo sin Página ni Meta Suite.', style: TextStyle(fontSize: 12, color: Colors.black54)),
+                      const Text('Toca una plataforma para abrir su ventana directa de conexión. Trimix recordará tus accesos.', style: TextStyle(fontSize: 12, color: Colors.black54)),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEC4899)),
+                            onPressed: () => _openDirectConnectModal('instagram'),
+                            icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                            label: const Text('Conectar Instagram'),
+                          ),
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(backgroundColor: const Color(0xFF18181B)),
+                            onPressed: () => _openDirectConnectModal('facebook'),
+                            icon: const Icon(Icons.facebook, size: 18),
+                            label: const Text('Conectar Facebook'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () => _openDirectConnectModal('tiktok'),
+                            icon: const Icon(Icons.music_note, size: 18),
+                            label: const Text('Conectar TikTok'),
+                          ),
+                        ],
+                      ),
                       const SizedBox(height: 10),
                       Wrap(
                         spacing: 8,
@@ -813,8 +1084,8 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                       ),
                       const SizedBox(height: 8),
                       if (_chkFb) ...[
-                        TextField(controller: _fbEmailCtrl, decoration: const InputDecoration(labelText: 'Correo o teléfono Facebook / Meta')),
-                        TextField(controller: _fbPassCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Contraseña Facebook / Meta')),
+                        TextField(controller: _fbEmailCtrl, autofillHints: const [AutofillHints.username], decoration: const InputDecoration(labelText: 'Correo o teléfono Facebook / Meta')),
+                        TextField(controller: _fbPassCtrl, obscureText: true, autofillHints: const [AutofillHints.password], decoration: const InputDecoration(labelText: 'Contraseña Facebook (se recordará)')),
                         TextField(controller: _fbPageCtrl, decoration: const InputDecoration(labelText: 'Nombre de Página (vacío = perfil personal)')),
                         const SizedBox(height: 8),
                       ],
@@ -826,14 +1097,14 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                             value: _igViaMeta,
                             onChanged: (v) => setState(() => _igViaMeta = v),
                           ),
-                        TextField(controller: _igUserCtrl, decoration: const InputDecoration(labelText: 'Usuario Instagram (@tu_cuenta)')),
+                        TextField(controller: _igUserCtrl, autofillHints: const [AutofillHints.username], decoration: const InputDecoration(labelText: 'Usuario Instagram (@tu_cuenta)')),
                         if (!_chkFb || !_igViaMeta)
-                          TextField(controller: _igPassCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Contraseña Instagram')),
+                          TextField(controller: _igPassCtrl, obscureText: true, autofillHints: const [AutofillHints.password], decoration: const InputDecoration(labelText: 'Contraseña Instagram (se recordará)')),
                         const SizedBox(height: 8),
                       ],
                       if (_chkTk) ...[
-                        TextField(controller: _tkUserCtrl, decoration: const InputDecoration(labelText: 'Usuario o correo TikTok')),
-                        TextField(controller: _tkPassCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Contraseña TikTok')),
+                        TextField(controller: _tkUserCtrl, autofillHints: const [AutofillHints.username], decoration: const InputDecoration(labelText: 'Usuario o correo TikTok')),
+                        TextField(controller: _tkPassCtrl, obscureText: true, autofillHints: const [AutofillHints.password], decoration: const InputDecoration(labelText: 'Contraseña TikTok (se recordará)')),
                         const SizedBox(height: 8),
                       ],
                       const SizedBox(height: 8),
@@ -841,7 +1112,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                         style: FilledButton.styleFrom(backgroundColor: const Color(0xFF111827)),
                         onPressed: _busy ? null : _saveConnections,
                         icon: const Icon(Icons.lock_outline),
-                        label: const Text('Conectar y Probar Acceso'),
+                        label: const Text('Guardar Claves y Probar Acceso'),
                       ),
                       if (_statusMsg.isNotEmpty)
                         Padding(

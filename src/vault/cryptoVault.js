@@ -118,6 +118,14 @@ function clearSessionCookies(brandId, platform) {
   }
 }
 
+function sanitizePassInput(nextVal, existingVal) {
+  const s = typeof nextVal === 'string' ? nextVal : '';
+  if (!s || s === '••••••••' || s === '__TRIMIX_KEEP__') {
+    return existingVal || '';
+  }
+  return s;
+}
+
 /**
  * Guarda credenciales cifradas con AES-256-GCM para una marca sin perder campos no enviados.
  */
@@ -130,7 +138,7 @@ function saveBrandCredentials(brandId, patch = {}) {
     cur.facebook = {
       ...cur.facebook,
       email: f.email !== undefined ? String(f.email).trim() : cur.facebook.email || '',
-      password: f.password ? String(f.password) : cur.facebook.password || '',
+      password: sanitizePassInput(f.password, cur.facebook.password),
       businessId: f.businessId !== undefined ? String(f.businessId).trim() : cur.facebook.businessId || '',
       assetId: f.assetId !== undefined ? String(f.assetId).trim() : cur.facebook.assetId || '',
       pageName: f.pageName !== undefined ? String(f.pageName).trim() : cur.facebook.pageName || '',
@@ -143,7 +151,7 @@ function saveBrandCredentials(brandId, patch = {}) {
     cur.instagram = {
       ...cur.instagram,
       username: ig.username !== undefined ? String(ig.username).trim() : cur.instagram.username || '',
-      password: ig.password ? String(ig.password) : cur.instagram.password || '',
+      password: sanitizePassInput(ig.password, cur.instagram.password),
       viaMetaSuite: ig.viaMetaSuite !== undefined ? Boolean(ig.viaMetaSuite) : cur.instagram.viaMetaSuite !== false,
       updatedAt: new Date().toISOString()
     };
@@ -154,7 +162,7 @@ function saveBrandCredentials(brandId, patch = {}) {
     cur.tiktok = {
       ...cur.tiktok,
       username: tk.username !== undefined ? String(tk.username).trim() : cur.tiktok.username || '',
-      password: tk.password ? String(tk.password) : cur.tiktok.password || '',
+      password: sanitizePassInput(tk.password, cur.tiktok.password),
       updatedAt: new Date().toISOString()
     };
   }
@@ -165,19 +173,27 @@ function saveBrandCredentials(brandId, patch = {}) {
 }
 
 /**
- * Retorna únicamente un resumen enmascarado (jamás expone contraseñas en claro).
+ * Retorna únicamente un resumen seguro (jamás expone contraseñas en claro).
+ * Para el dueño autenticado (`includeOwnerHandles: true`) recuerda sus usuarios/correos y marca si la clave está guardada.
  */
-function getBrandCredentialSummary(brandId) {
+function getBrandCredentialSummary(brandId, opts = {}) {
+  const revealHandles = Boolean(opts?.includeOwnerHandles);
   const vault = readVaultRaw();
   const cur = vault[brandId] || { facebook: {}, instagram: {}, tiktok: {} };
   const fb = cur.facebook || {};
   const ig = cur.instagram || {};
   const tk = cur.tiktok || {};
 
+  const fbHasPass = Boolean(fb.password);
+  const igHasOwnPass = Boolean(ig.password);
+  const tkHasPass = Boolean(tk.password);
+
   return {
     facebook: {
       configured: Boolean(fb.email && fb.password),
+      hasPassword: fbHasPass,
       maskedUser: maskUser(fb.email),
+      ...(revealHandles ? { email: fb.email || '' } : {}),
       businessId: fb.businessId || '',
       assetId: fb.assetId || '',
       pageName: fb.pageName || '',
@@ -185,16 +201,20 @@ function getBrandCredentialSummary(brandId) {
       updatedAt: fb.updatedAt || null
     },
     instagram: {
-      configured: Boolean((ig.username && ig.password) || (ig.viaMetaSuite !== false && fb.email && fb.password)),
+      configured: Boolean((ig.username && ig.password) || (ig.viaMetaSuite !== false && fb.email && fb.password) || hasSessionCookies(brandId, 'instagram')),
       hasOwnPassword: Boolean(ig.username && ig.password),
+      hasPassword: igHasOwnPass,
       maskedUser: maskUser(ig.username),
+      ...(revealHandles ? { username: ig.username || '' } : {}),
       viaMetaSuite: ig.viaMetaSuite !== false,
-      hasSession: hasSessionCookies(brandId, ig.viaMetaSuite !== false ? 'meta' : 'instagram'),
+      hasSession: hasSessionCookies(brandId, ig.viaMetaSuite !== false ? 'meta' : 'instagram') || hasSessionCookies(brandId, 'instagram'),
       updatedAt: ig.updatedAt || null
     },
     tiktok: {
-      configured: Boolean(tk.username && tk.password),
+      configured: Boolean((tk.username && tk.password) || hasSessionCookies(brandId, 'tiktok')),
+      hasPassword: tkHasPass,
       maskedUser: maskUser(tk.username),
+      ...(revealHandles ? { username: tk.username || '' } : {}),
       hasSession: hasSessionCookies(brandId, 'tiktok'),
       updatedAt: tk.updatedAt || null
     }

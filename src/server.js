@@ -29,6 +29,7 @@ const userStore = require('./auth/userStore');
 const mercadoPago = require('./billing/mercadoPago');
 const { analyzeConnectedPage } = require('./analyzer/pageAnalyzer');
 const { submitTwoFactorCode } = require('./rpa/socialPublisher');
+const connectSessions = require('./rpa/connectSessions');
 
 const app = express();
 app.set('trust proxy', 1);
@@ -412,7 +413,7 @@ app.get('/api/brands', (req, res) => {
   const actor = resolveActor(req);
   const brands = listBrands(actor.ownerId).map((b) => ({
     ...b,
-    credentials: getBrandCredentialSummary(b.id)
+    credentials: getBrandCredentialSummary(b.id, { includeOwnerHandles: !actor.isGuest })
   }));
   res.json({ ok: true, brands, plan: getPlan(actor.user.planId) });
 });
@@ -421,7 +422,10 @@ app.post('/api/brands', (req, res) => {
   try {
     const actor = resolveActor(req);
     const saved = upsertBrand(req.body || {}, actor.ownerId);
-    res.json({ ok: true, brand: { ...saved, credentials: getBrandCredentialSummary(saved.id) } });
+    res.json({
+      ok: true,
+      brand: { ...saved, credentials: getBrandCredentialSummary(saved.id, { includeOwnerHandles: !actor.isGuest }) }
+    });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
   }
@@ -447,21 +451,102 @@ app.get('/api/logos/:file', (req, res) => {
 app.get('/api/brands/:brandId/credentials', (req, res) => {
   const actor = resolveActor(req);
   if (!getBrand(req.params.brandId, actor.ownerId)) return res.status(404).json({ ok: false, error: 'Marca no encontrada' });
-  res.json({ ok: true, summary: getBrandCredentialSummary(req.params.brandId) });
+  res.json({ ok: true, summary: getBrandCredentialSummary(req.params.brandId, { includeOwnerHandles: !actor.isGuest }) });
 });
 
 app.post('/api/brands/:brandId/credentials', (req, res) => {
   const actor = resolveActor(req);
   if (!getBrand(req.params.brandId, actor.ownerId)) return res.status(404).json({ ok: false, error: 'Marca no encontrada' });
-  const summary = saveBrandCredentials(req.params.brandId, req.body || {});
-  res.json({ ok: true, summary });
+  saveBrandCredentials(req.params.brandId, req.body || {});
+  res.json({ ok: true, summary: getBrandCredentialSummary(req.params.brandId, { includeOwnerHandles: !actor.isGuest }) });
 });
 
 app.post('/api/brands/:brandId/sessions/clear', (req, res) => {
   const actor = resolveActor(req);
   if (!getBrand(req.params.brandId, actor.ownerId)) return res.status(404).json({ ok: false, error: 'Marca no encontrada' });
   clearSessionCookies(req.params.brandId, req.body?.platform || 'all');
-  res.json({ ok: true, summary: getBrandCredentialSummary(req.params.brandId) });
+  res.json({ ok: true, summary: getBrandCredentialSummary(req.params.brandId, { includeOwnerHandles: !actor.isGuest }) });
+});
+
+// Integración directa interactiva (abre ventana real de Instagram / Facebook / TikTok)
+app.post('/api/connect/start', async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const defaultBrand = listBrands(actor.ownerId)[0]?.id;
+    const brandId = String(req.body?.brandId || defaultBrand || '');
+    if (!getBrand(brandId, actor.ownerId)) return res.status(404).json({ ok: false, error: 'Marca no encontrada' });
+    const session = await connectSessions.startConnectSession({
+      brandId,
+      ownerId: actor.ownerId,
+      platform: req.body?.platform,
+      useSuite: Boolean(req.body?.useSuite)
+    });
+    res.json({ ok: true, session });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/connect/:sessionId', async (req, res) => {
+  const actor = resolveActor(req);
+  const session = await connectSessions.getConnectSessionSnapshot(req.params.sessionId, actor.ownerId);
+  if (!session) return res.status(404).json({ ok: false, error: 'Sesión no encontrada o cerrada.' });
+  res.json({ ok: true, session });
+});
+
+app.get('/api/connect/:sessionId/frame', async (req, res) => {
+  const actor = resolveActor(req);
+  const buf = await connectSessions.getConnectSessionFrame(req.params.sessionId, actor.ownerId);
+  if (!buf) return res.status(404).end();
+  res.setHeader('Content-Type', 'image/jpeg');
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(buf);
+});
+
+app.post('/api/connect/:sessionId/click', async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const session = await connectSessions.interactClick(req.params.sessionId, actor.ownerId, req.body || {});
+    res.json({ ok: true, session });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/connect/:sessionId/type', async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const session = await connectSessions.interactType(req.params.sessionId, actor.ownerId, req.body || {});
+    res.json({ ok: true, session });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/connect/:sessionId/scroll', async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const session = await connectSessions.interactScroll(req.params.sessionId, actor.ownerId, req.body || {});
+    res.json({ ok: true, session });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/connect/:sessionId/autofill', async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const session = await connectSessions.autoFillAndSubmit(req.params.sessionId, actor.ownerId, req.body || {});
+    res.json({ ok: true, session });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete('/api/connect/:sessionId', async (req, res) => {
+  const actor = resolveActor(req);
+  const closed = await connectSessions.closeConnectSession(req.params.sessionId, actor.ownerId);
+  res.json({ ok: true, closed });
 });
 
 app.post('/api/brands/:brandId/test-connection', (req, res) => {
