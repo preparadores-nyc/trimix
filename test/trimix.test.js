@@ -164,6 +164,7 @@ test('Public API exposes plans, health, and never exposes internal brands', asyn
     assert.equal(badConn.ok, false);
 
     assert.equal(typeof cfg.oauth, 'object');
+    assert.equal(typeof cfg.oauth.tiktokLive, 'boolean');
     assert.match(cfg.oauth.callbacks.facebook, /\/api\/oauth\/facebook\/callback$/);
     assert.match(cfg.oauth.callbacks.instagram, /\/api\/oauth\/instagram\/callback$/);
     assert.match(cfg.oauth.callbacks.tiktok, /\/api\/oauth\/tiktok\/callback$/);

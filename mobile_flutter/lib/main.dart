@@ -547,7 +547,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     final oauth = (_authConfig['oauth'] as Map<String, dynamic>?) ?? {};
     final enabled = platform == 'facebook'
         ? oauth['facebookEnabled'] == true
-        : (platform == 'instagram' ? oauth['instagramEnabled'] == true : oauth['tiktokEnabled'] == true);
+        : (platform == 'instagram' ? oauth['instagramEnabled'] == true : oauth['tiktokLive'] == true);
     if (enabled) {
       final tokenParam = _token.isNotEmpty ? '&token=${Uri.encodeQueryComponent(_token)}' : '';
       final url = '$_apiBase/api/oauth/$platform/start?brandId=${Uri.encodeQueryComponent(_activeBrandId)}&channel=mobile$tokenParam';
@@ -561,6 +561,95 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
       return;
     }
     await _openDirectConnectModal(platform);
+  }
+
+  Widget _buildOAuthBadgesAndSwitcher() {
+    final brand = _brands.cast<Map<String, dynamic>?>().firstWhere(
+          (b) => b?['id'] == _activeBrandId,
+          orElse: () => null,
+        );
+    final creds = (brand?['credentials'] as Map<String, dynamic>?) ?? {};
+    final fb = (creds['facebook'] as Map<String, dynamic>?) ?? {};
+    final ig = (creds['instagram'] as Map<String, dynamic>?) ?? {};
+    final tk = (creds['tiktok'] as Map<String, dynamic>?) ?? {};
+    final pages = (fb['oauthPages'] as List<dynamic>?) ?? [];
+    final hasAnyOAuth = fb['oauthConnected'] == true || ig['oauthConnected'] == true || tk['oauthConnected'] == true;
+
+    String badgeLabel(Map<String, dynamic> c, String def) {
+      if (c['oauthConnected'] == true) {
+        return 'OAuth · ${(c['oauthPageName'] ?? c['oauthUsername'] ?? 'Conectada').toString()}';
+      }
+      if (c['hasSession'] == true) return 'Sesión Activa';
+      if (c['configured'] == true) return 'Recordada';
+      return def;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            Chip(label: Text('FB: ${badgeLabel(fb, "Sin conectar")}', style: const TextStyle(fontSize: 11))),
+            Chip(label: Text('IG: ${badgeLabel(ig, "Sin conectar")}', style: const TextStyle(fontSize: 11))),
+            Chip(label: Text('TikTok: ${badgeLabel(tk, "Sin conectar")}', style: const TextStyle(fontSize: 11))),
+          ],
+        ),
+        if (hasAnyOAuth) ...[
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF0FDF4),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFF22C55E)),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: pages.isNotEmpty
+                      ? DropdownButtonFormField<String>(
+                          value: fb['oauthPageId']?.toString(),
+                          isExpanded: true,
+                          decoration: const InputDecoration(labelText: 'Página Meta OAuth', isDense: true, border: InputBorder.none),
+                          items: [
+                            for (final p in pages)
+                              DropdownMenuItem(
+                                value: p['id'].toString(),
+                                child: Text('${p['name']}${p['igUsername'] != null && p['igUsername'].toString().isNotEmpty ? ' · ${p['igUsername']}' : ''}', overflow: TextOverflow.ellipsis),
+                              ),
+                          ],
+                          onChanged: (pageId) async {
+                            if (pageId == null || _activeBrandId.isEmpty) return;
+                            await http.post(
+                              Uri.parse('$_apiBase/api/brands/$_activeBrandId/oauth/select-page'),
+                              headers: _headers(),
+                              body: jsonEncode({'pageId': pageId}),
+                            );
+                            await _refreshSession();
+                          },
+                        )
+                      : const Text('Sesión OAuth oficial activa', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: Color(0xFF166534))),
+                ),
+                TextButton(
+                  onPressed: () async {
+                    if (_activeBrandId.isEmpty) return;
+                    await http.post(
+                      Uri.parse('$_apiBase/api/brands/$_activeBrandId/oauth/disconnect'),
+                      headers: _headers(),
+                      body: jsonEncode({'platform': 'all'}),
+                    );
+                    await _refreshSession();
+                  },
+                  child: const Text('Desvincular', style: TextStyle(fontSize: 12, color: Colors.red)),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
   }
 
   Future<void> _openDirectConnectModal(String platform) async {
@@ -1060,7 +1149,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                       const Divider(height: 32),
                       const Text('2. Conecta tus Redes en 1 Clic', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
                       const SizedBox(height: 6),
-                      const Text('Toca una plataforma para abrir su ventana directa de conexión. Trimix recordará tus accesos.', style: TextStyle(fontSize: 12, color: Colors.black54)),
+                      const Text('Autoriza por OAuth oficial (Meta/IG) o abre acceso directo con usuario y clave. Trimix recuerda tus sesiones.', style: TextStyle(fontSize: 12, color: Colors.black54)),
                       const SizedBox(height: 10),
                       Wrap(
                         spacing: 8,
@@ -1085,6 +1174,16 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                           ),
                         ],
                       ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 4,
+                        children: [
+                          TextButton(onPressed: () => _openDirectConnectModal('instagram'), child: const Text('Clave IG directa', style: TextStyle(fontSize: 11.5))),
+                          TextButton(onPressed: () => _openDirectConnectModal('facebook'), child: const Text('Clave FB directa', style: TextStyle(fontSize: 11.5))),
+                          TextButton(onPressed: () => _openDirectConnectModal('tiktok'), child: const Text('Clave TikTok', style: TextStyle(fontSize: 11.5))),
+                        ],
+                      ),
+                      _buildOAuthBadgesAndSwitcher(),
                       const SizedBox(height: 10),
                       Wrap(
                         spacing: 8,

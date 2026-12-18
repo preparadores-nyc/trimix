@@ -616,13 +616,21 @@ document.querySelectorAll('.btn-direct-connect').forEach((btn) => {
     const oauthMap = {
       facebook: authConfig.oauth?.facebookEnabled,
       instagram: authConfig.oauth?.instagramEnabled,
-      tiktok: authConfig.oauth?.tiktokEnabled
+      tiktok: authConfig.oauth?.tiktokLive
     };
     if (oauthMap[plat]) {
       startOfficialOAuthPopup(plat);
     } else {
       openDirectConnectWindow(plat);
     }
+  });
+});
+
+document.querySelectorAll('.btn-credential-connect').forEach((btn) => {
+  btn.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    openDirectConnectWindow(btn.dataset.platform);
   });
 });
 

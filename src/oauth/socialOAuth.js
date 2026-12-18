@@ -50,11 +50,13 @@ function getPublicOAuthConfig(publicBaseUrl = '') {
   const instagramDirectOAuth = Boolean(cfg.igAppId && cfg.igAppSecret);
   const instagramEnabled = Boolean(instagramDirectOAuth || facebookEnabled);
   const tiktokEnabled = Boolean(cfg.tiktokClientKey && cfg.tiktokClientSecret);
+  const tiktokLive = Boolean(tiktokEnabled && String(process.env.TIKTOK_OAUTH_LIVE || '').toLowerCase() === 'true');
   return {
     facebookEnabled,
     instagramEnabled,
     instagramMode: instagramDirectOAuth ? 'instagram_login' : (facebookEnabled ? 'facebook_graph' : null),
     tiktokEnabled,
+    tiktokLive,
     callbacks: {
       facebook: cfg.metaRedirectUri,
       instagram: instagramDirectOAuth ? cfg.igRedirectUri : cfg.metaViaIgRedirectUri,
