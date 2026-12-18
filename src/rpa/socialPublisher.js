@@ -5,6 +5,7 @@ const path = require('node:path');
 const { chromium, devices } = require('playwright-core');
 const { detectChromiumExecutable } = require('../creative/trimixRenderer');
 const { getSessionPath, getDecryptedBrandCredentials, redactSecrets } = require('../vault/cryptoVault');
+const socialOAuth = require('../oauth/socialOAuth');
 
 // Espera interactiva para códigos 2FA ingresados por el usuario desde Web/Android (jamás resuelve CAPTCHAs)
 const pendingTwoFactorResolvers = new Map();
@@ -263,11 +264,21 @@ async function ensureTikTokLoggedIn({ page, context, storageFile, tkCreds, jobId
 /**
  * Prueba en 1 clic si las credenciales guardadas inician sesión correctamente y guarda cookies listas.
  */
-async function testBrandConnectionsHeadless({ brandId, platforms = [], jobId, outDir = null, log = () => {}, onNeed2FA = null }) {
+async function testBrandConnectionsHeadless({ brandId, platforms = [], jobId, outDir = null, publicBaseUrl = '', log = () => {}, onNeed2FA = null }) {
   const creds = getDecryptedBrandCredentials(brandId);
+  const oauth = creds?.oauth || {};
   const results = {};
 
-  if (platforms.includes('facebook') || (platforms.includes('instagram') && creds.instagram?.viaMetaSuite !== false && creds.facebook?.email)) {
+  for (const plat of ['facebook', 'instagram', 'tiktok']) {
+    if (!platforms.includes(plat)) continue;
+    const verified = await socialOAuth.verifyOAuthConnection({ brandId, platform: plat, publicBaseUrl });
+    if (verified) {
+      results[plat] = verified;
+    }
+  }
+
+  const fbNeedsPlaywright = !results.facebook && (platforms.includes('facebook') || (platforms.includes('instagram') && !results.instagram && creds.instagram?.viaMetaSuite !== false && creds.facebook?.email));
+  if (fbNeedsPlaywright && (creds.facebook?.email || creds.facebook?.password)) {
     const sf = getSessionPath(brandId, 'meta');
     const { browser, context } = await launchHiddenContext(sf);
     try {
@@ -280,7 +291,7 @@ async function testBrandConnectionsHeadless({ brandId, platforms = [], jobId, ou
     }
   }
 
-  if (platforms.includes('instagram') && creds.instagram?.username && creds.instagram?.password && creds.instagram?.viaMetaSuite === false) {
+  if (!results.instagram && platforms.includes('instagram') && creds.instagram?.username && creds.instagram?.password && creds.instagram?.viaMetaSuite === false) {
     const sf = getSessionPath(brandId, 'instagram');
     const { browser, context } = await launchHiddenContext(sf, true);
     try {
@@ -293,7 +304,7 @@ async function testBrandConnectionsHeadless({ brandId, platforms = [], jobId, ou
     }
   }
 
-  if (platforms.includes('tiktok') && creds.tiktok?.username && creds.tiktok?.password) {
+  if (!results.tiktok && platforms.includes('tiktok') && creds.tiktok?.username && creds.tiktok?.password) {
     const sf = getSessionPath(brandId, 'tiktok');
     const { browser, context } = await launchHiddenContext(sf);
     try {
@@ -468,15 +479,50 @@ async function publishToInstagramDirectHeadless({ brandId, manifest, outDir, job
   }
 }
 
-async function publishToMetaSuiteHeadless({ brandId, manifest, outDir, jobId, targets, log, onNeed2FA }) {
+async function publishToMetaSuiteHeadless({ brandId, manifest, outDir, jobId, targets, publicBaseUrl = '', log, onNeed2FA }) {
   const creds = getDecryptedBrandCredentials(brandId);
   const fbCreds = creds.facebook || {};
   const igCreds = creds.instagram || {};
+  const oFb = creds.oauth?.facebook;
+  const oIg = creds.oauth?.instagram;
   const wantFb = targets.includes('facebook');
   const wantIg = targets.includes('instagram');
 
-  // Si solo eligió Instagram con cuenta directa (sin Facebook / sin Meta Suite)
-  if (!wantFb && wantIg && igCreds.viaMetaSuite === false) {
+  const oauthTargets = [];
+  if (wantFb && oFb?.pageId && oFb?.pageAccessToken) oauthTargets.push('facebook');
+  if (wantIg && oIg?.accessToken && oIg?.igUserId) oauthTargets.push('instagram');
+
+  let oauthStories = 0;
+  let oauthFeed = false;
+  let oauthFeedType = null;
+  if (oauthTargets.length) {
+    try {
+      const oRes = await socialOAuth.publishMetaViaOfficialOAuth({
+        brandId,
+        manifest,
+        publicBaseUrl,
+        targets: oauthTargets,
+        log
+      });
+      oauthStories = oRes.storiesPublished || 0;
+      oauthFeed = Boolean(oRes.feedPublished);
+      oauthFeedType = oRes.feedType || null;
+      if (oauthTargets.length === [wantFb, wantIg].filter(Boolean).length) {
+        return oRes;
+      }
+    } catch (err) {
+      return { ok: false, code: 'META_OAUTH_PUBLISH_ERROR', message: redactSecrets(err.message, brandId), storiesPublished: oauthStories, feedPublished: oauthFeed };
+    }
+  }
+
+  const remainingWantFb = wantFb && !oauthTargets.includes('facebook');
+  const remainingWantIg = wantIg && !oauthTargets.includes('instagram');
+  if (!remainingWantFb && !remainingWantIg) {
+    return { ok: true, oauth: true, storiesPublished: oauthStories, feedPublished: oauthFeed, feedType: oauthFeedType };
+  }
+
+  // Si solo falta Instagram con cuenta directa (sin Facebook / sin Meta Suite)
+  if (!remainingWantFb && remainingWantIg && igCreds.viaMetaSuite === false) {
     return publishToInstagramDirectHeadless({ brandId, manifest, outDir, jobId, log, onNeed2FA });
   }
 
@@ -489,9 +535,9 @@ async function publishToMetaSuiteHeadless({ brandId, manifest, outDir, jobId, ta
   try {
     const page = await context.newPage();
     const auth = await ensureMetaLoggedIn({ page, context, storageFile, fbCreds, igCreds, jobId, outDir, log, onNeed2FA });
-    if (!auth.ok) return { ok: false, ...auth, storiesPublished: 0, feedPublished: false };
+    if (!auth.ok) return { ok: false, ...auth, storiesPublished: oauthStories, feedPublished: oauthFeed };
 
-    let storiesPublished = 0;
+    let storiesPublished = oauthStories;
     for (const st of manifest.stories) {
       log(`Publicando Historia ${st.index}/3 en tu cuenta...`);
       await publishMetaSingleStory(page, {
@@ -499,8 +545,8 @@ async function publishToMetaSuiteHeadless({ brandId, manifest, outDir, jobId, ta
         storyPath: st.path,
         ctaUrl: manifest.ctaUrl,
         pageName: fbCreds.pageName,
-        wantFb,
-        wantIg: wantIg && igCreds.viaMetaSuite !== false,
+        wantFb: remainingWantFb,
+        wantIg: remainingWantIg && igCreds.viaMetaSuite !== false,
         log
       });
       storiesPublished += 1;
@@ -512,15 +558,14 @@ async function publishToMetaSuiteHeadless({ brandId, manifest, outDir, jobId, ta
       feedImagePath: manifest.feedFlyer?.path,
       caption: manifest.caption,
       pageName: fbCreds.pageName,
-      wantFb,
-      wantIg: wantIg && igCreds.viaMetaSuite !== false,
+      wantFb: remainingWantFb,
+      wantIg: remainingWantIg && igCreds.viaMetaSuite !== false,
       log
     });
 
     await context.storageState({ path: storageFile });
 
-    // Si además Instagram estaba en modo directo sin Meta Suite, lo publica directo también
-    if (wantIg && igCreds.viaMetaSuite === false && igCreds.username && igCreds.password) {
+    if (remainingWantIg && igCreds.viaMetaSuite === false && igCreds.username && igCreds.password) {
       await publishToInstagramDirectHeadless({ brandId, manifest, outDir, jobId, log, onNeed2FA });
     }
 
@@ -532,8 +577,15 @@ async function publishToMetaSuiteHeadless({ brandId, manifest, outDir, jobId, ta
   }
 }
 
-async function publishToTikTokHeadless({ brandId, manifest, outDir, jobId = `tk_${Date.now()}`, log, onNeed2FA = null }) {
+async function publishToTikTokHeadless({ brandId, manifest, outDir, jobId = `tk_${Date.now()}`, publicBaseUrl = '', log, onNeed2FA = null }) {
   const creds = getDecryptedBrandCredentials(brandId);
+  if (creds?.oauth?.tiktok?.accessToken) {
+    try {
+      return await socialOAuth.publishTikTokViaOfficialOAuth({ brandId, manifest, publicBaseUrl, log });
+    } catch (err) {
+      return { ok: false, code: 'TIKTOK_OAUTH_ERROR', message: redactSecrets(err.message, brandId) };
+    }
+  }
   const tkCreds = creds.tiktok || {};
   if (!tkCreds.username || !tkCreds.password) {
     return { ok: false, skipped: true, code: 'MISSING_TIKTOK_CREDENTIALS', message: 'TikTok omitido: no hay usuario/clave configurado.' };

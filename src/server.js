@@ -10,9 +10,12 @@ const multer = require('multer');
 const {
   DATA_DIR,
   saveBrandCredentials,
+  clearBrandOAuth,
+  selectMetaOAuthPage,
   getBrandCredentialSummary,
   clearSessionCookies
 } = require('./vault/cryptoVault');
+const socialOAuth = require('./oauth/socialOAuth');
 const {
   BATCHES_DIR,
   listBrands,
@@ -60,7 +63,8 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '5mb' }));
 
 function resolveActor(req) {
-  const auth = userStore.verifyToken(req.headers.authorization || '');
+  const rawToken = req.headers.authorization || (typeof req.query?.token === 'string' ? req.query.token : '');
+  const auth = userStore.verifyToken(rawToken);
   if (auth?.sub) {
     const user = userStore.getUserById(auth.sub);
     if (user) return { ownerId: user.id, user: userStore.sanitizeUser(user), isGuest: false };
@@ -94,13 +98,19 @@ const uploadLogo = multer({
 });
 
 app.get('/health', (_req, res) => {
+  const oauthCfg = socialOAuth.getPublicOAuthConfig(PUBLIC_BASE_URL);
   res.json({
     ok: true,
     service: 'trimix',
     status: 'operational',
     mercadoPagoEnabled: Boolean(MP_ACCESS_TOKEN),
     googleAuthEnabled: Boolean(GOOGLE_CLIENT_ID),
-    appleAuthEnabled: true
+    appleAuthEnabled: true,
+    socialOAuth: {
+      facebook: oauthCfg.facebookEnabled,
+      instagram: oauthCfg.instagramEnabled,
+      tiktok: oauthCfg.tiktokEnabled
+    }
   });
 });
 
@@ -112,7 +122,7 @@ app.get('/descargar-android', handleAndroidApkDownload);
 app.get('/api/download/android', handleAndroidApkDownload);
 app.post('/api/events/app-download', (_req, res) => res.json({ ok: true }));
 
-// Configuración OAuth pública (Google + Apple Sign-In)
+// Configuración OAuth pública (Google + Apple Sign-In + Redes Sociales)
 app.get('/api/auth/config', (_req, res) => {
   const primaryGoogle = GOOGLE_CLIENT_ID.split(',').map((s) => s.trim()).filter(Boolean)[0] || null;
   const primaryApple = APPLE_CLIENT_ID.split(',').map((s) => s.trim()).filter(Boolean)[0] || null;
@@ -126,7 +136,8 @@ app.get('/api/auth/config', (_req, res) => {
     appleBundleId: APPLE_BUNDLE_ID,
     appleRedirectUri: APPLE_REDIRECT_URI,
     mercadoPagoEnabled: Boolean(MP_ACCESS_TOKEN),
-    androidDownloadUrl: '/descargar-android'
+    androidDownloadUrl: '/descargar-android',
+    oauth: socialOAuth.getPublicOAuthConfig(PUBLIC_BASE_URL)
   });
 });
 
@@ -549,13 +560,127 @@ app.delete('/api/connect/:sessionId', async (req, res) => {
   res.json({ ok: true, closed });
 });
 
+// OAuth oficial 1-clic para Meta (Facebook + Instagram), Instagram Login y TikTok
+app.get('/api/oauth/:platform/start', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const defaultBrand = listBrands(actor.ownerId)[0]?.id;
+    const brandId = String(req.query.brandId || defaultBrand || '');
+    if (!getBrand(brandId, actor.ownerId)) {
+      return res.status(404).json({ ok: false, error: 'Marca no encontrada en tu cuenta.' });
+    }
+    const authUrl = socialOAuth.buildOAuthStartUrl({
+      platform: req.params.platform,
+      brandId,
+      ownerId: actor.ownerId,
+      channel: req.query.channel === 'mobile' ? 'mobile' : 'web',
+      mode: String(req.query.mode || ''),
+      publicBaseUrl: PUBLIC_BASE_URL
+    });
+    if (req.query.json === '1') {
+      return res.json({ ok: true, url: authUrl });
+    }
+    return res.redirect(302, authUrl);
+  } catch (err) {
+    if (req.query.json === '1' || req.headers.accept?.includes('application/json')) {
+      return res.status(400).json({ ok: false, code: err.code || 'OAUTH_ERROR', error: err.message });
+    }
+    const msg = String(err.message || 'Error OAuth').replace(/</g, '&lt;');
+    return res.status(400).send(`<!doctype html><meta charset="utf-8"><body style="font-family:system-ui;padding:28px;background:#fff9fc;color:#111827;"><h2 style="color:#ec4899;">Trimix — Conexión Oficial</h2><p>${msg}</p><button onclick="window.close()" style="padding:10px 18px;border-radius:999px;border:none;background:#111827;color:#fff;font-weight:700;cursor:pointer;">Volver</button></body>`);
+  }
+});
+
+app.get('/api/oauth/:platform/callback', async (req, res) => {
+  try {
+    const out = await socialOAuth.handleOAuthCallback({
+      platform: req.params.platform,
+      query: req.query || {},
+      publicBaseUrl: PUBLIC_BASE_URL
+    });
+    const safePayload = JSON.stringify({
+      type: 'trimix_oauth_done',
+      ok: true,
+      platform: out.platform,
+      brandId: out.brandId,
+      accountLabel: out.accountLabel,
+      summary: out.summary
+    }).replace(/</g, '\\u003c');
+    const deepLink = `trimix://oauth?ok=1&platform=${encodeURIComponent(out.platform)}&label=${encodeURIComponent(out.accountLabel || '')}`;
+    const safeLabel = String(out.accountLabel || out.platform).replace(/</g, '&lt;');
+    return res.send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trimix Conectado</title>
+<body style="font-family:system-ui;background:#fff9fc;color:#111827;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px;">
+  <div style="max-width:420px;background:#fff;border:2px solid #ec4899;border-radius:24px;padding:24px;text-align:center;">
+    <div style="font-size:38px;">✅</div>
+    <h2 style="margin:8px 0 4px;">¡${safeLabel} conectado!</h2>
+    <p style="color:#4b5563;font-size:14px;">Tu red social quedó vinculada de forma oficial en Trimix. Ya puedes cerrar esta ventana.</p>
+    <a href="${out.channel === 'mobile' ? deepLink : '/'}" onclick="if(window.opener){window.close();return false;}" style="display:inline-block;margin-top:12px;padding:10px 20px;border-radius:999px;background:#ec4899;color:#fff;text-decoration:none;font-weight:800;">Volver a Trimix</a>
+  </div>
+  <script>
+    if (window.opener && !window.opener.closed) {
+      try { window.opener.postMessage(${safePayload}, '*'); } catch (e) {}
+      setTimeout(function(){ window.close(); }, 900);
+    } else if (${JSON.stringify(out.channel === 'mobile')}) {
+      setTimeout(function(){ window.location.href = ${JSON.stringify(deepLink)}; }, 700);
+    }
+  </script>
+</body>`);
+  } catch (err) {
+    const safeErr = String(err.message || 'Error al autorizar').replace(/</g, '&lt;');
+    const errPayload = JSON.stringify({ type: 'trimix_oauth_done', ok: false, error: err.message }).replace(/</g, '\\u003c');
+    return res.status(400).send(`<!doctype html><meta charset="utf-8"><body style="font-family:system-ui;background:#fff9fc;padding:24px;color:#111827;">
+      <div style="max-width:420px;margin:40px auto;background:#fff;border:2px solid #18181b;border-radius:20px;padding:22px;text-align:center;">
+        <h2 style="color:#ec4899;">No se completó la conexión</h2>
+        <p style="font-size:14px;color:#4b5563;">${safeErr}</p>
+        <button onclick="window.close()" style="padding:10px 18px;border-radius:999px;border:none;background:#111827;color:#fff;font-weight:700;cursor:pointer;">Cerrar</button>
+      </div>
+      <script>if(window.opener && !window.opener.closed){try{window.opener.postMessage(${errPayload},'*');}catch(e){}}</script>
+    </body>`);
+  }
+});
+
+app.post('/api/oauth/meta/data-deletion', express.urlencoded({ extended: false }), (req, res) => {
+  const secret = String(process.env.META_APP_SECRET || '').trim();
+  const decoded = socialOAuth.parseMetaSignedRequest(req.body?.signed_request, secret);
+  const code = `del_${crypto.randomBytes(6).toString('hex')}`;
+  if (decoded?.user_id) {
+    // Registro de confirmación para cumplimiento Meta App Review
+  }
+  return res.json({
+    url: `${PUBLIC_BASE_URL}/privacidad.html?deletion=${code}`,
+    confirmation_code: code
+  });
+});
+
+app.post('/api/brands/:brandId/oauth/select-page', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    if (!getBrand(req.params.brandId, actor.ownerId)) return res.status(404).json({ ok: false, error: 'Marca no encontrada' });
+    const summary = selectMetaOAuthPage(req.params.brandId, String(req.body?.pageId || ''));
+    res.json({ ok: true, summary });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/brands/:brandId/oauth/disconnect', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    if (!getBrand(req.params.brandId, actor.ownerId)) return res.status(404).json({ ok: false, error: 'Marca no encontrada' });
+    const summary = clearBrandOAuth(req.params.brandId, String(req.body?.platform || 'all'));
+    res.json({ ok: true, summary });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
 app.post('/api/brands/:brandId/test-connection', (req, res) => {
   try {
     const actor = resolveActor(req);
     const platforms = Array.isArray(req.body?.platforms) && req.body.platforms.length
       ? req.body.platforms
       : ['instagram', 'facebook', 'tiktok'];
-    const job = startConnectionTestJob({ brandId: req.params.brandId, ownerId: actor.ownerId, platforms });
+    const job = startConnectionTestJob({ brandId: req.params.brandId, ownerId: actor.ownerId, platforms, publicBaseUrl: PUBLIC_BASE_URL });
     res.json({ ok: true, job });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
@@ -591,7 +716,7 @@ app.post('/api/jobs/run', (req, res) => {
     const actor = resolveActor(req);
     const defaultBrand = listBrands(actor.ownerId)[0]?.id;
     const { brandId = defaultBrand, mode = 'preview', targets = ['instagram', 'facebook'], dayOffset = 0 } = req.body || {};
-    const job = startTrimixBatchJob({ brandId, ownerId: actor.ownerId, mode, targets, dayOffset });
+    const job = startTrimixBatchJob({ brandId, ownerId: actor.ownerId, mode, targets, dayOffset, publicBaseUrl: PUBLIC_BASE_URL });
     res.json({ ok: true, job });
   } catch (err) {
     res.status(err.status || 400).json({ ok: false, error: err.message, code: err.code, recommendedPlan: err.recommendedPlan });

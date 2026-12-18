@@ -39,7 +39,7 @@ class TrimixHomeScreen extends StatefulWidget {
   State<TrimixHomeScreen> createState() => _TrimixHomeScreenState();
 }
 
-class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerProviderStateMixin {
+class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   int _tabIndex = 0;
   final String _apiBase = kDefaultTrimixApi;
   String _token = '';
@@ -77,12 +77,21 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _floatCtrl = AnimationController(vsync: this, duration: const Duration(seconds: 3))..repeat(reverse: true);
     _bootstrap();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshSession();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _floatCtrl.dispose();
     _pollTimer?.cancel();
     _anSourceCtrl.dispose();
@@ -531,6 +540,27 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
         _statusMsg = 'Error conectando redes: $e';
       });
     }
+  }
+
+  Future<void> _connectPlatformSmart(String platform) async {
+    if (_activeBrandId.isEmpty) await _refreshSession();
+    final oauth = (_authConfig['oauth'] as Map<String, dynamic>?) ?? {};
+    final enabled = platform == 'facebook'
+        ? oauth['facebookEnabled'] == true
+        : (platform == 'instagram' ? oauth['instagramEnabled'] == true : oauth['tiktokEnabled'] == true);
+    if (enabled) {
+      final tokenParam = _token.isNotEmpty ? '&token=${Uri.encodeQueryComponent(_token)}' : '';
+      final url = '$_apiBase/api/oauth/$platform/start?brandId=${Uri.encodeQueryComponent(_activeBrandId)}&channel=mobile$tokenParam';
+      setState(() {
+        if (platform == 'instagram') _chkIg = true;
+        if (platform == 'facebook') _chkFb = true;
+        if (platform == 'tiktok') _chkTk = true;
+        _statusMsg = 'Abriendo autorización oficial de ${platform.toUpperCase()}...';
+      });
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      return;
+    }
+    await _openDirectConnectModal(platform);
   }
 
   Future<void> _openDirectConnectModal(String platform) async {
@@ -1038,18 +1068,18 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                         children: [
                           FilledButton.icon(
                             style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEC4899)),
-                            onPressed: () => _openDirectConnectModal('instagram'),
+                            onPressed: () => _connectPlatformSmart('instagram'),
                             icon: const Icon(Icons.camera_alt_outlined, size: 18),
                             label: const Text('Conectar Instagram'),
                           ),
                           FilledButton.icon(
                             style: FilledButton.styleFrom(backgroundColor: const Color(0xFF18181B)),
-                            onPressed: () => _openDirectConnectModal('facebook'),
+                            onPressed: () => _connectPlatformSmart('facebook'),
                             icon: const Icon(Icons.facebook, size: 18),
                             label: const Text('Conectar Facebook'),
                           ),
                           OutlinedButton.icon(
-                            onPressed: () => _openDirectConnectModal('tiktok'),
+                            onPressed: () => _connectPlatformSmart('tiktok'),
                             icon: const Icon(Icons.music_note, size: 18),
                             label: const Text('Conectar TikTok'),
                           ),

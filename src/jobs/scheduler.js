@@ -212,8 +212,15 @@ function saveJob(job) {
   return job;
 }
 
-function startTrimixBatchJob({ brandId, ownerId = 'guest', mode = 'preview', targets = ['facebook', 'instagram'], dayOffset = 0 }) {
+function resolveDefaultPublicBaseUrl() {
+  if (process.env.PUBLIC_BASE_URL) return String(process.env.PUBLIC_BASE_URL).replace(/\/+$/, '');
+  if (process.env.RAILWAY_PUBLIC_DOMAIN) return `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`.replace(/\/+$/, '');
+  return `http://localhost:${process.env.PORT || 3600}`;
+}
+
+function startTrimixBatchJob({ brandId, ownerId = 'guest', mode = 'preview', targets = ['facebook', 'instagram'], dayOffset = 0, publicBaseUrl = '' }) {
   const brand = getBrand(brandId, ownerId);
+  const resolvedBaseUrl = String(publicBaseUrl || resolveDefaultPublicBaseUrl()).replace(/\/+$/, '');
   if (!brand) throw new Error('Marca no encontrada en tu cuenta.');
 
   const user = ownerId !== 'guest' ? getUserById(ownerId) : { id: 'guest', planId: 'trial', usage: { month: new Date().toISOString().slice(0, 7), batches: 0 } };
@@ -282,6 +289,7 @@ function startTrimixBatchJob({ brandId, ownerId = 'guest', mode = 'preview', tar
             outDir,
             jobId,
             targets,
+            publicBaseUrl: resolvedBaseUrl,
             log: appendLog,
             onNeed2FA: (platform) => {
               job.needs2FA = platform;
@@ -302,6 +310,7 @@ function startTrimixBatchJob({ brandId, ownerId = 'guest', mode = 'preview', tar
             brandId: brand.id,
             manifest,
             outDir,
+            publicBaseUrl: resolvedBaseUrl,
             log: appendLog
           });
           if (results.tiktok.ok) {
@@ -379,9 +388,10 @@ function startDailyScheduler() {
   }, 30000);
 }
 
-function startConnectionTestJob({ brandId, ownerId = 'guest', platforms = ['instagram', 'facebook', 'tiktok'] }) {
+function startConnectionTestJob({ brandId, ownerId = 'guest', platforms = ['instagram', 'facebook', 'tiktok'], publicBaseUrl = '' }) {
   const brand = getBrand(brandId, ownerId);
   if (!brand) throw new Error('Marca no encontrada en tu cuenta.');
+  const resolvedBaseUrl = String(publicBaseUrl || resolveDefaultPublicBaseUrl()).replace(/\/+$/, '');
 
   const jobId = `conn_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
   const job = {
@@ -411,6 +421,7 @@ function startConnectionTestJob({ brandId, ownerId = 'guest', platforms = ['inst
         brandId: brand.id,
         platforms,
         jobId,
+        publicBaseUrl: resolvedBaseUrl,
         log: appendLog,
         onNeed2FA: (platform) => {
           job.needs2FA = platform;

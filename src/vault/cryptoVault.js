@@ -173,57 +173,146 @@ function saveBrandCredentials(brandId, patch = {}) {
 }
 
 /**
+ * Guarda o actualiza tokens OAuth oficiales cifrados con AES-256-GCM.
+ */
+function saveBrandOAuth(brandId, platform, oauthData = {}) {
+  const vault = readVaultRaw();
+  const cur = vault[brandId] || { facebook: {}, instagram: {}, tiktok: {}, oauth: {} };
+  cur.oauth = cur.oauth || {};
+  const cleanPlat = String(platform || '').toLowerCase().trim();
+  if (!['facebook', 'instagram', 'tiktok'].includes(cleanPlat)) {
+    throw new Error('Plataforma OAuth inválida');
+  }
+  if (oauthData === null) {
+    delete cur.oauth[cleanPlat];
+  } else {
+    cur.oauth[cleanPlat] = {
+      ...(cur.oauth[cleanPlat] || {}),
+      ...oauthData,
+      updatedAt: new Date().toISOString()
+    };
+  }
+  vault[brandId] = cur;
+  writeVaultRaw(vault);
+  return getBrandCredentialSummary(brandId, { includeOwnerHandles: true });
+}
+
+function clearBrandOAuth(brandId, platform = 'all') {
+  const vault = readVaultRaw();
+  const cur = vault[brandId] || { facebook: {}, instagram: {}, tiktok: {}, oauth: {} };
+  cur.oauth = cur.oauth || {};
+  if (platform === 'all') {
+    cur.oauth = {};
+  } else {
+    delete cur.oauth[platform];
+  }
+  vault[brandId] = cur;
+  writeVaultRaw(vault);
+  return getBrandCredentialSummary(brandId, { includeOwnerHandles: true });
+}
+
+function selectMetaOAuthPage(brandId, pageId) {
+  const vault = readVaultRaw();
+  const cur = vault[brandId];
+  const oFb = cur?.oauth?.facebook;
+  if (!oFb || !Array.isArray(oFb.pages)) throw new Error('No hay páginas de Facebook conectadas.');
+  const chosen = oFb.pages.find((p) => p.id === pageId);
+  if (!chosen) throw new Error('Página de Facebook no encontrada en la sesión OAuth.');
+
+  oFb.pageId = chosen.id;
+  oFb.pageName = chosen.name;
+  oFb.pageAccessToken = chosen.accessToken;
+  oFb.updatedAt = new Date().toISOString();
+
+  if (chosen.igAccountId) {
+    cur.oauth.instagram = {
+      ...(cur.oauth.instagram || {}),
+      mode: 'facebook_graph',
+      accessToken: chosen.accessToken,
+      igUserId: chosen.igAccountId,
+      username: chosen.igUsername || cur.oauth.instagram?.username || '',
+      pageId: chosen.id,
+      pageName: chosen.name,
+      expiresAt: oFb.expiresAt || null,
+      updatedAt: new Date().toISOString()
+    };
+  }
+  writeVaultRaw(vault);
+  return getBrandCredentialSummary(brandId, { includeOwnerHandles: true });
+}
+
+/**
  * Retorna únicamente un resumen seguro (jamás expone contraseñas en claro).
  * Para el dueño autenticado (`includeOwnerHandles: true`) recuerda sus usuarios/correos y marca si la clave está guardada.
  */
 function getBrandCredentialSummary(brandId, opts = {}) {
   const revealHandles = Boolean(opts?.includeOwnerHandles);
   const vault = readVaultRaw();
-  const cur = vault[brandId] || { facebook: {}, instagram: {}, tiktok: {} };
+  const cur = vault[brandId] || { facebook: {}, instagram: {}, tiktok: {}, oauth: {} };
   const fb = cur.facebook || {};
   const ig = cur.instagram || {};
   const tk = cur.tiktok || {};
+  const oauth = cur.oauth || {};
+  const oFb = oauth.facebook || {};
+  const oIg = oauth.instagram || {};
+  const oTk = oauth.tiktok || {};
 
   const fbHasPass = Boolean(fb.password);
   const igHasOwnPass = Boolean(ig.password);
   const tkHasPass = Boolean(tk.password);
 
+  const fbOAuthOn = Boolean(oFb.pageAccessToken || oFb.userAccessToken || oFb.accessToken);
+  const igOAuthOn = Boolean(oIg.accessToken && oIg.igUserId);
+  const tkOAuthOn = Boolean(oTk.accessToken);
+
   return {
     facebook: {
-      configured: Boolean(fb.email && fb.password),
+      configured: Boolean(fbOAuthOn || (fb.email && fb.password)),
+      oauthConnected: fbOAuthOn,
+      oauthUserName: oFb.userName || '',
+      oauthPageId: oFb.pageId || '',
+      oauthPageName: oFb.pageName || '',
+      oauthPages: Array.isArray(oFb.pages)
+        ? oFb.pages.map((p) => ({ id: p.id, name: p.name, hasInstagram: Boolean(p.igAccountId), igUsername: p.igUsername || '' }))
+        : [],
       hasPassword: fbHasPass,
-      maskedUser: maskUser(fb.email),
+      maskedUser: maskUser(oFb.pageName || oFb.userName || fb.email),
       ...(revealHandles ? { email: fb.email || '' } : {}),
       businessId: fb.businessId || '',
       assetId: fb.assetId || '',
-      pageName: fb.pageName || '',
-      hasSession: hasSessionCookies(brandId, 'meta'),
-      updatedAt: fb.updatedAt || null
+      pageName: oFb.pageName || fb.pageName || '',
+      hasSession: fbOAuthOn || hasSessionCookies(brandId, 'meta'),
+      updatedAt: oFb.updatedAt || fb.updatedAt || null
     },
     instagram: {
-      configured: Boolean((ig.username && ig.password) || (ig.viaMetaSuite !== false && fb.email && fb.password) || hasSessionCookies(brandId, 'instagram')),
+      configured: Boolean(igOAuthOn || (ig.username && ig.password) || (ig.viaMetaSuite !== false && fb.email && fb.password) || hasSessionCookies(brandId, 'instagram')),
+      oauthConnected: igOAuthOn,
+      oauthMode: oIg.mode || null,
+      oauthUsername: oIg.username || '',
       hasOwnPassword: Boolean(ig.username && ig.password),
       hasPassword: igHasOwnPass,
-      maskedUser: maskUser(ig.username),
-      ...(revealHandles ? { username: ig.username || '' } : {}),
+      maskedUser: maskUser(oIg.username || ig.username),
+      ...(revealHandles ? { username: oIg.username || ig.username || '' } : {}),
       viaMetaSuite: ig.viaMetaSuite !== false,
-      hasSession: hasSessionCookies(brandId, ig.viaMetaSuite !== false ? 'meta' : 'instagram') || hasSessionCookies(brandId, 'instagram'),
-      updatedAt: ig.updatedAt || null
+      hasSession: igOAuthOn || hasSessionCookies(brandId, ig.viaMetaSuite !== false ? 'meta' : 'instagram') || hasSessionCookies(brandId, 'instagram'),
+      updatedAt: oIg.updatedAt || ig.updatedAt || null
     },
     tiktok: {
-      configured: Boolean((tk.username && tk.password) || hasSessionCookies(brandId, 'tiktok')),
+      configured: Boolean(tkOAuthOn || (tk.username && tk.password) || hasSessionCookies(brandId, 'tiktok')),
+      oauthConnected: tkOAuthOn,
+      oauthUsername: oTk.username || oTk.displayName || '',
       hasPassword: tkHasPass,
-      maskedUser: maskUser(tk.username),
-      ...(revealHandles ? { username: tk.username || '' } : {}),
-      hasSession: hasSessionCookies(brandId, 'tiktok'),
-      updatedAt: tk.updatedAt || null
+      maskedUser: maskUser(oTk.username || oTk.displayName || tk.username),
+      ...(revealHandles ? { username: oTk.username || oTk.displayName || tk.username || '' } : {}),
+      hasSession: tkOAuthOn || hasSessionCookies(brandId, 'tiktok'),
+      updatedAt: oTk.updatedAt || tk.updatedAt || null
     }
   };
 }
 
 function getDecryptedBrandCredentials(brandId) {
   const vault = readVaultRaw();
-  return vault[brandId] || { facebook: {}, instagram: {}, tiktok: {} };
+  return vault[brandId] || { facebook: {}, instagram: {}, tiktok: {}, oauth: {} };
 }
 
 function redactSecrets(text, brandId = null) {
@@ -233,7 +322,13 @@ function redactSecrets(text, brandId = null) {
   const secrets = [
     creds?.facebook?.password,
     creds?.instagram?.password,
-    creds?.tiktok?.password
+    creds?.tiktok?.password,
+    creds?.oauth?.facebook?.accessToken,
+    creds?.oauth?.facebook?.userAccessToken,
+    creds?.oauth?.facebook?.pageAccessToken,
+    creds?.oauth?.instagram?.accessToken,
+    creds?.oauth?.tiktok?.accessToken,
+    creds?.oauth?.tiktok?.refreshToken
   ].filter((s) => s && s.length >= 4);
   for (const s of secrets) {
     out = out.split(s).join('***');
@@ -248,6 +343,9 @@ module.exports = {
   hasSessionCookies,
   clearSessionCookies,
   saveBrandCredentials,
+  saveBrandOAuth,
+  clearBrandOAuth,
+  selectMetaOAuthPage,
   getBrandCredentialSummary,
   getDecryptedBrandCredentials,
   redactSecrets

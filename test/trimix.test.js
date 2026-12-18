@@ -8,11 +8,15 @@ const http = require('node:http');
 
 const {
   saveBrandCredentials,
+  saveBrandOAuth,
+  selectMetaOAuthPage,
+  clearBrandOAuth,
   getBrandCredentialSummary,
   getDecryptedBrandCredentials,
   redactSecrets,
   clearSessionCookies
 } = require('../src/vault/cryptoVault');
+const socialOAuth = require('../src/oauth/socialOAuth');
 const { listPlans, assertPlanAllowsAction, recommendPlanForSelection } = require('../src/plans/planCatalog');
 const { registerUser, loginUser, activatePlanForUser, deleteUserAccount, upsertGoogleUser, upsertAppleUser } = require('../src/auth/userStore');
 const { verifyMercadoPagoSignature, parseExternalReference } = require('../src/billing/mercadoPago');
@@ -158,7 +162,55 @@ test('Public API exposes plans, health, and never exposes internal brands', asyn
       body: JSON.stringify({ platform: 'invalid_platform' })
     }).then((r) => r.json());
     assert.equal(badConn.ok, false);
+
+    assert.equal(typeof cfg.oauth, 'object');
+    assert.match(cfg.oauth.callbacks.facebook, /\/api\/oauth\/facebook\/callback$/);
+    assert.match(cfg.oauth.callbacks.instagram, /\/api\/oauth\/instagram\/callback$/);
+    assert.match(cfg.oauth.callbacks.tiktok, /\/api\/oauth\/tiktok\/callback$/);
+
+    const delCb = await fetch(`http://127.0.0.1:${port}/api/oauth/meta/data-deletion`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'signed_request=test.invalid'
+    }).then((r) => r.json());
+    assert.ok(delCb.confirmation_code);
+    assert.match(delCb.url, /privacidad\.html/);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test('Official OAuth Vault stores tokens securely, selects pages, and builds state URLs', () => {
+  const brandId = 'test-oauth-vault';
+  const summary = saveBrandOAuth(brandId, 'facebook', {
+    userId: 'fb_u1',
+    userName: 'Marca Demo',
+    pageId: 'pg_1',
+    pageName: 'Pagina Uno',
+    pageAccessToken: 'EAAG_SECRET_PAGE_TOKEN_1',
+    pages: [
+      { id: 'pg_1', name: 'Pagina Uno', accessToken: 'EAAG_SECRET_PAGE_TOKEN_1', igAccountId: 'ig_1', igUsername: '@uno' },
+      { id: 'pg_2', name: 'Pagina Dos', accessToken: 'EAAG_SECRET_PAGE_TOKEN_2', igAccountId: 'ig_2', igUsername: '@dos' }
+    ]
+  });
+  assert.equal(summary.facebook.oauthConnected, true);
+  assert.equal(summary.facebook.oauthPageName, 'Pagina Uno');
+  assert.equal(JSON.stringify(summary).includes('EAAG_SECRET_PAGE_TOKEN_1'), false);
+  assert.equal(redactSecrets('Tok EAAG_SECRET_PAGE_TOKEN_1 ok', brandId), 'Tok *** ok');
+
+  const switched = selectMetaOAuthPage(brandId, 'pg_2');
+  assert.equal(switched.facebook.oauthPageName, 'Pagina Dos');
+  assert.equal(switched.instagram.oauthConnected, true);
+  assert.equal(switched.instagram.oauthUsername, '@dos');
+
+  const state = socialOAuth.signOAuthState({ platform: 'instagram', brandId, ownerId: 'guest', channel: 'web' });
+  const verified = socialOAuth.verifyOAuthState(state);
+  assert.equal(verified.platform, 'instagram');
+  assert.equal(verified.brandId, brandId);
+  assert.equal(socialOAuth.verifyOAuthState(`${state}x`), null);
+
+  clearBrandOAuth(brandId, 'all');
+  const cleared = getBrandCredentialSummary(brandId);
+  assert.equal(cleared.facebook.oauthConnected, false);
+  assert.equal(cleared.instagram.oauthConnected, false);
 });

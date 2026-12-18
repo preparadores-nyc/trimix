@@ -202,11 +202,32 @@ async function refreshSessionAndBrands() {
 
     syncConnectionInputsVisibility();
     if ($('connBadgesRow')) {
+      const fbLabel = c.facebook?.oauthConnected
+        ? `OAuth · ${c.facebook.oauthPageName || c.facebook.oauthUserName || 'Conectada'}`
+        : c.facebook?.hasSession ? 'Sesión Activa' : c.facebook?.configured ? 'Recordada' : 'Sin conectar';
+      const igLabel = c.instagram?.oauthConnected
+        ? `OAuth · ${c.instagram.oauthUsername || 'Conectada'}`
+        : c.instagram?.hasSession ? 'Sesión Activa' : c.instagram?.configured ? 'Recordada' : 'Sin conectar';
+      const tkLabel = c.tiktok?.oauthConnected
+        ? `OAuth · ${c.tiktok.oauthUsername || 'Conectada'}`
+        : c.tiktok?.hasSession ? 'Sesión Activa' : c.tiktok?.configured ? 'Recordada' : 'Sin conectar';
       $('connBadgesRow').innerHTML = `
-        <span class="badge ${c.facebook?.hasSession ? 'ok' : c.facebook?.configured ? 'warn' : ''}">📘 FB: ${c.facebook?.hasSession ? 'Sesión Activa' : c.facebook?.configured ? 'Recordada' : 'Sin conectar'}</span>
-        <span class="badge ${c.instagram?.hasSession ? 'ok' : c.instagram?.configured ? 'warn' : ''}">📸 IG: ${c.instagram?.hasSession ? 'Sesión Activa' : c.instagram?.configured ? 'Recordada' : 'Sin conectar'}</span>
-        <span class="badge ${c.tiktok?.hasSession ? 'ok' : c.tiktok?.configured ? 'warn' : ''}">🎵 TikTok: ${c.tiktok?.hasSession ? 'Sesión Activa' : c.tiktok?.configured ? 'Recordada' : 'Sin conectar'}</span>
+        <span class="badge ${c.facebook?.hasSession ? 'ok' : c.facebook?.configured ? 'warn' : ''}">📘 FB: ${fbLabel}</span>
+        <span class="badge ${c.instagram?.hasSession ? 'ok' : c.instagram?.configured ? 'warn' : ''}">📸 IG: ${igLabel}</span>
+        <span class="badge ${c.tiktok?.hasSession ? 'ok' : c.tiktok?.configured ? 'warn' : ''}">🎵 TikTok: ${tkLabel}</span>
       `;
+    }
+    if ($('metaPageSelectWrap') && $('metaPageSelect')) {
+      const pages = c.facebook?.oauthPages || [];
+      const hasAnyOAuth = c.facebook?.oauthConnected || c.instagram?.oauthConnected || c.tiktok?.oauthConnected;
+      if (pages.length > 0 || hasAnyOAuth) {
+        $('metaPageSelectWrap').style.display = 'block';
+        $('metaPageSelect').innerHTML = pages.length
+          ? pages.map((p) => `<option value="${p.id}" ${p.id === c.facebook?.oauthPageId ? 'selected' : ''}>${p.name}${p.igUsername ? ` · ${p.igUsername}` : ''}</option>`).join('')
+          : '<option value="">Sesión OAuth activa</option>';
+      } else {
+        $('metaPageSelectWrap').style.display = 'none';
+      }
     }
   }
 }
@@ -548,11 +569,60 @@ async function openDirectConnectWindow(platform) {
   }
 }
 
+function startOfficialOAuthPopup(platform) {
+  const mapChk = { instagram: 'chkIg', facebook: 'chkFb', tiktok: 'chkTk' };
+  const targetChk = $(mapChk[platform]);
+  if (targetChk && !targetChk.checked) {
+    targetChk.checked = true;
+    refreshRecommendedPlan();
+  }
+  const url = `${API_BASE}/api/oauth/${encodeURIComponent(platform)}/start?brandId=${encodeURIComponent(activeBrandId)}&channel=web${authToken ? `&token=${encodeURIComponent(authToken)}` : ''}`;
+  $('credsMsg').textContent = `🔗 Abriendo autorización oficial de ${platform.toUpperCase()}...`;
+  const pop = window.open(url, 'trimix_oauth_popup', 'width=540,height=720,menubar=no,toolbar=no,status=no');
+  if (!pop) {
+    window.location.href = url;
+  }
+}
+
+window.addEventListener('message', async (evt) => {
+  if (evt.data?.type !== 'trimix_oauth_done') return;
+  if (evt.data.ok) {
+    $('credsMsg').textContent = `✅ ${evt.data.accountLabel || evt.data.platform} conectado oficialmente por OAuth.`;
+    await refreshSessionAndBrands();
+  } else {
+    $('credsMsg').textContent = `⚠️ ${evt.data.error || 'No se completó la autorización OAuth.'}`;
+  }
+});
+
+$('metaPageSelect')?.addEventListener('change', async (e) => {
+  const pageId = e.target.value;
+  if (!pageId || !activeBrandId) return;
+  await api(`/api/brands/${activeBrandId}/oauth/select-page`, { method: 'POST', body: JSON.stringify({ pageId }) }).catch(() => {});
+  await refreshSessionAndBrands();
+});
+
+$('btnDisconnectOAuth')?.addEventListener('click', async () => {
+  if (!activeBrandId) return;
+  await api(`/api/brands/${activeBrandId}/oauth/disconnect`, { method: 'POST', body: JSON.stringify({ platform: 'all' }) }).catch(() => {});
+  $('credsMsg').textContent = 'Sesiones OAuth desvinculadas.';
+  await refreshSessionAndBrands();
+});
+
 document.querySelectorAll('.btn-direct-connect').forEach((btn) => {
   btn.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    openDirectConnectWindow(btn.dataset.platform);
+    const plat = btn.dataset.platform;
+    const oauthMap = {
+      facebook: authConfig.oauth?.facebookEnabled,
+      instagram: authConfig.oauth?.instagramEnabled,
+      tiktok: authConfig.oauth?.tiktokEnabled
+    };
+    if (oauthMap[plat]) {
+      startOfficialOAuthPopup(plat);
+    } else {
+      openDirectConnectWindow(plat);
+    }
   });
 });
 
