@@ -17,8 +17,8 @@ const PLATFORM_CONFIGS = {
   instagram: {
     label: 'Instagram',
     vaultKey: 'instagram',
-    mobile: true,
-    viewport: { width: 412, height: 760 },
+    mobile: false,
+    viewport: { width: 520, height: 760 },
     startUrl: () => 'https://www.instagram.com/accounts/login/',
     cookieFilter: /instagram\.com/i,
     authCookies: ['sessionid', 'ds_user_id'],
@@ -233,8 +233,20 @@ async function startConnectSession({ brandId, ownerId, platform, useSuite = fals
 
   try {
     await page.goto(cfg.startUrl({ useSuite }), { waitUntil: 'domcontentloaded', timeout: 35000 });
-    await page.waitForTimeout(1800);
+    await page.locator(cfg.userSelector).first().waitFor({ state: 'visible', timeout: 6000 }).catch(() => {});
     await dismissCookieBanner(page);
+    if (cleanPlat === 'instagram') {
+      const igInputs = await page.locator('input').count().catch(() => 0);
+      if (igInputs === 0) {
+        await page.goto('https://www.instagram.com/', { waitUntil: 'domcontentloaded', timeout: 25000 }).catch(() => {});
+        await page.locator(cfg.userSelector).first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+        await dismissCookieBanner(page);
+      }
+    }
+    const visInputs = await page.locator('input').count().catch(() => 0);
+    if (visInputs === 0) {
+      session.message = `Si ${cfg.label} limita la vista desde el servidor, ingresa tu usuario y clave arriba en "⚡ Entrar y Recordar".`;
+    }
     return await checkAndPersistConnection(session);
   } catch (err) {
     session.message = `No se pudo cargar ${cfg.label}: ${err.message}`;
