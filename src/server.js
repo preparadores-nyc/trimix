@@ -617,12 +617,19 @@ app.get('/api/oauth/:platform/callback', async (req, res) => {
     <a href="${out.channel === 'mobile' ? deepLink : '/'}" onclick="if(window.opener){window.close();return false;}" style="display:inline-block;margin-top:12px;padding:10px 20px;border-radius:999px;background:#ec4899;color:#fff;text-decoration:none;font-weight:800;">Volver a Trimix</a>
   </div>
   <script>
-    if (window.opener && !window.opener.closed) {
-      try { window.opener.postMessage(${safePayload}, '*'); } catch (e) {}
-      setTimeout(function(){ window.close(); }, 900);
-    } else if (${JSON.stringify(out.channel === 'mobile')}) {
-      setTimeout(function(){ window.location.href = ${JSON.stringify(deepLink)}; }, 700);
-    }
+    (function(){
+      var msg = ${safePayload};
+      try { var bc = new BroadcastChannel('trimix_oauth'); bc.postMessage(msg); bc.close(); } catch (e) {}
+      try { localStorage.setItem('trimix_oauth_event', JSON.stringify(Object.assign({ ts: Date.now() }, msg))); } catch (e) {}
+      if (window.opener && !window.opener.closed) {
+        try { window.opener.postMessage(msg, '*'); } catch (e) {}
+      }
+      if (${JSON.stringify(out.channel === 'mobile')}) {
+        setTimeout(function(){ window.location.href = ${JSON.stringify(deepLink)}; }, 700);
+      } else {
+        setTimeout(function(){ try { window.close(); } catch (e) {} }, 700);
+      }
+    })();
   </script>
 </body>`);
   } catch (err) {
@@ -634,7 +641,14 @@ app.get('/api/oauth/:platform/callback', async (req, res) => {
         <p style="font-size:14px;color:#4b5563;">${safeErr}</p>
         <button onclick="window.close()" style="padding:10px 18px;border-radius:999px;border:none;background:#111827;color:#fff;font-weight:700;cursor:pointer;">Cerrar</button>
       </div>
-      <script>if(window.opener && !window.opener.closed){try{window.opener.postMessage(${errPayload},'*');}catch(e){}}</script>
+      <script>
+        (function(){
+          var errMsg = ${errPayload};
+          try { var bc = new BroadcastChannel('trimix_oauth'); bc.postMessage(errMsg); bc.close(); } catch (e) {}
+          try { localStorage.setItem('trimix_oauth_event', JSON.stringify(Object.assign({ ts: Date.now() }, errMsg))); } catch (e) {}
+          if (window.opener && !window.opener.closed) { try { window.opener.postMessage(errMsg, '*'); } catch (e) {} }
+        })();
+      </script>
     </body>`);
   }
 });

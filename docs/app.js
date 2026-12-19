@@ -584,13 +584,24 @@ function startOfficialOAuthPopup(platform) {
   }
 }
 
-window.addEventListener('message', async (evt) => {
-  if (evt.data?.type !== 'trimix_oauth_done') return;
-  if (evt.data.ok) {
-    $('credsMsg').textContent = `✅ ${evt.data.accountLabel || evt.data.platform} conectado oficialmente por OAuth.`;
+async function handleOAuthDonePayload(data) {
+  if (!data || data.type !== 'trimix_oauth_done') return;
+  if (data.ok) {
+    $('credsMsg').textContent = `✅ ${data.accountLabel || data.platform} conectado oficialmente por OAuth.`;
     await refreshSessionAndBrands();
   } else {
-    $('credsMsg').textContent = `⚠️ ${evt.data.error || 'No se completó la autorización OAuth.'}`;
+    $('credsMsg').textContent = `⚠️ ${data.error || 'No se completó la autorización OAuth.'}`;
+  }
+}
+
+window.addEventListener('message', (evt) => handleOAuthDonePayload(evt.data));
+try {
+  const oauthBc = new BroadcastChannel('trimix_oauth');
+  oauthBc.addEventListener('message', (evt) => handleOAuthDonePayload(evt.data));
+} catch {}
+window.addEventListener('storage', (evt) => {
+  if (evt.key === 'trimix_oauth_event' && evt.newValue) {
+    try { handleOAuthDonePayload(JSON.parse(evt.newValue)); } catch {}
   }
 });
 
