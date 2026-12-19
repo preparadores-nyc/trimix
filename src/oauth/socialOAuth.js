@@ -117,7 +117,7 @@ function buildOAuthStartUrl({ platform, brandId, ownerId, channel = 'web', publi
       redirect_uri: cfg.metaRedirectUri,
       state,
       response_type: 'code',
-      scope: 'pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish'
+      scope: 'pages_show_list,pages_read_engagement,pages_manage_posts'
     });
     return `https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth?${qs.toString()}`;
   }
@@ -175,7 +175,7 @@ function buildOAuthStartUrl({ platform, brandId, ownerId, channel = 'web', publi
   return `https://www.tiktok.com/v2/auth/authorize/?${qs.toString()}`;
 }
 
-async function exchangeMetaCode({ code, redirectUri, cfg }) {
+async function exchangeMetaCode({ code, redirectUri, cfg, includeInstagram = false }) {
   const qs = new URLSearchParams({
     client_id: cfg.metaAppId,
     client_secret: cfg.metaAppSecret,
@@ -200,7 +200,10 @@ async function exchangeMetaCode({ code, redirectUri, cfg }) {
   const expiresAt = new Date(Date.now() + expiresInSec * 1000).toISOString();
 
   const meRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me?fields=id,name&access_token=${encodeURIComponent(userToken)}`);
-  const accRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me/accounts?fields=id,name,access_token,instagram_business_account{id,username,profile_picture_url}&limit=25&access_token=${encodeURIComponent(userToken)}`);
+  const fields = includeInstagram
+    ? 'id,name,access_token,instagram_business_account{id,username,profile_picture_url}'
+    : 'id,name,access_token';
+  const accRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me/accounts?fields=${fields}&limit=25&access_token=${encodeURIComponent(userToken)}`);
 
   const rawPages = Array.isArray(accRes.data?.data) ? accRes.data.data : [];
   const pages = rawPages.map((p) => ({
@@ -236,7 +239,7 @@ async function handleOAuthCallback({ platform, query = {}, publicBaseUrl = '' })
 
   if (provider === 'meta' || provider === 'meta_ig') {
     const redirectUri = provider === 'meta_ig' ? cfg.metaViaIgRedirectUri : cfg.metaRedirectUri;
-    const meta = await exchangeMetaCode({ code, redirectUri, cfg });
+    const meta = await exchangeMetaCode({ code, redirectUri, cfg, includeInstagram: provider === 'meta_ig' });
     if (!meta.primary) {
       throw new Error('Tu cuenta Meta no tiene páginas administradas aún. Crea una Página de Facebook o usa Instagram Login directo.');
     }
