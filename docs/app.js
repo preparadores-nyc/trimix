@@ -62,31 +62,28 @@ document.querySelectorAll('.stab').forEach((btn) => {
 
 function selectedChannels() {
   const arr = [];
-  if ($('chkIg').checked) arr.push('instagram');
-  if ($('chkFb').checked) arr.push('facebook');
-  if ($('chkTk').checked) arr.push('tiktok');
+  if ($('chkIg')?.checked) arr.push('instagram');
+  if ($('chkFb')?.checked) arr.push('facebook');
   return arr;
 }
 
 function syncConnectionInputsVisibility() {
-  const fbOn = $('chkFb').checked;
-  const igOn = $('chkIg').checked;
-  const tkOn = $('chkTk').checked;
-  $('boxFbCreds').style.display = fbOn ? 'grid' : 'none';
-  $('boxIgCreds').style.display = igOn ? 'grid' : 'none';
-  $('boxTkCreds').style.display = tkOn ? 'grid' : 'none';
+  const fbOn = Boolean($('chkFb')?.checked);
+  const igOn = Boolean($('chkIg')?.checked);
+  if ($('boxFbCreds')) $('boxFbCreds').style.display = fbOn ? 'grid' : 'none';
+  if ($('boxIgCreds')) $('boxIgCreds').style.display = igOn ? 'grid' : 'none';
   // Si solo eligió IG sin FB, cambia automáticamente a modo directo para pedir su clave IG sin pedir FB
   if (igOn && !fbOn && $('igViaMeta').value === 'true') {
     $('igViaMeta').value = 'false';
   }
-  $('igPassWrap').style.display = $('igViaMeta').value === 'false' ? 'flex' : 'none';
+  if ($('igPassWrap')) $('igPassWrap').style.display = $('igViaMeta').value === 'false' ? 'flex' : 'none';
 }
 
 async function refreshRecommendedPlan() {
-  ['Ig', 'Fb', 'Tk'].forEach((k) => {
+  ['Ig', 'Fb'].forEach((k) => {
     const chk = $(`chk${k}`);
     const tile = $(`tile-${k.toLowerCase()}`);
-    if (tile) tile.classList.toggle('on', chk.checked);
+    if (tile && chk) tile.classList.toggle('on', chk.checked);
   });
   syncConnectionInputsVisibility();
   try {
@@ -99,8 +96,8 @@ async function refreshRecommendedPlan() {
   } catch {}
 }
 
-$('igViaMeta').addEventListener('change', syncConnectionInputsVisibility);
-['chkIg', 'chkFb', 'chkTk'].forEach((id) => $(id).addEventListener('change', refreshRecommendedPlan));
+$('igViaMeta')?.addEventListener('change', syncConnectionInputsVisibility);
+['chkIg', 'chkFb'].forEach((id) => $(id)?.addEventListener('change', refreshRecommendedPlan));
 
 const CREDS_STORAGE_PREFIX = 'trimix_creds_v1_';
 function loadLocalRememberedCreds(brandId) {
@@ -197,9 +194,6 @@ async function refreshSessionAndBrands() {
     $('igViaMeta').value = String(c.instagram?.viaMetaSuite !== false);
     applySavedPassField($('igPass'), $('igPassSavedTag'), rem.igPass, c.instagram?.hasPassword);
 
-    if (!$('tkUser').value) $('tkUser').value = c.tiktok?.username || rem.tkUser || '';
-    applySavedPassField($('tkPass'), $('tkPassSavedTag'), rem.tkPass, c.tiktok?.hasPassword);
-
     syncConnectionInputsVisibility();
     if ($('connBadgesRow')) {
       const fbLabel = c.facebook?.oauthConnected
@@ -208,18 +202,14 @@ async function refreshSessionAndBrands() {
       const igLabel = c.instagram?.oauthConnected
         ? `OAuth · ${c.instagram.oauthUsername || 'Conectada'}`
         : c.instagram?.hasSession ? 'Sesión Activa' : c.instagram?.configured ? 'Recordada' : 'Sin conectar';
-      const tkLabel = c.tiktok?.oauthConnected
-        ? `OAuth · ${c.tiktok.oauthUsername || 'Conectada'}`
-        : c.tiktok?.hasSession ? 'Sesión Activa' : c.tiktok?.configured ? 'Recordada' : 'Sin conectar';
       $('connBadgesRow').innerHTML = `
         <span class="badge ${c.facebook?.hasSession ? 'ok' : c.facebook?.configured ? 'warn' : ''}">📘 FB: ${fbLabel}</span>
         <span class="badge ${c.instagram?.hasSession ? 'ok' : c.instagram?.configured ? 'warn' : ''}">📸 IG: ${igLabel}</span>
-        <span class="badge ${c.tiktok?.hasSession ? 'ok' : c.tiktok?.configured ? 'warn' : ''}">🎵 TikTok: ${tkLabel}</span>
       `;
     }
     if ($('metaPageSelectWrap') && $('metaPageSelect')) {
       const pages = c.facebook?.oauthPages || [];
-      const hasAnyOAuth = c.facebook?.oauthConnected || c.instagram?.oauthConnected || c.tiktok?.oauthConnected;
+      const hasAnyOAuth = c.facebook?.oauthConnected || c.instagram?.oauthConnected;
       if (pages.length > 0 || hasAnyOAuth) {
         $('metaPageSelectWrap').style.display = 'block';
         $('metaPageSelect').innerHTML = pages.length
@@ -418,10 +408,8 @@ $('btnSaveCreds').addEventListener('click', async () => {
   const igUser = $('igUser').value.trim();
   const igPass = $('igPass').value;
   const igViaMeta = $('igViaMeta').value === 'true';
-  const tkUser = $('tkUser').value.trim();
-  const tkPass = $('tkPass').value;
 
-  saveLocalRememberedCreds(activeBrandId, { fbEmail, fbPass, fbPageName, igUser, igPass, igViaMeta, tkUser, tkPass });
+  saveLocalRememberedCreds(activeBrandId, { fbEmail, fbPass, fbPageName, igUser, igPass, igViaMeta });
 
   try {
     await api(`/api/brands/${activeBrandId}/credentials`, {
@@ -436,10 +424,6 @@ $('btnSaveCreds').addEventListener('click', async () => {
           ...(igUser ? { username: igUser } : {}),
           ...(igPass && igPass !== '••••••••' ? { password: igPass } : {}),
           viaMetaSuite: igViaMeta
-        },
-        tiktok: {
-          ...(tkUser ? { username: tkUser } : {}),
-          ...(tkPass && tkPass !== '••••••••' ? { password: tkPass } : {})
         }
       })
     });
@@ -521,7 +505,7 @@ async function pollDirectConnectSession() {
 }
 
 async function openDirectConnectWindow(platform) {
-  const mapChk = { instagram: 'chkIg', facebook: 'chkFb', tiktok: 'chkTk' };
+  const mapChk = { instagram: 'chkIg', facebook: 'chkFb' };
   const targetChk = $(mapChk[platform]);
   if (targetChk && !targetChk.checked) {
     targetChk.checked = true;
@@ -536,14 +520,10 @@ async function openDirectConnectWindow(platform) {
     $('connectModalTitle').textContent = '📸 Integración Directa con Instagram';
     $('connectAutoUser').value = $('igUser').value.trim() || c.instagram?.username || rem.igUser || '';
     $('connectAutoPass').value = $('igPass').value || rem.igPass || (c.instagram?.hasPassword ? '••••••••' : '');
-  } else if (platform === 'facebook') {
+  } else {
     $('connectModalTitle').textContent = '📘 Integración Directa con Facebook / Meta';
     $('connectAutoUser').value = $('fbEmail').value.trim() || c.facebook?.email || rem.fbEmail || '';
     $('connectAutoPass').value = $('fbPass').value || rem.fbPass || (c.facebook?.hasPassword ? '••••••••' : '');
-  } else {
-    $('connectModalTitle').textContent = '🎵 Integración Directa con TikTok';
-    $('connectAutoUser').value = $('tkUser').value.trim() || c.tiktok?.username || rem.tkUser || '';
-    $('connectAutoPass').value = $('tkPass').value || rem.tkPass || (c.tiktok?.hasPassword ? '••••••••' : '');
   }
 
   $('connectStatusText').style.color = 'var(--pink)';
@@ -570,7 +550,7 @@ async function openDirectConnectWindow(platform) {
 }
 
 function startOfficialOAuthPopup(platform) {
-  const mapChk = { instagram: 'chkIg', facebook: 'chkFb', tiktok: 'chkTk' };
+  const mapChk = { instagram: 'chkIg', facebook: 'chkFb' };
   const targetChk = $(mapChk[platform]);
   if (targetChk && !targetChk.checked) {
     targetChk.checked = true;
@@ -626,8 +606,7 @@ document.querySelectorAll('.btn-direct-connect').forEach((btn) => {
     const plat = btn.dataset.platform;
     const oauthMap = {
       facebook: authConfig.oauth?.facebookEnabled,
-      instagram: authConfig.oauth?.instagramEnabled,
-      tiktok: authConfig.oauth?.tiktokLive
+      instagram: authConfig.oauth?.instagramEnabled
     };
     if (oauthMap[plat]) {
       startOfficialOAuthPopup(plat);
@@ -706,7 +685,6 @@ $('btnConnectAutoSubmit').addEventListener('click', async () => {
     });
     if (session.platform === 'instagram') saveLocalRememberedCreds(activeBrandId, { igUser: username, igPass: password, igViaMeta: false });
     if (session.platform === 'facebook') saveLocalRememberedCreds(activeBrandId, { fbEmail: username, fbPass: password });
-    if (session.platform === 'tiktok') saveLocalRememberedCreds(activeBrandId, { tkUser: username, tkPass: password });
     $('connectStatusText').textContent = session.message || 'Procesando acceso...';
     await refreshConnectFrame();
     await refreshSessionAndBrands();

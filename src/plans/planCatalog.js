@@ -37,18 +37,18 @@ const PLANS = {
     allowVideoReels: false,
     allowAutoSchedule: false,
     allowLivePublish: true,
-    allowedPlatforms: ['facebook', 'instagram', 'tiktok'],
+    allowedPlatforms: ['facebook', 'instagram'],
     features: [
-      'Conecta 1 red (IG, FB o TikTok — incluso perfil personal)',
+      'Conecta 1 red Meta (Instagram o Facebook — perfil o Página)',
       'Análisis inteligente automático de tu página',
       '12 lotes mensuales (36 Historias + 12 Flyers Feed)',
-      'Publicación invisible en 1 clic sin ventanas'
+      'Publicación automática en 1 clic por Meta OAuth'
     ]
   },
   pro: {
     id: 'pro',
     name: 'Plan Pro Viral',
-    badge: 'MÁS POPULAR · 2 REDES',
+    badge: 'MÁS POPULAR · 2 REDES META',
     priceClp: 34990,
     priceUsd: 39,
     billingLabel: '$34.990 CLP / mes',
@@ -59,9 +59,9 @@ const PLANS = {
     allowVideoReels: true,
     allowAutoSchedule: true,
     allowLivePublish: true,
-    allowedPlatforms: ['facebook', 'instagram', 'tiktok'],
+    allowedPlatforms: ['facebook', 'instagram'],
     features: [
-      'Meta Business Suite o 2 redes (Facebook + Instagram)',
+      'Facebook + Instagram + Meta Business Suite juntos',
       '30 lotes diarios: 90 Historias + 30 Videos Reels MP4',
       'Publicación automática diaria programada 24/7',
       'Análisis profundo + paleta rosado & editorial premium'
@@ -70,20 +70,20 @@ const PLANS = {
   agency: {
     id: 'agency',
     name: 'Plan Full 360°',
-    badge: '3 REDES + MULTI-MARCA',
+    badge: 'MULTI-MARCA + ILIMITADO',
     priceClp: 59990,
     priceUsd: 65,
     billingLabel: '$59.990 CLP / mes',
     accent: '#8b5cf6',
-    maxChannels: 3,
+    maxChannels: 2,
     maxBrands: 5,
     monthlyBatches: 999,
     allowVideoReels: true,
     allowAutoSchedule: true,
     allowLivePublish: true,
-    allowedPlatforms: ['facebook', 'instagram', 'tiktok'],
+    allowedPlatforms: ['facebook', 'instagram'],
     features: [
-      'Facebook + Instagram + Meta Suite + TikTok simultáneos',
+      'Facebook + Instagram + Meta Business Suite ilimitados',
       'Hasta 5 marcas/empresas administradas en un panel',
       'Videos Reels MP4 + Historias + Flyers ilimitados',
       'Programación diaria automática con prioridad máxima'
@@ -103,9 +103,8 @@ function listPlans() {
  * Calcula qué plan mínimo necesita el cliente según los canales elegidos y funciones deseadas.
  */
 function recommendPlanForSelection({ channels = [], wantVideoReels = true, wantDailyAuto = true } = {}) {
-  const unique = [...new Set(channels.filter((c) => ['facebook', 'instagram', 'tiktok'].includes(c)))];
-  if (unique.length >= 3) return PLANS.agency;
-  if (unique.length === 2 || wantVideoReels || wantDailyAuto) return PLANS.pro;
+  const unique = [...new Set(channels.filter((c) => ['facebook', 'instagram'].includes(c)))];
+  if (unique.length >= 2 || wantVideoReels || wantDailyAuto) return PLANS.pro;
   if (unique.length === 1) return PLANS.starter;
   return PLANS.pro;
 }

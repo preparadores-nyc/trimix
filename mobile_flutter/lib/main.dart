@@ -58,7 +58,6 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
 
   bool _chkIg = true;
   bool _chkFb = true;
-  bool _chkTk = false;
   bool _igViaMeta = true;
   bool _schedEnabled = false;
 
@@ -70,8 +69,6 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
   final TextEditingController _fbPageCtrl = TextEditingController();
   final TextEditingController _igUserCtrl = TextEditingController();
   final TextEditingController _igPassCtrl = TextEditingController();
-  final TextEditingController _tkUserCtrl = TextEditingController();
-  final TextEditingController _tkPassCtrl = TextEditingController();
   final TextEditingController _schedTimeCtrl = TextEditingController(text: '11:00');
 
   @override
@@ -102,8 +99,6 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     _fbPageCtrl.dispose();
     _igUserCtrl.dispose();
     _igPassCtrl.dispose();
-    _tkUserCtrl.dispose();
-    _tkPassCtrl.dispose();
     _schedTimeCtrl.dispose();
     super.dispose();
   }
@@ -144,8 +139,6 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     if (_igUserCtrl.text.trim().isNotEmpty) cur['igUser'] = _igUserCtrl.text.trim();
     if (_igPassCtrl.text.isNotEmpty && _igPassCtrl.text != '••••••••') cur['igPass'] = _igPassCtrl.text;
     cur['igViaMeta'] = _igViaMeta;
-    if (_tkUserCtrl.text.trim().isNotEmpty) cur['tkUser'] = _tkUserCtrl.text.trim();
-    if (_tkPassCtrl.text.isNotEmpty && _tkPassCtrl.text != '••••••••') cur['tkPass'] = _tkPassCtrl.text;
     await prefs.setString('trimix_creds_$_activeBrandId', jsonEncode(cur));
   }
 
@@ -162,7 +155,6 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
 
     final fb = (c['facebook'] as Map<String, dynamic>?) ?? {};
     final ig = (c['instagram'] as Map<String, dynamic>?) ?? {};
-    final tk = (c['tiktok'] as Map<String, dynamic>?) ?? {};
 
     if (!mounted) return;
     setState(() {
@@ -177,11 +169,6 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
       if (_igPassCtrl.text.isEmpty) {
         final savedIg = (loc['igPass'] ?? '').toString();
         _igPassCtrl.text = savedIg.isNotEmpty ? savedIg : (ig['hasPassword'] == true ? '••••••••' : '');
-      }
-      if (_tkUserCtrl.text.isEmpty) _tkUserCtrl.text = (tk['username'] ?? loc['tkUser'] ?? '').toString();
-      if (_tkPassCtrl.text.isEmpty) {
-        final savedTk = (loc['tkPass'] ?? '').toString();
-        _tkPassCtrl.text = savedTk.isNotEmpty ? savedTk : (tk['hasPassword'] == true ? '••••••••' : '');
       }
     });
   }
@@ -444,7 +431,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
         headers: _headers(),
         body: jsonEncode({
           'brandId': _activeBrandId,
-          'platform': _chkIg ? 'instagram' : (_chkFb ? 'facebook' : 'tiktok'),
+          'platform': _chkIg ? 'instagram' : 'facebook',
           'sourceUrl': _anSourceCtrl.text.trim(),
           'handle': _anSourceCtrl.text.trim(),
           'businessName': _anNameCtrl.text.trim(),
@@ -465,7 +452,6 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     final platforms = <String>[
       if (_chkIg) 'instagram',
       if (_chkFb) 'facebook',
-      if (_chkTk) 'tiktok',
     ];
     if (platforms.isEmpty) {
       if (mounted) {
@@ -497,11 +483,6 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
               if (_igUserCtrl.text.trim().isNotEmpty) 'username': _igUserCtrl.text.trim(),
               if (_igPassCtrl.text.isNotEmpty && _igPassCtrl.text != '••••••••') 'password': _igPassCtrl.text,
               'viaMetaSuite': _chkFb ? _igViaMeta : false,
-            },
-          if (_chkTk)
-            'tiktok': {
-              if (_tkUserCtrl.text.trim().isNotEmpty) 'username': _tkUserCtrl.text.trim(),
-              if (_tkPassCtrl.text.isNotEmpty && _tkPassCtrl.text != '••••••••') 'password': _tkPassCtrl.text,
             },
         }),
       );
@@ -547,14 +528,13 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     final oauth = (_authConfig['oauth'] as Map<String, dynamic>?) ?? {};
     final enabled = platform == 'facebook'
         ? oauth['facebookEnabled'] == true
-        : (platform == 'instagram' ? oauth['instagramEnabled'] == true : oauth['tiktokLive'] == true);
+        : (platform == 'instagram' && oauth['instagramEnabled'] == true);
     if (enabled) {
       final tokenParam = _token.isNotEmpty ? '&token=${Uri.encodeQueryComponent(_token)}' : '';
       final url = '$_apiBase/api/oauth/$platform/start?brandId=${Uri.encodeQueryComponent(_activeBrandId)}&channel=mobile$tokenParam';
       setState(() {
         if (platform == 'instagram') _chkIg = true;
         if (platform == 'facebook') _chkFb = true;
-        if (platform == 'tiktok') _chkTk = true;
         _statusMsg = 'Abriendo autorización oficial de ${platform.toUpperCase()}...';
       });
       await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
@@ -571,9 +551,8 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     final creds = (brand?['credentials'] as Map<String, dynamic>?) ?? {};
     final fb = (creds['facebook'] as Map<String, dynamic>?) ?? {};
     final ig = (creds['instagram'] as Map<String, dynamic>?) ?? {};
-    final tk = (creds['tiktok'] as Map<String, dynamic>?) ?? {};
     final pages = (fb['oauthPages'] as List<dynamic>?) ?? [];
-    final hasAnyOAuth = fb['oauthConnected'] == true || ig['oauthConnected'] == true || tk['oauthConnected'] == true;
+    final hasAnyOAuth = fb['oauthConnected'] == true || ig['oauthConnected'] == true;
 
     String badgeLabel(Map<String, dynamic> c, String def) {
       if (c['oauthConnected'] == true) {
@@ -593,7 +572,6 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
           children: [
             Chip(label: Text('FB: ${badgeLabel(fb, "Sin conectar")}', style: const TextStyle(fontSize: 11))),
             Chip(label: Text('IG: ${badgeLabel(ig, "Sin conectar")}', style: const TextStyle(fontSize: 11))),
-            Chip(label: Text('TikTok: ${badgeLabel(tk, "Sin conectar")}', style: const TextStyle(fontSize: 11))),
           ],
         ),
         if (hasAnyOAuth) ...[
@@ -658,18 +636,16 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
       if (platform == 'instagram') {
         _chkIg = true;
         if (!_chkFb) _igViaMeta = false;
-      } else if (platform == 'facebook') {
+      } else {
         _chkFb = true;
-      } else if (platform == 'tiktok') {
-        _chkTk = true;
       }
     });
 
     final userCtrl = TextEditingController(
-      text: platform == 'instagram' ? _igUserCtrl.text : (platform == 'facebook' ? _fbEmailCtrl.text : _tkUserCtrl.text),
+      text: platform == 'instagram' ? _igUserCtrl.text : _fbEmailCtrl.text,
     );
     final passCtrl = TextEditingController(
-      text: platform == 'instagram' ? _igPassCtrl.text : (platform == 'facebook' ? _fbPassCtrl.text : _tkPassCtrl.text),
+      text: platform == 'instagram' ? _igPassCtrl.text : _fbPassCtrl.text,
     );
     final typeCtrl = TextEditingController();
     String sessionId = '';
@@ -745,7 +721,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                       children: [
                         Expanded(
                           child: Text(
-                            'Conectar ${platform == 'instagram' ? 'Instagram' : (platform == 'facebook' ? 'Facebook / Meta' : 'TikTok')}',
+                            'Conectar ${platform == 'instagram' ? 'Instagram' : 'Facebook / Meta'}',
                             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
                           ),
                         ),
@@ -766,12 +742,9 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                                 _igUserCtrl.text = userCtrl.text.trim();
                                 _igPassCtrl.text = passCtrl.text;
                                 _igViaMeta = false;
-                              } else if (platform == 'facebook') {
+                              } else {
                                 _fbEmailCtrl.text = userCtrl.text.trim();
                                 _fbPassCtrl.text = passCtrl.text;
-                              } else {
-                                _tkUserCtrl.text = userCtrl.text.trim();
-                                _tkPassCtrl.text = passCtrl.text;
                               }
                               await _saveLocalRememberedCreds();
                               await http.post(
@@ -850,7 +823,6 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     final targets = <String>[
       if (_chkIg) 'instagram',
       if (_chkFb) 'facebook',
-      if (_chkTk) 'tiktok',
     ];
     setState(() {
       _busy = true;
@@ -1025,7 +997,6 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                     children: [
                       FilterChip(label: const Text('Instagram'), selected: _chkIg, selectedColor: const Color(0xFFFCE7F3), onSelected: (v) => setState(() => _chkIg = v)),
                       FilterChip(label: const Text('Facebook'), selected: _chkFb, selectedColor: const Color(0xFFFCE7F3), onSelected: (v) => setState(() => _chkFb = v)),
-                      FilterChip(label: const Text('TikTok'), selected: _chkTk, selectedColor: const Color(0xFFFCE7F3), onSelected: (v) => setState(() => _chkTk = v)),
                     ],
                   ),
                   const SizedBox(height: 12),
@@ -1137,7 +1108,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                     children: [
                       const Text('1. Analiza tu Página Automáticamente', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
                       const SizedBox(height: 8),
-                      TextField(controller: _anSourceCtrl, decoration: const InputDecoration(labelText: '@usuario o link de tu IG / FB / TikTok / Web')),
+                      TextField(controller: _anSourceCtrl, decoration: const InputDecoration(labelText: '@usuario o link de tu Instagram / Facebook / Web')),
                       TextField(controller: _anNameCtrl, decoration: const InputDecoration(labelText: 'Nombre de tu marca')),
                       TextField(controller: _anNicheCtrl, decoration: const InputDecoration(labelText: 'Rubro o servicio principal')),
                       const SizedBox(height: 10),
@@ -1147,7 +1118,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                         child: const Text('Analizar Página y Diseñar'),
                       ),
                       const Divider(height: 32),
-                      const Text('2. Conecta tus Redes en 1 Clic', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                      const Text('2. Conecta tus Redes Meta en 1 Clic', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
                       const SizedBox(height: 6),
                       const Text('Autoriza por OAuth oficial (Meta/IG) o abre acceso directo con usuario y clave. Trimix recuerda tus sesiones.', style: TextStyle(fontSize: 12, color: Colors.black54)),
                       const SizedBox(height: 10),
@@ -1167,11 +1138,6 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                             icon: const Icon(Icons.facebook, size: 18),
                             label: const Text('Conectar Facebook'),
                           ),
-                          OutlinedButton.icon(
-                            onPressed: () => _connectPlatformSmart('tiktok'),
-                            icon: const Icon(Icons.music_note, size: 18),
-                            label: const Text('Conectar TikTok'),
-                          ),
                         ],
                       ),
                       const SizedBox(height: 6),
@@ -1180,7 +1146,6 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                         children: [
                           TextButton(onPressed: () => _openDirectConnectModal('instagram'), child: const Text('Clave IG directa', style: TextStyle(fontSize: 11.5))),
                           TextButton(onPressed: () => _openDirectConnectModal('facebook'), child: const Text('Clave FB directa', style: TextStyle(fontSize: 11.5))),
-                          TextButton(onPressed: () => _openDirectConnectModal('tiktok'), child: const Text('Clave TikTok', style: TextStyle(fontSize: 11.5))),
                         ],
                       ),
                       _buildOAuthBadgesAndSwitcher(),
@@ -1204,11 +1169,6 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                               if (!v && _chkIg) _igViaMeta = false;
                             }),
                           ),
-                          FilterChip(
-                            label: const Text('TikTok'),
-                            selected: _chkTk,
-                            onSelected: (v) => setState(() => _chkTk = v),
-                          ),
                         ],
                       ),
                       const SizedBox(height: 8),
@@ -1229,11 +1189,6 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                         TextField(controller: _igUserCtrl, autofillHints: const [AutofillHints.username], decoration: const InputDecoration(labelText: 'Usuario Instagram (@tu_cuenta)')),
                         if (!_chkFb || !_igViaMeta)
                           TextField(controller: _igPassCtrl, obscureText: true, autofillHints: const [AutofillHints.password], decoration: const InputDecoration(labelText: 'Contraseña Instagram (se recordará)')),
-                        const SizedBox(height: 8),
-                      ],
-                      if (_chkTk) ...[
-                        TextField(controller: _tkUserCtrl, autofillHints: const [AutofillHints.username], decoration: const InputDecoration(labelText: 'Usuario o correo TikTok')),
-                        TextField(controller: _tkPassCtrl, obscureText: true, autofillHints: const [AutofillHints.password], decoration: const InputDecoration(labelText: 'Contraseña TikTok (se recordará)')),
                         const SizedBox(height: 8),
                       ],
                       const SizedBox(height: 8),

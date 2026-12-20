@@ -66,7 +66,7 @@ test('SaaS Plan Catalog enforces channel, live publish, and schedule permissions
   assert.equal(proGate.ok, true);
   assert.equal(proGate.allowVideoReels, true);
 
-  assert.equal(recommendPlanForSelection({ channels: ['facebook', 'instagram', 'tiktok'] }).id, 'agency');
+  assert.equal(recommendPlanForSelection({ channels: ['facebook', 'instagram'] }).id, 'pro');
 });
 
 test('Public User Auth and Page Analyzer isolate tenants and generate tailored topics', async () => {
