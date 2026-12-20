@@ -236,6 +236,8 @@ function selectMetaOAuthPage(brandId, pageId) {
       expiresAt: oFb.expiresAt || null,
       updatedAt: new Date().toISOString()
     };
+  } else if (cur.oauth.instagram?.mode !== 'instagram_login') {
+    delete cur.oauth.instagram;
   }
   writeVaultRaw(vault);
   return getBrandCredentialSummary(brandId, { includeOwnerHandles: true });
@@ -245,6 +247,78 @@ function selectMetaOAuthPage(brandId, pageId) {
  * Retorna únicamente un resumen seguro (jamás expone contraseñas en claro).
  * Para el dueño autenticado (`includeOwnerHandles: true`) recuerda sus usuarios/correos y marca si la clave está guardada.
  */
+function evaluateMetaCompatibility(cur, brandId) {
+  const fb = cur?.facebook || {};
+  const ig = cur?.instagram || {};
+  const oFb = cur?.oauth?.facebook || {};
+  const oIg = cur?.oauth?.instagram || {};
+
+  const fbOAuthOn = Boolean(oFb.pageId && oFb.pageAccessToken);
+  const igOAuthOn = Boolean(oIg.accessToken && oIg.igUserId);
+  const fbCredOn = Boolean((fb.email && fb.password) || hasSessionCookies(brandId, 'meta'));
+  const igCredOn = Boolean((ig.username && ig.password) || hasSessionCookies(brandId, 'instagram'));
+
+  const fbOk = fbOAuthOn || fbCredOn;
+  const igOk = igOAuthOn || igCredOn;
+
+  const requirements = [
+    'Facebook: debes usar una Página de Facebook de negocio/marca (los perfiles personales sin Página no permiten publicación automática oficial).',
+    'Instagram: tu cuenta debe ser Profesional (Empresa o Creador, cambio gratuito en la app de IG) y estar vinculada a tu Página de Facebook.',
+    'Formato garantizado: cada envío crea y sube 3 Historias (9:16) + 1 Video Reel MP4 para el Feed.'
+  ];
+
+  const checks = [
+    {
+      key: 'facebook_page',
+      ok: fbOAuthOn,
+      level: fbOAuthOn ? 'ok' : (fbCredOn ? 'warn' : 'pending'),
+      label: 'Página de Facebook',
+      note: fbOAuthOn
+        ? `Compatible: Página "${oFb.pageName || 'Conectada'}" lista para Historias + Video Reel MP4.`
+        : (fbCredOn
+          ? 'Conectado con respaldo de clave. Recomendado vincular Página oficial por OAuth.'
+          : 'Pendiente: conecta tu Página de Facebook oficial en 1 clic.')
+    },
+    {
+      key: 'instagram_pro',
+      ok: igOAuthOn,
+      level: igOAuthOn ? 'ok' : (fbOAuthOn ? 'warn' : (igCredOn ? 'warn' : 'pending')),
+      label: 'Instagram Profesional (Empresa / Creador)',
+      note: igOAuthOn
+        ? `Compatible: ${oIg.username || 'Cuenta profesional'} vinculada para 3 Historias + 1 Video Reel MP4.`
+        : (fbOAuthOn
+          ? `La Página "${oFb.pageName || 'seleccionada'}" aún no tiene un Instagram Profesional vinculado (solo subirá a Facebook).`
+          : (igCredOn
+            ? 'Modo directo con clave: en cuentas personales Instagram Web solo sube Post/Reel, no Historias.'
+            : 'Pendiente: requiere Instagram Profesional vinculado a tu Página de Facebook.'))
+    }
+  ];
+
+  let overallStatus = 'pending';
+  let headline = 'ℹ️ Conecta tu cuenta Meta para validar compatibilidad';
+  let detail = 'Autoriza Facebook e Instagram arriba para comprobar si cumplen con los requisitos de Historias + Reel MP4.';
+
+  if (fbOAuthOn && igOAuthOn) {
+    overallStatus = 'ready';
+    headline = '✅ Cuenta 100% compatible (Facebook + Instagram)';
+    detail = `Listo para subir 3 Historias + 1 Video Reel MP4 en "${oFb.pageName}" y ${oIg.username || 'tu Instagram Profesional'}.`;
+  } else if (fbOAuthOn && !igOAuthOn) {
+    overallStatus = 'partial';
+    headline = '⚠️ Compatible con Facebook · Falta Instagram Profesional';
+    detail = `La Página "${oFb.pageName}" SÍ cumple para Historias + Reel en Facebook, pero no tiene cuenta Instagram Profesional vinculada. Vincula tu IG Empresa/Creador a esa Página para publicar en ambos.`;
+  } else if (!fbOAuthOn && igOAuthOn) {
+    overallStatus = 'partial';
+    headline = '⚠️ Instagram compatible · Falta Página de Facebook';
+    detail = 'Tu Instagram Profesional está listo para Historias + Reel MP4. Conecta una Página de Facebook si deseas publicar en ambas redes.';
+  } else if (fbCredOn || igCredOn) {
+    overallStatus = 'partial';
+    headline = '⚠️ Conectado en modo respaldo (requiere cuenta Empresa/OAuth para total estabilidad)';
+    detail = 'Para subir 3 Historias + 1 Video Reel MP4 sin bloqueos en Facebook e Instagram, conecta tu Página + Instagram Profesional vía OAuth oficial.';
+  }
+
+  return { overallStatus, headline, detail, checks, requirements };
+}
+
 function getBrandCredentialSummary(brandId, opts = {}) {
   const revealHandles = Boolean(opts?.includeOwnerHandles);
   const vault = readVaultRaw();
@@ -306,7 +380,8 @@ function getBrandCredentialSummary(brandId, opts = {}) {
       ...(revealHandles ? { username: oTk.username || oTk.displayName || tk.username || '' } : {}),
       hasSession: tkOAuthOn || hasSessionCookies(brandId, 'tiktok'),
       updatedAt: oTk.updatedAt || tk.updatedAt || null
-    }
+    },
+    compatibility: evaluateMetaCompatibility(cur, brandId)
   };
 }
 

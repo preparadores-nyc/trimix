@@ -145,7 +145,7 @@ app.get('/api/auth/config', (_req, res) => {
 app.post('/api/auth/register', (req, res) => {
   try {
     const result = userStore.registerUser(req.body || {});
-    res.status(201).json({ ok: true, ...result, plan: getPlan(result.user.planId) });
+    res.status(201).json({ ok: true, ...result, plan: getPlan(result.user.planId, result.user) });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
   }
@@ -154,7 +154,7 @@ app.post('/api/auth/register', (req, res) => {
 app.post('/api/auth/login', (req, res) => {
   try {
     const result = userStore.loginUser(req.body || {});
-    res.json({ ok: true, ...result, plan: getPlan(result.user.planId) });
+    res.json({ ok: true, ...result, plan: getPlan(result.user.planId, result.user) });
   } catch (err) {
     res.status(401).json({ ok: false, error: err.message });
   }
@@ -187,7 +187,7 @@ app.post('/api/auth/google', async (req, res) => {
     }
 
     const result = userStore.upsertGoogleUser(profile);
-    return res.json({ ok: true, ...result, plan: getPlan(result.user.planId) });
+    return res.json({ ok: true, ...result, plan: getPlan(result.user.planId, result.user) });
   } catch (err) {
     return res.status(401).json({ ok: false, error: err.message });
   }
@@ -239,7 +239,7 @@ app.post('/api/auth/apple', async (req, res) => {
     const claims = await verifyAppleIdentityToken(idTok);
     const fullName = [req.body?.givenName, req.body?.familyName].map((s) => String(s || '').trim()).filter(Boolean).join(' ') || req.body?.name;
     const result = userStore.upsertAppleUser({ appleSub: claims.sub, email: claims.email || req.body?.email || '', name: fullName });
-    return res.json({ ok: true, ...result, plan: getPlan(result.user.planId) });
+    return res.json({ ok: true, ...result, plan: getPlan(result.user.planId, result.user) });
   } catch (err) {
     return res.status(401).json({ ok: false, error: err.message });
   }
@@ -274,7 +274,7 @@ app.get('/api/auth/me', (req, res) => {
     ok: true,
     isGuest: actor.isGuest,
     user: actor.user,
-    plan: getPlan(actor.user.planId),
+    plan: getPlan(actor.user.planId, actor.user),
     orders: actor.isGuest ? [] : userStore.getUserOrders(actor.user.id)
   });
 });
@@ -426,7 +426,7 @@ app.get('/api/brands', (req, res) => {
     ...b,
     credentials: getBrandCredentialSummary(b.id, { includeOwnerHandles: !actor.isGuest })
   }));
-  res.json({ ok: true, brands, plan: getPlan(actor.user.planId) });
+  res.json({ ok: true, brands, plan: getPlan(actor.user.planId, actor.user) });
 });
 
 app.post('/api/brands', (req, res) => {

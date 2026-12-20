@@ -50,6 +50,34 @@ if (wrap3d && stage3d) {
   });
 }
 
+// Menú lateral estilo Facebook (3 líneas) y navegación paso a paso
+function closeSideDrawer() {
+  $('sideDrawer')?.classList.remove('open');
+  $('drawerBackdrop')?.classList.remove('open');
+}
+$('btnMenuDrawer')?.addEventListener('click', () => {
+  $('sideDrawer')?.classList.add('open');
+  $('drawerBackdrop')?.classList.add('open');
+});
+$('btnCloseDrawer')?.addEventListener('click', closeSideDrawer);
+$('drawerBackdrop')?.addEventListener('click', closeSideDrawer);
+$('btnDrawerAccount')?.addEventListener('click', () => {
+  closeSideDrawer();
+  $('authModal')?.classList.add('open');
+});
+document.querySelectorAll('[data-drawer-close]').forEach((el) => {
+  el.addEventListener('click', closeSideDrawer);
+});
+document.querySelectorAll('[data-step-tab]').forEach((el) => {
+  el.addEventListener('click', () => {
+    const tabBtn = document.querySelector(`.stab[data-stab="${el.dataset.stepTab}"]`);
+    if (tabBtn) tabBtn.click();
+    if (el.dataset.focusAnalyze) {
+      setTimeout(() => $('anSource')?.focus(), 220);
+    }
+  });
+});
+
 // Tabs del Estudio
 document.querySelectorAll('.stab').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -137,9 +165,17 @@ async function refreshSessionAndBrands() {
   currentPlan = me.plan;
 
   const planLabel = `${currentPlan.name}${currentUser && !me.isGuest ? ` · ${currentUser.name}` : ''}`;
-  $('navPlanBadge').textContent = currentPlan.name;
+  $('navPlanBadge').textContent = currentPlan.isUnlimited ? 'Admin ∞' : currentPlan.name;
+  $('navPlanBadge').className = currentPlan.isUnlimited ? 'badge ok' : 'badge warn';
   $('studioPlanChip').textContent = `Plan: ${planLabel}`;
   $('btnOpenAuth').textContent = me.isGuest ? 'Mi Cuenta' : currentUser.name.split(' ')[0];
+
+  if ($('drawerUserName')) $('drawerUserName').textContent = me.isGuest ? 'Visitante' : currentUser.name;
+  if ($('drawerUserEmail')) $('drawerUserEmail').textContent = me.isGuest ? 'Inicia sesión para guardar tu marca' : currentUser.email;
+  if ($('drawerPlanBadge')) {
+    $('drawerPlanBadge').textContent = currentPlan.isUnlimited ? '👑 Admin Ilimitado (Sin Cobro)' : currentPlan.name;
+    $('drawerPlanBadge').className = currentPlan.isUnlimited ? 'badge ok' : 'badge warn';
+  }
 
   if (me.isGuest) {
     $('authUserBox').innerHTML = `<span class="badge warn">Modo Visitante (10 días de prueba al registrarte)</span>`;
@@ -147,13 +183,15 @@ async function refreshSessionAndBrands() {
     $('authLoggedInPanel').style.display = 'none';
   } else {
     const sub = currentUser.subscription || {};
+    const quotaTxt = currentPlan.isUnlimited ? 'Ilimitado (Producción)' : `${currentUser.usage?.batches || 0} / ${currentPlan.monthlyBatches}`;
+    const statusTxt = currentPlan.isUnlimited ? 'Administrador sin cobro activo' : `${sub.status || 'trial'} (${sub.daysRemaining || 0} días restantes)`;
     $('authUserBox').innerHTML = `<span class="badge ok">${currentUser.email}</span> <button id="btnLogout" class="pill-nav" style="margin-left:8px;padding:4px 10px;">Cerrar sesión</button>`;
     $('authLoggedOutForms').style.display = 'none';
     $('authLoggedInPanel').style.display = 'block';
     $('accountPlanSummary').innerHTML = `
       <strong>Plan activo:</strong> ${currentPlan.name} (${currentPlan.billingLabel})<br/>
-      <strong>Estado suscripción:</strong> ${sub.status || 'trial'} (${sub.daysRemaining || 0} días restantes)<br/>
-      <strong>Lotes este mes:</strong> ${currentUser.usage?.batches || 0} / ${currentPlan.monthlyBatches}
+      <strong>Estado:</strong> ${statusTxt}<br/>
+      <strong>Lotes este mes:</strong> ${quotaTxt}
     `;
     $('btnCancelSub').style.display = currentUser.autoRenew ? 'inline-flex' : 'none';
     const ords = me.orders || [];
@@ -206,6 +244,15 @@ async function refreshSessionAndBrands() {
         <span class="badge ${c.facebook?.hasSession ? 'ok' : c.facebook?.configured ? 'warn' : ''}">📘 FB: ${fbLabel}</span>
         <span class="badge ${c.instagram?.hasSession ? 'ok' : c.instagram?.configured ? 'warn' : ''}">📸 IG: ${igLabel}</span>
       `;
+    }
+    const compat = c.compatibility;
+    if (compat && $('compatStatusBox')) {
+      $('compatStatusBox').className = `compat-box ${compat.overallStatus || 'pending'}`;
+      $('compatHeadline').textContent = compat.headline || '';
+      $('compatDetail').textContent = compat.detail || '';
+      $('compatChecklist').innerHTML = (compat.checks || [])
+        .map((ck) => `<div>${ck.ok ? '✅' : ck.level === 'warn' ? '⚠️' : '⏳'} <strong>${ck.label}:</strong> ${ck.note}</div>`)
+        .join('');
     }
     if ($('metaPageSelectWrap') && $('metaPageSelect')) {
       const pages = c.facebook?.oauthPages || [];

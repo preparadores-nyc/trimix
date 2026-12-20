@@ -15,11 +15,16 @@
 
   <header class="topbar">
     <div class="topbar-inner">
-      <nav class="nav-group">
-        <a href="#planes" class="pill-nav">Planes</a>
-        <a href="#estudio" class="pill-nav">Analizador IA</a>
-        <a href="#android-app" class="pill-nav">App Android</a>
-      </nav>
+      <div class="nav-group">
+        <button id="btnMenuDrawer" type="button" class="hamburger-btn" aria-label="Abrir menú lateral" title="Menú Trimix">
+          <span></span><span></span><span></span>
+        </button>
+        <nav class="nav-group desktop-only-nav">
+          <a href="#estudio" class="pill-nav" data-step-tab="conectar">1. Conectar Meta</a>
+          <a href="#estudio" class="pill-nav" data-step-tab="generar">2. Historias + Reel</a>
+          <a href="#planes" class="pill-nav">Planes</a>
+        </nav>
+      </div>
 
       <a href="#" class="brand-center">
         <img src="/assets/trimix-wordmark.png" alt="Trimix" />
@@ -28,10 +33,38 @@
       <div class="nav-group">
         <span id="navPlanBadge" class="badge warn">Demo Gratis</span>
         <button id="btnOpenAuth" class="pill-nav">Mi Cuenta</button>
-        <a href="#estudio" class="pill-nav pink">Empezar Gratis →</a>
+        <a href="#estudio" class="pill-nav pink desktop-only-nav" data-step-tab="conectar">Empezar →</a>
       </div>
     </div>
   </header>
+
+  <!-- MENÚ LATERAL ESTILO FACEBOOK (3 LÍNEAS) PARA NAVEGACIÓN PASO A PASO -->
+  <div id="drawerBackdrop" class="drawer-backdrop"></div>
+  <aside id="sideDrawer" class="side-drawer" aria-label="Menú lateral Trimix">
+    <div class="drawer-head">
+      <img src="/assets/trimix-wordmark.png" alt="Trimix" style="height:30px;" />
+      <button id="btnCloseDrawer" type="button" class="pill-nav" style="padding:4px 11px;">✕</button>
+    </div>
+
+    <div class="drawer-user-card" id="drawerUserCard">
+      <strong id="drawerUserName" style="font-size:15px;display:block;">Visitante</strong>
+      <div id="drawerUserEmail" style="font-size:12px;color:var(--muted);margin-top:2px;">Inicia sesión para guardar tu marca</div>
+      <span id="drawerPlanBadge" class="badge warn" style="margin-top:8px;">Demo Gratis</span>
+    </div>
+
+    <div class="drawer-section-lbl">Paso a Paso · Trimix Meta</div>
+    <a href="#" class="drawer-link" data-drawer-close><span class="d-ico">🏠</span><span>Inicio</span></a>
+    <a href="#estudio" class="drawer-link" data-step-tab="conectar" data-drawer-close><span class="d-ico">1️⃣</span><span>Paso 1 · Conectar Meta y Requisitos</span></a>
+    <a href="#estudio" class="drawer-link" data-step-tab="conectar" data-focus-analyze="1" data-drawer-close><span class="d-ico">2️⃣</span><span>Paso 2 · Analizar tu Negocio</span></a>
+    <a href="#estudio" class="drawer-link" data-step-tab="generar" data-drawer-close><span class="d-ico">3️⃣</span><span>Paso 3 · Subir Historias + 1 Reel</span></a>
+    <a href="#estudio" class="drawer-link" data-step-tab="marca" data-drawer-close><span class="d-ico">🎨</span><span>Paso 4 · Personalizar Marca y Logo</span></a>
+
+    <div class="drawer-section-lbl">Cuenta y Plataforma</div>
+    <a href="#planes" class="drawer-link" data-drawer-close><span class="d-ico">💎</span><span>Planes y Suscripción</span></a>
+    <a href="#android-app" class="drawer-link" data-drawer-close><span class="d-ico">📱</span><span>App Android (.apk)</span></a>
+    <button type="button" id="btnDrawerAccount" class="drawer-link"><span class="d-ico">👤</span><span>Mi Cuenta / Sesión</span></button>
+    <a href="/privacidad.html" class="drawer-link"><span class="d-ico">🛡️</span><span>Privacidad y Requisitos</span></a>
+  </aside>
 
   <!-- HERO CON ESTÉTICA ENERGÉTICA 3D + ROSADO -->
   <section class="hero-stage">
@@ -254,6 +287,21 @@
               </div>
 
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;" id="connBadgesRow"></div>
+
+              <div id="compatStatusBox" class="compat-box pending">
+                <strong id="compatHeadline">ℹ️ Conecta tu cuenta Meta para validar compatibilidad</strong>
+                <div id="compatDetail" style="margin-top:4px;color:var(--muted);">Autoriza Instagram Profesional y Facebook Página arriba para comprobar al instante si cumple los requisitos.</div>
+                <div id="compatChecklist" class="compat-check-list"></div>
+              </div>
+
+              <div id="metaRequirementsBox" class="req-box">
+                <strong>📋 Requisitos de tu cuenta Meta (para 3 Historias + 1 Video Reel):</strong>
+                <ul>
+                  <li>✅ <strong>Facebook:</strong> usar una <strong>Página de negocio/marca</strong> (no perfil personal).</li>
+                  <li>✅ <strong>Instagram:</strong> cuenta en modo <strong>Profesional (Empresa o Creador)</strong> vinculada a tu Página de Facebook.</li>
+                  <li>🎬 <strong>Qué sube cada envío:</strong> <strong>3 Historias (9:16)</strong> + <strong>1 Video Reel MP4 para tu Feed</strong>.</li>
+                </ul>
+              </div>
 
               <div id="metaPageSelectWrap" style="display:none;margin-top:10px;padding:10px 12px;border-radius:14px;background:#f0fdf4;border:1.5px solid #22c55e;">
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">

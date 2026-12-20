@@ -959,6 +959,146 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     );
   }
 
+  Widget _buildCompatibilityAndRequirementsCard() {
+    final brand = _brands.cast<Map<String, dynamic>?>().firstWhere(
+          (b) => b?['id'] == _activeBrandId,
+          orElse: () => null,
+        );
+    final creds = (brand?['credentials'] as Map<String, dynamic>?) ?? {};
+    final compat = (creds['compatibility'] as Map<String, dynamic>?) ?? {};
+    final overall = (compat['overallStatus'] ?? 'pending').toString();
+    final headline = (compat['headline'] ?? 'ℹ️ Conecta tu cuenta Meta para validar compatibilidad').toString();
+    final detail = (compat['detail'] ?? 'Autoriza tu Página de Facebook e Instagram Profesional para verificar compatibilidad.').toString();
+    final checks = (compat['checks'] as List<dynamic>?) ?? [];
+
+    final Color bg = overall == 'ready'
+        ? const Color(0xFFF0FDF4)
+        : (overall == 'partial' ? const Color(0xFFFFFBEB) : const Color(0xFFFDF2F8));
+    final Color border = overall == 'ready'
+        ? const Color(0xFF22C55E)
+        : (overall == 'partial' ? const Color(0xFFF59E0B) : const Color(0xFFEC4899));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          margin: const EdgeInsets.only(top: 10),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(14), border: Border.all(color: border)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(headline, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900)),
+              const SizedBox(height: 4),
+              Text(detail, style: const TextStyle(fontSize: 12, color: Colors.black87)),
+              for (final ck in checks) ...[
+                const SizedBox(height: 4),
+                Text(
+                  '${ck['ok'] == true ? '✅' : (ck['level'] == 'warn' ? '⚠️' : '⏳')} ${ck['label']}: ${ck['note']}',
+                  style: const TextStyle(fontSize: 11.5),
+                ),
+              ],
+            ],
+          ),
+        ),
+        Container(
+          margin: const EdgeInsets.only(top: 10),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF8FAFC),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0x2218181B)),
+          ),
+          child: const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('📋 Requisitos de tu cuenta Meta', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900)),
+              SizedBox(height: 6),
+              Text('• Facebook: Página de negocio/marca (no perfil personal).', style: TextStyle(fontSize: 11.5)),
+              SizedBox(height: 3),
+              Text('• Instagram: cuenta Profesional (Empresa o Creador) vinculada a tu Página.', style: TextStyle(fontSize: 11.5)),
+              SizedBox(height: 3),
+              Text('• Publicación: 3 Historias (9:16) + 1 Video Reel MP4 para el Feed.', style: TextStyle(fontSize: 11.5)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFacebookStyleDrawer() {
+    final isUnlimited = _plan?['isUnlimited'] == true;
+    final userName = (_user?['name'] ?? 'Visitante').toString();
+    final userEmail = (_user?['email'] ?? 'Inicia sesión para guardar').toString();
+    final planName = isUnlimited ? '👑 Admin Ilimitado (Sin Cobro)' : (_plan?['name'] ?? 'Demo Gratis').toString();
+
+    return Drawer(
+      backgroundColor: const Color(0xFFFFF9FC),
+      child: SafeArea(
+        child: ListView(
+          padding: EdgeInsets.zero,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(colors: [Color(0xFFFFE4F2), Color(0xFFF3E8FF)]),
+                border: Border(bottom: BorderSide(color: Color(0x2218181B))),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Image.asset('assets/logo_trimix_full.png', height: 30),
+                  const SizedBox(height: 12),
+                  Text(userName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+                  Text(userEmail, style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                  const SizedBox(height: 8),
+                  Chip(label: Text(planName, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800))),
+                ],
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 14, 16, 4),
+              child: Text('PASO A PASO · TRIMIX META', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Colors.black54)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.link),
+              title: const Text('Paso 1 · Conectar Meta y Requisitos', style: TextStyle(fontWeight: FontWeight.w700)),
+              onTap: () {
+                Navigator.pop(context);
+                setState(() => _tabIndex = 2);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.auto_awesome),
+              title: const Text('Paso 2 · Crear y Subir (3 Historias + 1 Reel)', style: TextStyle(fontWeight: FontWeight.w700)),
+              onTap: () {
+                Navigator.pop(context);
+                setState(() => _tabIndex = 0);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.workspace_premium),
+              title: const Text('Planes Meta', style: TextStyle(fontWeight: FontWeight.w700)),
+              onTap: () {
+                Navigator.pop(context);
+                setState(() => _tabIndex = 1);
+              },
+            ),
+            const Divider(),
+            ListTile(
+              leading: const Icon(Icons.person_outline),
+              title: const Text('Mi Cuenta / Iniciar con Google', style: TextStyle(fontWeight: FontWeight.w700)),
+              onTap: () {
+                Navigator.pop(context);
+                _openAccountDialog();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final manifest = _activeJob?['manifest'] as Map<String, dynamic>?;
@@ -966,6 +1106,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     final feedFlyer = manifest?['feedFlyer'] as Map<String, dynamic>?;
 
     return Scaffold(
+      drawer: _buildFacebookStyleDrawer(),
       appBar: AppBar(
         backgroundColor: const Color(0xFFFFF9FC),
         surfaceTintColor: const Color(0xFFFFF9FC),
@@ -1149,6 +1290,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                         ],
                       ),
                       _buildOAuthBadgesAndSwitcher(),
+                      _buildCompatibilityAndRequirementsCard(),
                       const SizedBox(height: 10),
                       Wrap(
                         spacing: 8,

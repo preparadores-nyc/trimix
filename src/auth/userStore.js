@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { DATA_DIR } = require('../vault/cryptoVault');
+const { isUnlimitedAdminEmail } = require('../plans/planCatalog');
 
 const USERS_FILE = path.join(DATA_DIR, 'trimix-users.json');
 
@@ -77,8 +78,25 @@ function verifyToken(token) {
   }
 }
 
+function applyAdminPrivileges(u) {
+  if (!u) return u;
+  if (isUnlimitedAdminEmail(u.email)) {
+    return {
+      ...u,
+      planId: 'agency',
+      subscriptionStatus: 'authorized',
+      isAdmin: true,
+      isUnlimited: true
+    };
+  }
+  return u;
+}
+
 function evaluateUserSubscription(u) {
   if (!u) return { isActive: false, status: 'none', daysRemaining: 0 };
+  if (u.isUnlimited || isUnlimitedAdminEmail(u.email)) {
+    return { isActive: true, status: 'admin_unlimited', daysRemaining: 9999 };
+  }
   const now = Date.now();
   if (u.planId && u.planId !== 'trial') {
     const expMs = u.planExpiresAt ? Date.parse(u.planExpiresAt) : now + 30 * 86400000;
@@ -96,16 +114,18 @@ function evaluateUserSubscription(u) {
 
 function sanitizeUser(u) {
   if (!u) return null;
-  const { passwordHash, ...safe } = u;
+  const normalized = applyAdminPrivileges(u);
+  const { passwordHash, ...safe } = normalized;
   return {
     ...safe,
-    subscription: evaluateUserSubscription(u)
+    subscription: evaluateUserSubscription(normalized)
   };
 }
 
 function buildNewUser({ name, email, password = null, googleSub = null, appleSub = null, picture = null, authProvider = 'email' }) {
   const now = new Date();
   const trialExpiresAt = new Date(now.getTime() + 10 * 86400000).toISOString();
+  const isAdmin = isUnlimitedAdminEmail(email);
   return {
     id: `usr_${crypto.randomBytes(6).toString('hex')}`,
     name: String(name || email.split('@')[0]).trim(),
@@ -115,8 +135,10 @@ function buildNewUser({ name, email, password = null, googleSub = null, appleSub
     googleSub,
     appleSub,
     picture,
-    planId: 'trial',
-    subscriptionStatus: 'trial',
+    planId: isAdmin ? 'agency' : 'trial',
+    subscriptionStatus: isAdmin ? 'authorized' : 'trial',
+    isAdmin,
+    isUnlimited: isAdmin,
     autoRenew: false,
     trialExpiresAt,
     planExpiresAt: null,
@@ -194,7 +216,8 @@ function upsertAppleUser({ appleSub, email, name }) {
 
 function getUserById(userId) {
   const db = readStoreFile();
-  return db.users.find((u) => u.id === userId) || null;
+  const found = db.users.find((u) => u.id === userId) || null;
+  return found ? applyAdminPrivileges(found) : null;
 }
 
 function findUserByPreapprovalId(preapprovalId) {

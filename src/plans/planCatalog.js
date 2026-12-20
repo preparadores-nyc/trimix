@@ -1,5 +1,17 @@
 'use strict';
 
+const DEFAULT_ADMIN_EMAILS = ['msepulvedavargass@gmail.com'];
+
+function isUnlimitedAdminEmail(email) {
+  const clean = String(email || '').trim().toLowerCase();
+  if (!clean) return false;
+  const extra = String(process.env.TRIMIX_ADMIN_EMAILS || '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  return DEFAULT_ADMIN_EMAILS.includes(clean) || extra.includes(clean);
+}
+
 const PLANS = {
   trial: {
     id: 'trial',
@@ -12,13 +24,13 @@ const PLANS = {
     maxChannels: 1,
     maxBrands: 1,
     monthlyBatches: 2,
-    allowVideoReels: false,
+    allowVideoReels: true,
     allowAutoSchedule: false,
     allowLivePublish: false,
     allowedPlatforms: ['instagram', 'facebook'],
     features: [
-      'Análisis automático de tu página o perfil',
-      '2 vistas previas gratis (3 Historias + 1 Flyer 4:5)',
+      'Análisis automático de tu página o perfil Meta',
+      '2 vistas previas gratis (3 Historias + 1 Video Reel MP4)',
       'Diseño editorial 3D rosado & moderno',
       'Sin tarjeta de crédito para probar'
     ]
@@ -26,7 +38,7 @@ const PLANS = {
   starter: {
     id: 'starter',
     name: 'Plan Impulso',
-    badge: '1 RED SOCIAL',
+    badge: '1 RED META',
     priceClp: 19990,
     priceUsd: 22,
     billingLabel: '$19.990 CLP / mes',
@@ -34,14 +46,14 @@ const PLANS = {
     maxChannels: 1,
     maxBrands: 1,
     monthlyBatches: 12,
-    allowVideoReels: false,
+    allowVideoReels: true,
     allowAutoSchedule: false,
     allowLivePublish: true,
     allowedPlatforms: ['facebook', 'instagram'],
     features: [
-      'Conecta 1 red Meta (Instagram o Facebook — perfil o Página)',
-      'Análisis inteligente automático de tu página',
-      '12 lotes mensuales (36 Historias + 12 Flyers Feed)',
+      'Conecta 1 cuenta compatible Meta (Instagram Profesional o Página FB)',
+      'Análisis inteligente automático de tu marca',
+      '12 lotes mensuales (36 Historias + 12 Videos Reels MP4)',
       'Publicación automática en 1 clic por Meta OAuth'
     ]
   },
@@ -91,7 +103,25 @@ const PLANS = {
   }
 };
 
-function getPlan(planId) {
+function getPlan(planId, user = null) {
+  if (user && (user.isUnlimited || isUnlimitedAdminEmail(user.email))) {
+    return {
+      ...PLANS.agency,
+      id: 'agency',
+      name: 'Admin Ilimitado',
+      badge: 'PRODUCCIÓN SIN LÍMITE',
+      priceClp: 0,
+      priceUsd: 0,
+      billingLabel: 'Cuenta Administrador · Sin Cobro',
+      maxChannels: 2,
+      maxBrands: 99,
+      monthlyBatches: 999999,
+      allowVideoReels: true,
+      allowAutoSchedule: true,
+      allowLivePublish: true,
+      isUnlimited: true
+    };
+  }
   return PLANS[planId] || PLANS.trial;
 }
 
@@ -110,6 +140,9 @@ function recommendPlanForSelection({ channels = [], wantVideoReels = true, wantD
 }
 
 function assertPlanAllowsAction(user, { targets = [], mode = 'preview', wantVideo = false, scheduleRequested = false }) {
+  if (user && (user.isUnlimited || isUnlimitedAdminEmail(user.email))) {
+    return { ok: true, plan: getPlan('agency', user), allowVideoReels: true, isUnlimited: true };
+  }
   const plan = getPlan(user?.planId || 'trial');
   const cleanTargets = [...new Set((targets || []).filter(Boolean))];
 
@@ -156,6 +189,7 @@ function assertPlanAllowsAction(user, { targets = [], mode = 'preview', wantVide
 
 module.exports = {
   PLANS,
+  isUnlimitedAdminEmail,
   getPlan,
   listPlans,
   recommendPlanForSelection,

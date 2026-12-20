@@ -265,8 +265,11 @@ async function handleOAuthCallback({ platform, query = {}, publicBaseUrl = '' })
         pageName: meta.primary.name,
         expiresAt: meta.expiresAt
       });
-    } else if (platform === 'instagram') {
-      throw new Error(`La página "${meta.primary.name}" no tiene una cuenta de Instagram Profesional vinculada.`);
+    } else {
+      summary = saveBrandOAuth(brandId, 'instagram', null);
+      if (platform === 'instagram') {
+        throw new Error(`Tu Página "${meta.primary.name}" se conectó, pero NO cumple aún el requisito de Instagram: no tiene una cuenta Instagram Profesional (Empresa o Creador) vinculada.`);
+      }
     }
 
     return { ok: true, platform, brandId, channel, summary, accountLabel: meta.primary.igUsername || meta.primary.name };

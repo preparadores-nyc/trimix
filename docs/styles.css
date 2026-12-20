@@ -345,3 +345,76 @@ input:focus, select:focus, textarea:focus { border-color: var(--pink); box-shado
 .legal-card h2 { margin-top: 20px; font-size: 17px; font-weight: 800; }
 .legal-card p { margin-top: 8px; color: #3f3f46; line-height: 1.6; font-size: 14.5px; }
 .back-link { color: var(--pink); font-weight: 800; text-decoration: none; font-size: 14px; }
+
+/* FACEBOOK-STYLE 3-LINE SIDE MENU DRAWER + COMPATIBILITY CARDS */
+.hamburger-btn {
+  display: inline-flex; flex-direction: column; justify-content: center; gap: 4.5px;
+  width: 42px; height: 42px; border-radius: 12px;
+  border: 1.5px solid var(--line); background: #fff; cursor: pointer;
+  padding: 0 9px; flex-shrink: 0;
+  transition: background .16s ease, transform .16s ease;
+}
+.hamburger-btn:hover { background: var(--pink-soft); border-color: var(--pink); transform: translateY(-1px); }
+.hamburger-btn span {
+  display: block; height: 2.5px; width: 100%; background: var(--ink); border-radius: 99px;
+}
+
+.drawer-backdrop {
+  position: fixed; inset: 0; background: rgba(17, 24, 39, 0.52); backdrop-filter: blur(4px);
+  z-index: 90; opacity: 0; pointer-events: none; transition: opacity .22s ease;
+}
+.drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+
+.side-drawer {
+  position: fixed; top: 0; left: 0; bottom: 0; width: min(320px, 86vw);
+  background: #fff; border-right: 1.5px solid var(--line);
+  box-shadow: 24px 0 60px rgba(17, 24, 39, 0.22);
+  z-index: 95; transform: translateX(-104%);
+  transition: transform .24s cubic-bezier(.22, 1, .36, 1);
+  display: flex; flex-direction: column; overflow-y: auto;
+}
+.side-drawer.open { transform: translateX(0); }
+
+.drawer-head {
+  padding: 18px 18px 14px;
+  background: linear-gradient(135deg, #fff0f7 0%, #f5f3ff 100%);
+  border-bottom: 1px solid var(--line-soft);
+  display: flex; align-items: center; justify-content: space-between;
+}
+.drawer-user-card {
+  margin: 14px 14px 8px; padding: 14px; border-radius: 18px;
+  background: var(--pink-soft); border: 1px solid rgba(236, 72, 153, 0.35);
+}
+.drawer-section-lbl {
+  padding: 10px 18px 4px; font-size: 11px; font-weight: 900;
+  letter-spacing: 0.9px; text-transform: uppercase; color: var(--muted);
+}
+.drawer-link {
+  display: flex; align-items: center; gap: 12px; width: calc(100% - 20px);
+  margin: 2px 10px; padding: 11px 12px; border-radius: 14px;
+  border: none; background: transparent; text-align: left; text-decoration: none;
+  color: var(--ink); font: inherit; font-size: 14px; font-weight: 800; cursor: pointer;
+  transition: background .14s ease, color .14s ease;
+}
+.drawer-link:hover, .drawer-link.active { background: #fce7f3; color: #be185d; }
+.drawer-link .d-ico {
+  width: 34px; height: 34px; border-radius: 10px; background: #fff;
+  border: 1px solid var(--line-soft); display: inline-flex; align-items: center; justify-content: center; font-size: 16px;
+}
+
+.compat-box {
+  margin-top: 12px; padding: 14px; border-radius: 16px; border: 1.5px solid var(--line-soft);
+  background: #fff; font-size: 13px; line-height: 1.45;
+}
+.compat-box.ready { background: #f0fdf4; border-color: #22c55e; }
+.compat-box.partial { background: #fffbeb; border-color: #f59e0b; }
+.compat-box.pending { background: #fdf2f8; border-color: rgba(236,72,153,0.4); }
+.compat-check-list { margin-top: 8px; display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+.req-box {
+  margin-top: 12px; padding: 12px 14px; border-radius: 16px;
+  background: #f8fafc; border: 1px solid rgba(24,24,27,0.12); font-size: 12.5px; line-height: 1.5;
+}
+.req-box ul { list-style: none; margin-top: 6px; display: flex; flex-direction: column; gap: 5px; }
+@media (max-width: 780px) {
+  .desktop-only-nav { display: none !important; }
+}

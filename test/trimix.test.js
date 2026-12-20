@@ -17,7 +17,7 @@ const {
   clearSessionCookies
 } = require('../src/vault/cryptoVault');
 const socialOAuth = require('../src/oauth/socialOAuth');
-const { listPlans, assertPlanAllowsAction, recommendPlanForSelection } = require('../src/plans/planCatalog');
+const { listPlans, getPlan, assertPlanAllowsAction, recommendPlanForSelection } = require('../src/plans/planCatalog');
 const { registerUser, loginUser, activatePlanForUser, deleteUserAccount, upsertGoogleUser, upsertAppleUser } = require('../src/auth/userStore');
 const { verifyMercadoPagoSignature, parseExternalReference } = require('../src/billing/mercadoPago');
 const { analyzeConnectedPage } = require('../src/analyzer/pageAnalyzer');
@@ -91,6 +91,16 @@ test('Public User Auth and Page Analyzer isolate tenants and generate tailored t
   deleteUserAccount(logged.user.id);
   deleteUserAccount(g.user.id);
   deleteUserAccount(a.user.id);
+
+  const adm = upsertGoogleUser({ googleSub: 'g_admin_test', email: 'msepulvedavargass@gmail.com', name: 'Admin Trimix' });
+  assert.equal(adm.user.isUnlimited, true);
+  assert.equal(adm.user.isAdmin, true);
+  assert.equal(adm.user.subscription.status, 'admin_unlimited');
+  assert.equal(getPlan(adm.user.planId, adm.user).isUnlimited, true);
+  const admGate = assertPlanAllowsAction(adm.user, { targets: ['facebook', 'instagram'], mode: 'publish', scheduleRequested: true });
+  assert.equal(admGate.ok, true);
+  assert.equal(admGate.allowVideoReels, true);
+  deleteUserAccount(adm.user.id);
 
   assert.deepEqual(parseExternalReference('usr_1::pro::chk_1'), { userId: 'usr_1', planId: 'pro', checkoutId: 'chk_1' });
   assert.equal(verifyMercadoPagoSignature({ headers: {}, dataId: '123', secret: '' }), true);
@@ -196,6 +206,7 @@ test('Official OAuth Vault stores tokens securely, selects pages, and builds sta
   });
   assert.equal(summary.facebook.oauthConnected, true);
   assert.equal(summary.facebook.oauthPageName, 'Pagina Uno');
+  assert.equal(summary.compatibility.overallStatus, 'partial');
   assert.equal(JSON.stringify(summary).includes('EAAG_SECRET_PAGE_TOKEN_1'), false);
   assert.equal(redactSecrets('Tok EAAG_SECRET_PAGE_TOKEN_1 ok', brandId), 'Tok *** ok');
 
@@ -203,6 +214,7 @@ test('Official OAuth Vault stores tokens securely, selects pages, and builds sta
   assert.equal(switched.facebook.oauthPageName, 'Pagina Dos');
   assert.equal(switched.instagram.oauthConnected, true);
   assert.equal(switched.instagram.oauthUsername, '@dos');
+  assert.equal(switched.compatibility.overallStatus, 'ready');
 
   const state = socialOAuth.signOAuthState({ platform: 'instagram', brandId, ownerId: 'guest', channel: 'web' });
   const verified = socialOAuth.verifyOAuthState(state);
@@ -214,4 +226,5 @@ test('Official OAuth Vault stores tokens securely, selects pages, and builds sta
   const cleared = getBrandCredentialSummary(brandId);
   assert.equal(cleared.facebook.oauthConnected, false);
   assert.equal(cleared.instagram.oauthConnected, false);
+  assert.equal(cleared.compatibility.overallStatus, 'pending');
 });
