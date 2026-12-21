@@ -159,11 +159,11 @@ function buildCreativeHtml(brand, topic, format = 'feed', logoDataUri = '', scen
     })
     .join('');
 
-  const uniqueBadge = brand.uniqueBadge || 'ÚNICOS EN CHILE CON ESTE SOFTWARE';
+  const uniqueBadge = brand.uniqueBadge || 'MARKETING AUTOMATIZADO 24/7';
   const subQuoteHtml = topic.subQuoteHtml || brand.subQuoteHtml ||
-    `<span class="hl">Únicos en Chile</span> con este software. <span class="hl">$0 por adelantado</span> y todo en <span class="hl">menos de 2 minutos</span>.`;
-  const domain = String(topic.ctaUrl || brand.website || 'preparadoresnyc.com').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-  const whatsapp = brand.whatsapp || '+56 9 3368 6427';
+    `<span class="hl">Contenido profesional</span> con identidad propia para <span class="hl">destacar todos los días</span>.`;
+  const domain = String(topic.ctaUrl || brand.website || 'trimix-production.up.railway.app').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  const whatsapp = brand.whatsapp || '';
 
   if (isStory) {
     const stepBanner = scenePhase === 1
@@ -588,21 +588,19 @@ function buildCreativeHtml(brand, topic, format = 'feed', logoDataUri = '', scen
 }
 
 function buildCaption(brand, topic) {
-  const domain = String(topic.ctaUrl || brand.website || 'preparadoresnyc.com').replace(/^https?:\/\//i, '');
+  const domain = String(topic.ctaUrl || brand.website || 'trimix-production.up.railway.app').replace(/^https?:\/\//i, '');
   const cards = Array.isArray(topic.cards) ? topic.cards : [];
   return [
     `🚀 ${topic.headline} ${topic.accent} — ${brand.name}`,
     '',
-    `🏆 ${brand.uniqueBadge || 'Únicos en Chile con este software 100% automatizado.'}`,
-    `🛡️ $0 POR ADELANTADO: revisas tu vista previa ANTES de pagar.`,
-    `⚡ TODO SE ENVÍA EN MENOS DE 2 MINUTOS.`,
+    `✨ ${brand.uniqueBadge || `${brand.name} · Contenido profesional y automático`}`,
     '',
     ...cards.map((c) => `${c.icon || '✅'} ${c.title}: ${c.desc}`),
     '',
-    `🌐 Entra aquí: https://${domain}`,
+    `🌐 Más info: https://${domain}`,
     brand.whatsapp ? `💬 WhatsApp: ${brand.whatsapp}` : '',
     '',
-    `#${String(brand.name || 'Trimix').replace(/[^a-zA-Z0-9]/g, '')} #Chile #DocumentosOnline #Automatizacion #ReelsChile`
+    `#${String(brand.name || 'Trimix').replace(/[^a-zA-Z0-9]/g, '')} #MarketingDigital #Automatizacion #ReelsChile #Chile`
   ].filter(Boolean).join('\n');
 }
 
@@ -657,7 +655,7 @@ async function generateTrimixBatch({ brand, outDir, batchId, dayOffset = 0, incl
     feedFlyer: null,
     feedReel: null,
     caption: buildCaption(brand, feedTopic),
-    ctaUrl: `https://${String(feedTopic.ctaUrl || brand.website || 'preparadoresnyc.com').replace(/^https?:\/\//i, '')}`
+    ctaUrl: `https://${String(feedTopic.ctaUrl || brand.website || 'trimix-production.up.railway.app').replace(/^https?:\/\//i, '')}`
   };
 
   try {

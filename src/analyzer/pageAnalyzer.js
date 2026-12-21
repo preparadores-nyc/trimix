@@ -94,17 +94,24 @@ async function analyzeConnectedPage({ sourceUrl = '', platform = 'instagram', ha
   const contextText = `${resolvedName} ${description} ${niche} ${snippet}`.trim();
   const palette = pickPaletteFromContext(contextText, themeColor);
 
+  const truncateWords = (txt, maxLen = 56) => {
+    const clean = String(txt || '').replace(/\s+/g, ' ').trim();
+    if (clean.length <= maxLen) return clean;
+    const cut = clean.slice(0, maxLen);
+    const sp = cut.lastIndexOf(' ');
+    return (sp > 20 ? cut.slice(0, sp) : cut).trim();
+  };
   const summaryDesc = description
     ? description.slice(0, 120)
-    : `Automatiza tus pedidos y clientes de ${resolvedName} sin esperas.`;
-  const shortNiche = String(niche || 'SERVICIO AUTOMATIZADO').toUpperCase().slice(0, 28);
+    : `Automatiza tus publicaciones y clientes de ${resolvedName} sin esperas.`;
+  const shortNiche = String(niche || 'MARCA AUTOMATIZADA').toUpperCase().slice(0, 28);
 
   const topics = [
     {
       slug: 'propuesta-principal',
       tag: `${shortNiche} · 24/7`,
       headline: `${resolvedName}`,
-      accent: 'en menos de 2 min',
+      accent: 'en piloto automático',
       painUser: '@cliente_actual',
       painMsg: 'Tardan horas en responder y todo es súper lento.',
       painPill: 'Respuestas lentas y procesos manuales',
@@ -115,7 +122,7 @@ async function analyzeConnectedPage({ sourceUrl = '', platform = 'instagram', ha
       ctaUrl: domainDisplay,
       palette,
       cards: [
-        { icon: '⚡', title: 'Respuesta inmediata', desc: summaryDesc.slice(0, 42), tag: 'RÁPIDO', time: '< 2 min' },
+        { icon: '⚡', title: 'Respuesta inmediata', desc: truncateWords(summaryDesc, 56), tag: 'RÁPIDO', time: '< 2 min' },
         { icon: '💎', title: 'Calidad garantizada', desc: 'Atención clara paso a paso', tag: 'TOP', time: '24/7' },
         { icon: '📲', title: 'Directo a tu móvil', desc: `Disponible vía ${domainDisplay}`, tag: 'ONLINE', time: 'AHORA' }
       ]
