@@ -487,8 +487,10 @@ async function publishMetaViaOfficialOAuth({ brandId, manifest, publicBaseUrl, t
   let storiesPublished = 0;
   let feedPublished = false;
   let feedType = null;
+  const details = { instagram: null, facebook: null };
 
   if (targets.includes('instagram') && oIg?.accessToken && oIg?.igUserId) {
+    let igStories = 0;
     for (const s of manifest.stories || []) {
       log(`Publicando Historia ${s.index}/3 en Instagram (OAuth oficial)...`);
       const mediaUrl = `${base}/api/batches/${manifest.batchId}/${s.fileName}`;
@@ -498,11 +500,13 @@ async function publishMetaViaOfficialOAuth({ brandId, manifest, publicBaseUrl, t
         log
       });
       storiesPublished += 1;
+      igStories += 1;
     }
 
+    let igMediaId = null;
     if (manifest.feedReel?.fileName && fs.existsSync(manifest.feedReel.path)) {
       log('Publicando Video Reel MP4 en Instagram (OAuth oficial)...');
-      await publishInstagramMediaItem({
+      igMediaId = await publishInstagramMediaItem({
         oIg,
         params: {
           media_type: 'REELS',
@@ -516,7 +520,7 @@ async function publishMetaViaOfficialOAuth({ brandId, manifest, publicBaseUrl, t
       feedType = 'reel_video';
     } else if (manifest.feedFlyer?.fileName) {
       log('Publicando Flyer 4:5 en Feed Instagram (OAuth oficial)...');
-      await publishInstagramMediaItem({
+      igMediaId = await publishInstagramMediaItem({
         oIg,
         params: {
           image_url: `${base}/api/batches/${manifest.batchId}/${manifest.feedFlyer.fileName}`,
@@ -527,11 +531,14 @@ async function publishMetaViaOfficialOAuth({ brandId, manifest, publicBaseUrl, t
       feedPublished = true;
       feedType = 'feed_photo';
     }
+    details.instagram = { username: oIg.username || oIg.igUserId, storiesPublished: igStories, mediaId: igMediaId };
   }
 
   if (targets.includes('facebook') && oFb?.pageId && oFb?.pageAccessToken) {
     const pageId = oFb.pageId;
     const pTok = oFb.pageAccessToken;
+    let fbStories = 0;
+    let fbStoryError = null;
 
     for (const s of manifest.stories || []) {
       log(`Publicando Historia ${s.index}/3 en Página Facebook (OAuth oficial)...`);
@@ -544,16 +551,26 @@ async function publishMetaViaOfficialOAuth({ brandId, manifest, publicBaseUrl, t
           access_token: pTok
         })
       });
-      if (up.ok && up.data?.id) {
-        const stRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(pageId)}/photo_stories`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ photo_id: up.data.id, access_token: pTok })
-        });
-        if (stRes.ok) storiesPublished += 1;
+      if (!up.ok || !up.data?.id) {
+        fbStoryError = up.data?.error?.message || `HTTP ${up.status}`;
+        log(`Aviso Historia FB ${s.index}/3: ${fbStoryError}`);
+        continue;
+      }
+      const stRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(pageId)}/photo_stories`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ photo_id: up.data.id, access_token: pTok })
+      });
+      if (stRes.ok && (stRes.data?.success || stRes.data?.post_id || stRes.data?.id)) {
+        storiesPublished += 1;
+        fbStories += 1;
+      } else {
+        fbStoryError = stRes.data?.error?.message || `photo_stories HTTP ${stRes.status}`;
+        log(`Aviso Historia FB ${s.index}/3: ${fbStoryError}`);
       }
     }
 
+    let fbPostId = null;
     if (manifest.feedReel?.fileName && fs.existsSync(manifest.feedReel.path)) {
       log('Publicando Video Reel MP4 en Página Facebook (OAuth oficial)...');
       const vRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(pageId)}/videos`, {
@@ -562,12 +579,17 @@ async function publishMetaViaOfficialOAuth({ brandId, manifest, publicBaseUrl, t
         body: JSON.stringify({
           file_url: `${base}/api/batches/${manifest.batchId}/${manifest.feedReel.fileName}`,
           description: (manifest.caption || '').slice(0, 2200),
+          published: true,
           access_token: pTok
         })
       });
-      if (!vRes.ok) throw new Error(vRes.data?.error?.message || 'Error publicando video en Página Facebook.');
+      if (!vRes.ok || !vRes.data?.id) {
+        throw new Error(vRes.data?.error?.message || 'Error publicando video en Página Facebook.');
+      }
+      fbPostId = vRes.data.id;
       feedPublished = true;
       feedType = 'reel_video';
+      log(`Video publicado en Página Facebook (ID: ${fbPostId}).`);
     } else if (manifest.feedFlyer?.fileName) {
       log('Publicando Flyer 4:5 en Página Facebook (OAuth oficial)...');
       const pRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(pageId)}/photos`, {
@@ -576,16 +598,22 @@ async function publishMetaViaOfficialOAuth({ brandId, manifest, publicBaseUrl, t
         body: JSON.stringify({
           url: `${base}/api/batches/${manifest.batchId}/${manifest.feedFlyer.fileName}`,
           message: (manifest.caption || '').slice(0, 2200),
+          published: true,
           access_token: pTok
         })
       });
-      if (!pRes.ok) throw new Error(pRes.data?.error?.message || 'Error publicando foto en Página Facebook.');
+      if (!pRes.ok || !pRes.data?.id) {
+        throw new Error(pRes.data?.error?.message || 'Error publicando foto en Página Facebook.');
+      }
+      fbPostId = pRes.data.post_id || pRes.data.id;
       feedPublished = true;
       feedType = feedType || 'feed_photo';
+      log(`Foto publicada en Página Facebook (ID: ${fbPostId}).`);
     }
+    details.facebook = { pageId, pageName: oFb.pageName, storiesPublished: fbStories, storyError: fbStoryError, postId: fbPostId };
   }
 
-  return { ok: true, oauth: true, storiesPublished, feedPublished, feedType };
+  return { ok: true, oauth: true, storiesPublished, feedPublished, feedType, details };
 }
 
 /**

@@ -521,6 +521,20 @@ async function publishToMetaSuiteHeadless({ brandId, manifest, outDir, jobId, ta
     return { ok: true, oauth: true, storiesPublished: oauthStories, feedPublished: oauthFeed, feedType: oauthFeedType };
   }
 
+  // Si ya publicamos por OAuth en al menos una red Meta y falta la otra sin credenciales manuales ni sesión guardada,
+  // evitar fallar lanzando Playwright en vano cuando solo una de las dos redes está vinculada.
+  const hasManualFb = Boolean(fbCreds.email && fbCreds.password) || fs.existsSync(getSessionPath(brandId, 'meta'));
+  const hasManualIg = Boolean(igCreds.username && igCreds.password) || fs.existsSync(getSessionPath(brandId, 'instagram'));
+  if (oauthTargets.length && ((remainingWantIg && !hasManualIg && !hasManualFb) || (remainingWantFb && !hasManualFb))) {
+    if (remainingWantIg && !oauthTargets.includes('instagram')) {
+      log('Instagram omitido en este envío: conecta una cuenta Instagram Profesional vinculada a tu Página.');
+    }
+    if (remainingWantFb && !oauthTargets.includes('facebook')) {
+      log('Facebook omitido en este envío: conecta tu Página de Facebook.');
+    }
+    return { ok: true, oauth: true, partial: true, storiesPublished: oauthStories, feedPublished: oauthFeed, feedType: oauthFeedType };
+  }
+
   // Si solo falta Instagram con cuenta directa (sin Facebook / sin Meta Suite)
   if (!remainingWantFb && remainingWantIg && igCreds.viaMetaSuite === false) {
     return publishToInstagramDirectHeadless({ brandId, manifest, outDir, jobId, log, onNeed2FA });
