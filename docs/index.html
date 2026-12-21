@@ -19,16 +19,16 @@
         <button id="btnMenuDrawer" type="button" class="hamburger-btn" aria-label="Abrir menú lateral" title="Menú Trimix">
           <span></span><span></span><span></span>
         </button>
-        <nav class="nav-group desktop-only-nav">
-          <a href="#estudio" class="pill-nav" data-step-tab="conectar">1. Conectar Meta</a>
-          <a href="#estudio" class="pill-nav" data-step-tab="generar">2. Historias + Reel</a>
-          <a href="#planes" class="pill-nav">Planes</a>
+        <a href="#" class="brand-center">
+          <img src="/assets/trimix-wordmark.png" alt="Trimix" />
+        </a>
+        <nav class="nav-group desktop-only-nav" style="margin-left:10px;">
+          <a href="#estudio" class="gh-nav-link" data-step-tab="conectar">Conectar Meta</a>
+          <a href="#estudio" class="gh-nav-link" data-step-tab="generar">Historias + Reel</a>
+          <a href="#planes" class="gh-nav-link">Planes</a>
+          <a href="#android-app" class="gh-nav-link">App Android</a>
         </nav>
       </div>
-
-      <a href="#" class="brand-center">
-        <img src="/assets/trimix-wordmark.png" alt="Trimix" />
-      </a>
 
       <div class="nav-group">
         <span id="navPlanBadge" class="badge warn">Demo Gratis</span>
@@ -38,16 +38,16 @@
     </div>
   </header>
 
-  <!-- MENÚ LATERAL ESTILO FACEBOOK (3 LÍNEAS) PARA NAVEGACIÓN PASO A PASO -->
+  <!-- MENÚ LATERAL PASO A PASO -->
   <div id="drawerBackdrop" class="drawer-backdrop"></div>
   <aside id="sideDrawer" class="side-drawer" aria-label="Menú lateral Trimix">
     <div class="drawer-head">
-      <img src="/assets/trimix-wordmark.png" alt="Trimix" style="height:30px;" />
-      <button id="btnCloseDrawer" type="button" class="pill-nav" style="padding:4px 11px;">✕</button>
+      <img src="/assets/trimix-wordmark.png" alt="Trimix" style="height:26px;" />
+      <button id="btnCloseDrawer" type="button" class="pill-nav" style="padding:3px 9px;">✕</button>
     </div>
 
     <div class="drawer-user-card" id="drawerUserCard">
-      <strong id="drawerUserName" style="font-size:15px;display:block;">Visitante</strong>
+      <strong id="drawerUserName" style="font-size:14px;display:block;">Visitante</strong>
       <div id="drawerUserEmail" style="font-size:12px;color:var(--muted);margin-top:2px;">Inicia sesión para guardar tu marca</div>
       <span id="drawerPlanBadge" class="badge warn" style="margin-top:8px;">Demo Gratis</span>
     </div>
@@ -66,53 +66,71 @@
     <a href="/privacidad.html" class="drawer-link"><span class="d-ico">🛡️</span><span>Privacidad y Requisitos</span></a>
   </aside>
 
-  <!-- HERO CON ESTÉTICA ENERGÉTICA 3D + ROSADO -->
+  <!-- HERO EDITORIAL ABIERTO (SIN CUADROS FLOTANTES ALREDEDOR DE LOS TEXTOS) -->
   <section class="hero-stage">
-    <div class="hero-wordmark-bg">TRIMIX</div>
-
-    <div class="hero-grid">
-      <div class="glass-panel">
-        <h1>Tu marketing social en <span>piloto automático</span></h1>
-        <p>Conecta tu <strong>Meta Suite</strong>, tu perfil o página de <strong>Instagram o Facebook</strong>. Trimix analiza tu negocio, diseña flyers modernos y publica <strong>3 Historias + 1 Video Reel</strong> en piloto automático.</p>
-
-        <div class="micro-pillars">
-          <div class="pillar-item"><span class="ico">📱</span><span>3 Historias + 1 Reel</span></div>
-          <div class="pillar-item"><span class="ico">🔍</span><span>Analiza tu Marca</span></div>
-          <div class="pillar-item"><span class="ico">⚡</span><span>100% Automático</span></div>
+    <div class="hero-shell">
+      <div class="hero-copy">
+        <div class="hero-eyebrow">
+          <span class="hero-eyebrow-dot"></span>
+          <span>Motor Creativo 3D v2.5 · Integración Oficial Meta OAuth</span>
         </div>
+
+        <h1>Tu marketing social en <span>piloto automático</span></h1>
+
+        <p class="hero-lead">
+          Conecta tu <strong>Meta Suite</strong>, página de <strong>Facebook</strong> o cuenta profesional de <strong>Instagram</strong>.
+          Trimix analiza tu negocio, diseña flyers modernos y publica <strong>3 Historias + 1 Video Reel</strong> cada día.
+        </p>
 
         <div class="cta-pair">
-          <a href="#estudio" class="btn-pill black">ANALIZAR MI PÁGINA →</a>
-          <a href="#planes" class="btn-pill outline">VER PLANES →</a>
+          <a href="#estudio" class="btn-pill pink-grad" data-step-tab="conectar">Analizar mi página →</a>
+          <a href="#planes" class="btn-pill outline">Ver planes y precios</a>
         </div>
 
-        <div class="stars-line">
-          <span class="pink-stars">★★★★★</span>
-          4.9/5 · USADO POR EMPRENDEDORES Y MARCAS EN LATAM
+        <div class="hero-metrics-strip">
+          <div class="hero-metric">
+            <strong>3 Historias + 1 Reel MP4</strong>
+            <span>Generados y listos por envío</span>
+          </div>
+          <div class="hero-metric">
+            <strong>Análisis automático</strong>
+            <span>Extrae rubro, tono y paleta real</span>
+          </div>
+          <div class="hero-metric">
+            <strong>Desde $19.990 / mes</strong>
+            <span>10 días gratis al crear tu cuenta</span>
+          </div>
         </div>
       </div>
 
-      <!-- ESCENA 3D INTERACTIVA CON LOGO TRIMIX -->
-      <div class="scene-3d-wrap" id="hero3dWrap">
-        <div class="scene-3d-stage" id="hero3dStage">
-          <div class="orb-glow"></div>
-          <img src="/assets/trimix-symbol.png" alt="Trimix 3D" class="hero-symbol-3d" />
-          <div class="float-card-3d fc-1">🌸 Estilo Rosado &amp; 3D v2.5</div>
-          <div class="float-card-3d fc-2">🎬 +1 Video Reel MP4 al Feed</div>
-          <div class="float-card-3d fc-3">⚡ 3 Historias Diarias</div>
-          <div class="float-card-3d fc-4">🔒 Meta · FB &amp; IG</div>
+      <!-- VENTANA ÚNICA CON ESCENA 3D INTERACTIVA -->
+      <div class="hero-workbench">
+        <div class="wb-chrome">
+          <div class="wb-dots"><span></span><span></span><span></span></div>
+          <span>trimix-studio · meta-autopilot</span>
+          <span style="color:#f472b6;">● Live</span>
         </div>
-      </div>
 
-      <div class="glass-panel">
-        <p class="review-quote">"Conecté mi Instagram y mi Página de Facebook en dos minutos. Analizó lo que vendo, armó los flyers con un estilo increíble y empezó a subir 3 historias y un Reel cada mañana."</p>
-        <div class="verified-row">
-          <strong>Camila R.</strong>
-          <span class="verified-chip">Marca Verificada</span>
-          <span style="color:var(--pink);">★★★★★</span>
+        <div class="scene-3d-wrap" id="hero3dWrap">
+          <div class="scene-3d-stage" id="hero3dStage">
+            <div class="orb-glow"></div>
+            <img src="/assets/trimix-symbol.png" alt="Trimix 3D" class="hero-symbol-3d" />
+          </div>
         </div>
-        <div style="margin-top:16px;padding:12px;border-radius:16px;background:rgba(255,255,255,0.88);border:1px solid rgba(24,24,27,0.12);font-size:12.5px;font-weight:700;">
-          💖 Desde <strong style="color:var(--pink);font-size:16px;">$19.990 / mes</strong> según las redes que elijas conectar.
+
+        <div class="wb-rows">
+          <div class="wb-row-cell">
+            <strong>Instagram Pro</strong>
+            <span>3 Historias 9:16 + Reel</span>
+          </div>
+          <div class="wb-row-cell">
+            <strong>Facebook Página</strong>
+            <span>Feed + Stories OAuth</span>
+          </div>
+          <div class="wb-row-cell">
+            <strong>★ 4.9 / 5 LATAM</strong>
+            <span>"En 2 min quedó todo andando"</span>
+          </div>
         </div>
       </div>
     </div>
@@ -121,125 +139,17 @@
   <!-- MARQUEE ENERGÉTICO -->
   <div class="marquee-wrap">
     <div class="marquee-track">
-      ✦ 3 HISTORIAS + 1 VIDEO REEL AL DÍA &nbsp; ✦ INSTAGRAM (PERFIL O PÁGINA) &nbsp; ✦ FACEBOOK &amp; META SUITE &nbsp; ✦ CONEXIÓN OFICIAL META OAUTH &nbsp; ✦ ANÁLISIS AUTOMÁTICO DE TU MARCA &nbsp; ✦ DISEÑO ROSADO &amp; 3D EDITORIAL &nbsp; ✦ 3 HISTORIAS + 1 VIDEO REEL AL DÍA &nbsp; ✦ INSTAGRAM (PERFIL O PÁGINA) &nbsp; ✦ FACEBOOK &amp; META SUITE &nbsp; ✦ CONEXIÓN OFICIAL META OAUTH &nbsp; ✦ ANÁLISIS AUTOMÁTICO DE TU MARCA &nbsp;
+      ✦ 3 HISTORIAS + 1 VIDEO REEL AL DÍA &nbsp; ✦ INSTAGRAM PROFESIONAL &nbsp; ✦ FACEBOOK PÁGINA &amp; META SUITE &nbsp; ✦ CONEXIÓN OFICIAL META OAUTH &nbsp; ✦ ANÁLISIS AUTOMÁTICO DE TU MARCA &nbsp; ✦ DISEÑO ROSADO &amp; 3D EDITORIAL &nbsp; ✦ 3 HISTORIAS + 1 VIDEO REEL AL DÍA &nbsp; ✦ INSTAGRAM PROFESIONAL &nbsp; ✦ FACEBOOK PÁGINA &amp; META SUITE &nbsp; ✦ CONEXIÓN OFICIAL META OAUTH &nbsp; ✦ ANÁLISIS AUTOMÁTICO DE TU MARCA &nbsp;
     </div>
   </div>
 
-  <!-- PLANES COMERCIALES 3 COLUMNAS (Estilo Collider + Rosado 3D) -->
-  <section class="section-band" id="planes">
-    <div class="section-head">
-      <h2>Nuestros Planes <span>Trimix</span></h2>
-      <div style="font-size:14px;font-weight:700;color:var(--muted);">Elige según las redes que quieras automatizar · Cambia o cancela cuando quieras</div>
-    </div>
-
-    <div class="plans-grid-3">
-      <!-- PLAN 1: STARTER -->
-      <article class="plan-col">
-        <div>
-          <div class="plan-badges">
-            <span class="blk-tag">★ 4.8/5</span>
-            <span class="blk-tag pink">$19.990 CLP / mes</span>
-          </div>
-          <div class="plan-3d-stage">
-            <div class="plan-stack-3d">
-              <div class="mini-flyer-3d mf-back"></div>
-              <div class="mini-flyer-3d mf-front">
-                <span class="mf-pill">1 RED SOCIAL</span>
-                <div>
-                  <strong style="font-size:18px;display:block;">Plan Impulso</strong>
-                  <span style="font-size:12px;color:var(--muted);">36 Historias + 12 Flyers / mes</span>
-                </div>
-              </div>
-            </div>
-          </div>
-          <ul class="plan-feats">
-            <li>Conecta <strong>1 red Meta</strong> (Instagram o Facebook, perfil o Página)</li>
-            <li>Análisis automático de tu perfil/página</li>
-            <li>12 lotes al mes (3 Historias + 1 Flyer 4:5 por lote)</li>
-            <li>Publicación directa en 1 clic por Meta OAuth</li>
-          </ul>
-        </div>
-        <div class="plan-foot">
-          <div class="plan-name">Impulso</div>
-          <button class="btn-pill black btn-choose-plan" data-plan="starter">ELEGIR PLAN →</button>
-        </div>
-      </article>
-
-      <!-- PLAN 2: PRO VIRAL -->
-      <article class="plan-col featured">
-        <div>
-          <div class="plan-badges">
-            <span class="blk-tag pink">🔥 MÁS POPULAR</span>
-            <span class="blk-tag">$34.990 CLP / mes</span>
-          </div>
-          <div class="plan-3d-stage">
-            <div class="plan-stack-3d">
-              <div class="mini-flyer-3d mf-back"></div>
-              <div class="mini-flyer-3d mf-mid"></div>
-              <div class="mini-flyer-3d mf-front" style="border-color:var(--pink);">
-                <span class="mf-pill">2 REDES + VIDEO REELS</span>
-                <div>
-                  <strong style="font-size:18px;display:block;color:var(--pink);">Plan Pro Viral</strong>
-                  <span style="font-size:12px;color:var(--muted);">90 Historias + 30 Reels MP4 / mes</span>
-                </div>
-              </div>
-            </div>
-          </div>
-          <ul class="plan-feats">
-            <li><strong>Meta Business Suite</strong> o <strong>2 redes</strong> (Facebook + Instagram juntos)</li>
-            <li><strong>3 Historias + 1 Video Reel MP4 todos los días</strong> (30 lotes/mes)</li>
-            <li>Programación automática diaria a la hora que elijas</li>
-            <li>Análisis profundo + estilo Rosado &amp; 3D v2.5</li>
-          </ul>
-        </div>
-        <div class="plan-foot">
-          <div class="plan-name">Pro Viral</div>
-          <button class="btn-pill pink-grad btn-choose-plan" data-plan="pro">ACTIVAR PRO →</button>
-        </div>
-      </article>
-
-      <!-- PLAN 3: AGENCY FULL 360 -->
-      <article class="plan-col">
-        <div>
-          <div class="plan-badges">
-            <span class="blk-tag">★ 5.0/5 FULL 360°</span>
-            <span class="blk-tag pink">$59.990 CLP / mes</span>
-          </div>
-          <div class="plan-3d-stage">
-            <div class="plan-stack-3d">
-              <div class="mini-flyer-3d mf-back" style="background:#dbeafe;"></div>
-              <div class="mini-flyer-3d mf-mid" style="background:#fce7f3;"></div>
-              <div class="mini-flyer-3d mf-front" style="background:#111827;color:#fff;">
-                <span class="mf-pill">META · FB + IG</span>
-                <div>
-                  <strong style="font-size:18px;display:block;">Full 360°</strong>
-                  <span style="font-size:12px;color:#f472b6;">Hasta 5 Marcas · Ilimitado</span>
-                </div>
-              </div>
-            </div>
-          </div>
-          <ul class="plan-feats">
-            <li><strong>Ecosistema Meta completo:</strong> Facebook + Instagram + Meta Business Suite</li>
-            <li><strong>Hasta 5 marcas o negocios</strong> desde una sola cuenta</li>
-            <li>Historias, Flyers 4:5 y <strong>Video Reels MP4 ilimitados</strong></li>
-            <li>Automatización diaria en Facebook e Instagram a la vez</li>
-          </ul>
-        </div>
-        <div class="plan-foot">
-          <div class="plan-name">Full 360°</div>
-          <button class="btn-pill black btn-choose-plan" data-plan="agency">ELEGIR FULL →</button>
-        </div>
-      </article>
-    </div>
-  </section>
-
-  <!-- ESTUDIO INTERACTIVO TRIMIX (PÚBLICO GENERAL, CERO DETALLES DE BACKEND) -->
+  <!-- WORKSPACE INTERACTIVO ESTILO GITHUB (SECCIÓN PRINCIPAL ACCIONABLE) -->
   <section class="studio-section" id="estudio">
     <div class="studio-shell">
       <div class="studio-head">
         <div>
-          <strong style="font-size:22px;font-weight:900;letter-spacing:-0.5px;">Estudio Trimix — Conecta, Analiza y Publica</strong>
-          <div style="font-size:13.5px;color:var(--muted);font-weight:600;">Tu marca se analiza sola y genera 3 Historias + 1 Video Reel listos para subir</div>
+          <strong class="studio-head-title">Estudio Trimix — Conecta, Analiza y Publica</strong>
+          <div class="studio-head-sub">Tu marca se analiza sola y genera 3 Historias + 1 Video Reel listos para subir</div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
           <select id="brandSelect" aria-label="Tu marca"></select>
@@ -257,36 +167,41 @@
         <!-- PASO 1: CONECTAR REDES + ANALIZADOR AUTOMÁTICO -->
         <div id="spanel-conectar" class="spanel active">
           <div class="two-col">
-            <div class="box-card">
-              <strong style="font-size:17px;">Paso A · Conecta tus redes en 1 clic</strong>
-              <p style="font-size:13px;color:var(--muted);margin-top:4px;">Haz clic en cualquier plataforma para abrir su ventana de conexión directa. Trimix recordará tus accesos y sesiones de forma cifrada.</p>
+            <div class="wb-col">
+              <strong class="wb-col-title">Paso A · Conecta tu cuenta Meta</strong>
+              <p class="wb-col-desc">Autoriza Instagram o Facebook en 1 clic mediante conexión oficial Meta OAuth. Trimix cifra y recuerda tu sesión de forma segura.</p>
 
-              <div class="channel-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));">
-                <div class="ch-tile on" id="tile-ig" style="display:flex;flex-direction:column;justify-content:space-between;gap:8px;">
+              <div class="channel-grid">
+                <div class="ch-tile on" id="tile-ig">
                   <label style="cursor:pointer;display:block;">
                     <input type="checkbox" id="chkIg" checked style="display:none;" />
                     <strong>📸 Instagram</strong>
                     <span>Historias, Reels y Fotos</span>
                   </label>
-                  <button type="button" class="btn-pill pink-grad btn-direct-connect" data-platform="instagram" style="padding:7px 10px;font-size:11px;justify-content:center;width:100%;">🔗 Conectar Instagram</button>
-                  <button type="button" class="pill-nav btn-credential-connect" data-platform="instagram" style="padding:4px 8px;font-size:10px;justify-content:center;width:100%;">🔑 Acceso directo</button>
+                  <div style="display:flex;flex-direction:column;gap:6px;">
+                    <button type="button" class="btn-pill pink-grad btn-direct-connect" data-platform="instagram" style="padding:7px 10px;font-size:12px;justify-content:center;width:100%;">Conectar Instagram</button>
+                    <button type="button" class="pill-nav btn-credential-connect" data-platform="instagram" style="padding:5px 8px;font-size:11.5px;justify-content:center;width:100%;">Acceso directo</button>
+                  </div>
                 </div>
-                <div class="ch-tile on" id="tile-fb" style="display:flex;flex-direction:column;justify-content:space-between;gap:8px;">
+
+                <div class="ch-tile on" id="tile-fb">
                   <label style="cursor:pointer;display:block;">
                     <input type="checkbox" id="chkFb" checked style="display:none;" />
                     <strong>📘 Facebook / Meta</strong>
-                    <span>Página o Perfil</span>
+                    <span>Página de negocio</span>
                   </label>
-                  <button type="button" class="btn-pill black btn-direct-connect" data-platform="facebook" style="padding:7px 10px;font-size:11px;justify-content:center;width:100%;">🔗 Conectar Facebook</button>
-                  <button type="button" class="pill-nav btn-credential-connect" data-platform="facebook" style="padding:4px 8px;font-size:10px;justify-content:center;width:100%;">🔑 Acceso directo</button>
+                  <div style="display:flex;flex-direction:column;gap:6px;">
+                    <button type="button" class="btn-pill black btn-direct-connect" data-platform="facebook" style="padding:7px 10px;font-size:12px;justify-content:center;width:100%;">Conectar Facebook</button>
+                    <button type="button" class="pill-nav btn-credential-connect" data-platform="facebook" style="padding:5px 8px;font-size:11.5px;justify-content:center;width:100%;">Acceso directo</button>
+                  </div>
                 </div>
               </div>
 
-              <div id="planRecommenderBox" style="padding:12px 14px;border-radius:14px;background:#fff;border:1.5px solid var(--pink);font-size:13px;font-weight:700;">
+              <div id="planRecommenderBox" class="flat-rule-row" style="font-weight:700;">
                 Plan recomendado para tu selección: <span style="color:var(--pink);">Plan Pro Viral ($34.990/mes)</span>
               </div>
 
-              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;" id="connBadgesRow"></div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;" id="connBadgesRow"></div>
 
               <div id="compatStatusBox" class="compat-box pending">
                 <strong id="compatHeadline">ℹ️ Conecta tu cuenta Meta para validar compatibilidad</strong>
@@ -295,7 +210,7 @@
               </div>
 
               <div id="metaRequirementsBox" class="req-box">
-                <strong>📋 Requisitos de tu cuenta Meta (para 3 Historias + 1 Video Reel):</strong>
+                <strong>Requisitos de tu cuenta Meta (para 3 Historias + 1 Video Reel)</strong>
                 <ul>
                   <li>✅ <strong>Facebook:</strong> usar una <strong>Página de negocio/marca</strong> (no perfil personal).</li>
                   <li>✅ <strong>Instagram:</strong> cuenta en modo <strong>Profesional (Empresa o Creador)</strong> vinculada a tu Página de Facebook.</li>
@@ -303,26 +218,26 @@
                 </ul>
               </div>
 
-              <div id="metaPageSelectWrap" style="display:none;margin-top:10px;padding:10px 12px;border-radius:14px;background:#f0fdf4;border:1.5px solid #22c55e;">
+              <div id="metaPageSelectWrap" class="flat-rule-row" style="display:none;background:#f0fdf4;padding:10px 12px;border-radius:6px;border:1px solid #86efac;margin-top:12px;">
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                   <div class="field" style="flex:1;min-width:180px;margin:0;">
-                    <label style="font-size:11px;color:#166534;">Página Meta conectada por OAuth</label>
+                    <label style="font-size:11.5px;color:#166534;">Página Meta conectada por OAuth</label>
                     <select id="metaPageSelect"></select>
                   </div>
-                  <button id="btnDisconnectOAuth" type="button" class="pill-nav" style="font-size:11px;padding:6px 12px;">Desvincular OAuth</button>
+                  <button id="btnDisconnectOAuth" type="button" class="pill-nav" style="font-size:12px;">Desvincular OAuth</button>
                 </div>
               </div>
 
-              <details id="manualCredsWrap" style="margin-top:12px;padding:10px 12px;border-radius:14px;background:#fff;border:1px solid var(--line-soft);">
-                <summary style="cursor:pointer;font-size:13px;font-weight:800;color:var(--ink);">🔑 Ver / Editar contraseñas recordadas (opcional)</summary>
+              <details id="manualCredsWrap" class="flat-rule-row" style="margin-top:12px;">
+                <summary style="cursor:pointer;font-size:13px;font-weight:700;color:var(--ink);">🔑 Ver / Editar contraseñas recordadas (opcional)</summary>
 
-                <form id="boxFbCreds" class="form-grid" autocomplete="on" onsubmit="return false;" style="margin-top:12px;padding:12px;border-radius:14px;background:#fff;border:1px solid var(--line-soft);">
+                <form id="boxFbCreds" class="form-grid" autocomplete="on" onsubmit="return false;" style="margin-top:12px;">
                   <div class="field"><label>📘 Correo o teléfono Facebook / Meta</label><input id="fbEmail" name="fb_username" type="text" autocomplete="username" placeholder="tu@correo.com" /></div>
                   <div class="field"><label>Contraseña Facebook <span id="fbPassSavedTag" class="badge ok" style="display:none;margin-left:4px;font-size:10px;">✓ Recordada</span></label><input id="fbPass" name="fb_password" type="password" autocomplete="current-password" placeholder="••••••••" /></div>
                   <div class="field" style="grid-column:1 / -1;"><label>Nombre de Página (déjalo vacío si usas perfil personal)</label><input id="fbPageName" type="text" placeholder="Opcional: Ej. Mi Tienda CL" /></div>
                 </form>
 
-                <form id="boxIgCreds" class="form-grid" autocomplete="on" onsubmit="return false;" style="margin-top:10px;padding:12px;border-radius:14px;background:#fff;border:1px solid var(--line-soft);">
+                <form id="boxIgCreds" class="form-grid" autocomplete="on" onsubmit="return false;" style="margin-top:12px;">
                   <div class="field"><label>📸 Usuario Instagram (@)</label><input id="igUser" name="ig_username" type="text" autocomplete="username" placeholder="@tu_instagram" /></div>
                   <div class="field">
                     <label>¿Cómo conectas tu Instagram?</label>
@@ -334,7 +249,7 @@
                   <div class="field" id="igPassWrap" style="display:none;grid-column:1 / -1;"><label>Contraseña de Instagram <span id="igPassSavedTag" class="badge ok" style="display:none;margin-left:4px;font-size:10px;">✓ Recordada</span></label><input id="igPass" name="ig_password" type="password" autocomplete="current-password" placeholder="••••••••" /></div>
                 </form>
 
-                <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+                <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
                   <button id="btnSaveCreds" type="button" class="btn-pill black">🔐 Guardar y Probar Acceso</button>
                   <button id="btnClearSessions" type="button" class="btn-pill outline">🧹 Reiniciar Sesiones</button>
                 </div>
@@ -342,9 +257,9 @@
               <div id="credsMsg" style="margin-top:10px;font-size:13px;font-weight:700;color:var(--pink);"></div>
             </div>
 
-            <div class="box-card">
-              <strong style="font-size:17px;">Paso B · Analiza tu página automáticamente</strong>
-              <p style="font-size:13px;color:var(--muted);margin-top:4px;">Pega el enlace o @usuario de la página que conectaste. Trimix analiza tu rubro, extrae tu identidad y redacta tus flyers.</p>
+            <div class="wb-col">
+              <strong class="wb-col-title">Paso B · Analiza tu página automáticamente</strong>
+              <p class="wb-col-desc">Pega el enlace o @usuario de la página que conectaste. Trimix analiza tu rubro, extrae tu identidad y redacta tus flyers.</p>
 
               <div class="form-grid">
                 <div class="field">
@@ -361,7 +276,7 @@
                 <div class="field"><label>WhatsApp de contacto</label><input id="anWa" type="text" placeholder="+56 9 1234 5678" /></div>
               </div>
 
-              <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;">
+              <div style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap;">
                 <button id="btnAnalyze" class="btn-pill pink-grad">✨ Analizar Página y Crear Diseño</button>
               </div>
               <div id="analyzeResult" style="margin-top:14px;font-size:13.5px;font-weight:600;color:#27272a;"></div>
@@ -372,20 +287,20 @@
         <!-- PASO 2: VISTA PREVIA Y PUBLICACIÓN (3 HISTORIAS + 1 REEL) -->
         <div id="spanel-generar" class="spanel">
           <div class="two-col">
-            <div class="box-card">
-              <strong style="font-size:18px;">Tu Lote Diario: 3 Historias + 1 Video Reel / Feed</strong>
-              <p style="font-size:13px;color:var(--muted);margin-top:4px;">Según tu plan contratado, genera vista previa gratuita o publica automáticamente en tus redes conectadas.</p>
+            <div class="wb-col">
+              <strong class="wb-col-title">Tu Lote Diario: 3 Historias + 1 Video Reel / Feed</strong>
+              <p class="wb-col-desc">Según tu plan contratado, genera una vista previa gratuita o publica automáticamente en tus redes conectadas.</p>
               <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;">
                 <button id="btnPreview" class="btn-pill outline">🎨 Generar Vista Previa Gratis</button>
                 <button id="btnPublish" class="btn-pill pink-grad">🚀 Publicar 3 Historias + 1 Reel</button>
               </div>
-              <div id="jobStatusLine" style="margin-top:12px;font-size:13px;font-weight:800;color:var(--pink);">Listo para crear tu lote.</div>
+              <div id="jobStatusLine" style="margin-top:14px;font-size:13px;font-weight:700;color:var(--pink);">Listo para crear tu lote.</div>
               <div id="consoleBox" class="status-feed">Aquí verás el progreso paso a paso...</div>
             </div>
 
-            <div class="box-card">
-              <strong style="font-size:18px;">Piloto Automático Diario</strong>
-              <p style="font-size:13px;color:var(--muted);margin-top:4px;">Disponible desde <strong>Plan Pro Viral</strong> y <strong>Full 360°</strong>. Sube tus 3 Historias + 1 Reel cada día a la hora elegida.</p>
+            <div class="wb-col">
+              <strong class="wb-col-title">Piloto Automático Diario</strong>
+              <p class="wb-col-desc">Disponible desde <strong>Plan Pro Viral</strong> y <strong>Full 360°</strong>. Sube tus 3 Historias + 1 Reel cada día a la hora elegida.</p>
               <div class="form-grid">
                 <div class="field">
                   <label>Publicación diaria</label>
@@ -396,7 +311,7 @@
                 </div>
                 <div class="field"><label>Hora diaria (Chile)</label><input id="schedTime" type="time" value="11:00" /></div>
               </div>
-              <div style="margin-top:14px;">
+              <div style="margin-top:16px;">
                 <button id="btnSaveSchedule" class="btn-pill black">💾 Guardar Horario Diario</button>
               </div>
               <div id="schedMsg" style="margin-top:10px;font-size:13px;font-weight:700;"></div>
@@ -408,8 +323,9 @@
 
         <!-- PASO 3: PERSONALIZAR MARCA -->
         <div id="spanel-marca" class="spanel">
-          <div class="box-card">
-            <strong style="font-size:18px;">Identidad Visual de tu Marca</strong>
+          <div style="border:1px solid var(--border);border-radius:var(--radius-md);padding:26px 28px;background:var(--surface);">
+            <strong class="wb-col-title">Identidad Visual de tu Marca</strong>
+            <p class="wb-col-desc">Personaliza nombre, paleta y logotipo aplicados en tus flyers y Reels.</p>
             <div class="form-grid">
               <div class="field"><label>Nombre comercial</label><input id="mName" type="text" /></div>
               <div class="field"><label>Frase destacada superior</label><input id="mBadge" type="text" /></div>
@@ -427,7 +343,7 @@
               </div>
               <div class="field"><label>Subir tu Logo (PNG/JPG)</label><input id="mLogoFile" type="file" accept="image/*" /></div>
             </div>
-            <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
+            <div style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap;">
               <button id="btnSaveBrand" class="btn-pill pink-grad">💾 Guardar Cambios</button>
               <button id="btnNewBrand" class="btn-pill outline">➕ Agregar Otra Marca</button>
             </div>
@@ -438,34 +354,148 @@
     </div>
   </section>
 
-  <!-- APP ANDROID DESCARGABLE (COMO EN ZARATE) -->
-  <section class="section-band" id="android-app" style="padding:54px 22px;background:linear-gradient(135deg,#fdf2f8 0%,#ede9fe 52%,#e0f2fe 100%);">
-    <div style="max-width:1160px;margin:0 auto;display:grid;grid-template-columns:1.15fr auto;gap:28px;align-items:center;">
+  <!-- PLANES COMERCIALES — MATRIZ LIMPIA ESTILO GITHUB PRICING -->
+  <section class="section-band" id="planes">
+    <div class="section-head">
+      <h2>Nuestros Planes <span>Trimix</span></h2>
+      <div style="font-size:14px;font-weight:600;color:var(--muted);">Elige según las redes que quieras automatizar · Cambia o cancela cuando quieras</div>
+    </div>
+
+    <div class="plans-grid-3">
+      <!-- PLAN 1: STARTER -->
+      <article class="plan-col">
+        <div>
+          <div class="plan-tier-meta">
+            <strong style="font-size:20px;">Impulso</strong>
+            <span class="blk-tag">1 Red Meta</span>
+          </div>
+          <div class="plan-price-line">$19.990 <small>CLP / mes</small></div>
+
+          <div class="plan-3d-stage">
+            <div class="plan-stack-3d">
+              <div class="mini-flyer-3d mf-back"></div>
+              <div class="mini-flyer-3d mf-front">
+                <span class="mf-pill">1 RED SOCIAL</span>
+                <div>
+                  <strong style="font-size:16px;display:block;">Plan Impulso</strong>
+                  <span style="font-size:11.5px;color:var(--muted);">36 Historias + 12 Flyers / mes</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <ul class="plan-feats">
+            <li>Conecta <strong>1 red Meta</strong> (Instagram o Facebook)</li>
+            <li>Análisis automático de tu perfil o página</li>
+            <li>12 lotes al mes (3 Historias + 1 Flyer 4:5 por lote)</li>
+            <li>Publicación directa en 1 clic por Meta OAuth</li>
+          </ul>
+        </div>
+        <div class="plan-foot">
+          <button class="btn-pill black btn-choose-plan" data-plan="starter" style="width:100%;justify-content:center;">Elegir Plan Impulso →</button>
+        </div>
+      </article>
+
+      <!-- PLAN 2: PRO VIRAL -->
+      <article class="plan-col featured">
+        <div>
+          <div class="plan-tier-meta">
+            <strong style="font-size:20px;color:var(--pink);">Pro Viral</strong>
+            <span class="blk-tag pink">Más popular</span>
+          </div>
+          <div class="plan-price-line">$34.990 <small>CLP / mes</small></div>
+
+          <div class="plan-3d-stage">
+            <div class="plan-stack-3d">
+              <div class="mini-flyer-3d mf-back"></div>
+              <div class="mini-flyer-3d mf-mid"></div>
+              <div class="mini-flyer-3d mf-front" style="border-color:var(--pink);">
+                <span class="mf-pill">2 REDES + VIDEO REELS</span>
+                <div>
+                  <strong style="font-size:16px;display:block;color:var(--pink);">Plan Pro Viral</strong>
+                  <span style="font-size:11.5px;color:var(--muted);">90 Historias + 30 Reels MP4 / mes</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <ul class="plan-feats">
+            <li><strong>Meta Business Suite</strong> o <strong>2 redes</strong> (Facebook + Instagram)</li>
+            <li><strong>3 Historias + 1 Video Reel MP4 diarios</strong> (30 lotes/mes)</li>
+            <li>Programación automática diaria a la hora que elijas</li>
+            <li>Análisis profundo + estilo Rosado &amp; 3D v2.5</li>
+          </ul>
+        </div>
+        <div class="plan-foot">
+          <button class="btn-pill pink-grad btn-choose-plan" data-plan="pro" style="width:100%;justify-content:center;">Activar Plan Pro →</button>
+        </div>
+      </article>
+
+      <!-- PLAN 3: AGENCY FULL 360 -->
+      <article class="plan-col">
+        <div>
+          <div class="plan-tier-meta">
+            <strong style="font-size:20px;">Full 360°</strong>
+            <span class="blk-tag">Hasta 5 Marcas</span>
+          </div>
+          <div class="plan-price-line">$59.990 <small>CLP / mes</small></div>
+
+          <div class="plan-3d-stage">
+            <div class="plan-stack-3d">
+              <div class="mini-flyer-3d mf-back" style="background:#dbeafe;"></div>
+              <div class="mini-flyer-3d mf-mid" style="background:#fce7f3;"></div>
+              <div class="mini-flyer-3d mf-front" style="background:#0d1117;color:#fff;">
+                <span class="mf-pill">META · FB + IG</span>
+                <div>
+                  <strong style="font-size:16px;display:block;">Full 360°</strong>
+                  <span style="font-size:11.5px;color:#f472b6;">Multi-Marca · Ilimitado</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <ul class="plan-feats">
+            <li><strong>Ecosistema Meta completo:</strong> Facebook + Instagram + Business Suite</li>
+            <li><strong>Hasta 5 marcas o negocios</strong> desde una sola cuenta</li>
+            <li>Historias, Flyers 4:5 y <strong>Video Reels MP4 ilimitados</strong></li>
+            <li>Automatización diaria en Facebook e Instagram a la vez</li>
+          </ul>
+        </div>
+        <div class="plan-foot">
+          <button class="btn-pill black btn-choose-plan" data-plan="agency" style="width:100%;justify-content:center;">Elegir Full 360° →</button>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <!-- APP ANDROID DESCARGABLE -->
+  <section class="android-band" id="android-app">
+    <div class="android-grid">
       <div>
-        <span class="blk-tag pink">PRONTO EN GOOGLE PLAY · DESCARGA DIRECTA ANDROID (.APK)</span>
-        <h2 style="font-size:clamp(28px,4vw,40px);font-weight:900;margin-top:12px;letter-spacing:-0.8px;">Descarga Trimix en tu celular Android</h2>
-        <p style="margin-top:10px;font-size:15px;line-height:1.55;color:#27272a;max-width:640px;">Inicia sesión con Google, Apple o tu correo, conecta tu cuenta de Meta (Instagram y Facebook), analiza tu marca y publica <strong>3 Historias + 1 Video Reel</strong> en un toque desde tu teléfono.</p>
-        <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:20px;align-items:center;">
-          <a id="btnDlAndroid" class="btn-pill pink-grad" href="/descargar-android?src=web" download="Trimix-Android.apk">📱 DESCARGAR APP ANDROID (.APK) →</a>
-          <span style="font-size:12.5px;font-weight:800;color:#52525b;">v1.0 · Android 7+ · Sincronizada con tu cuenta</span>
+        <span class="blk-tag pink">Pronto en Google Play · Descarga Directa Android (.APK)</span>
+        <h2 style="font-size:clamp(28px,3.6vw,38px);font-weight:850;margin-top:12px;letter-spacing:-0.03em;">Descarga Trimix en tu celular Android</h2>
+        <p style="margin-top:10px;font-size:15.5px;line-height:1.58;color:#27272a;max-width:640px;">Inicia sesión con Google, Apple o tu correo, conecta tu cuenta de Meta (Instagram y Facebook), analiza tu marca y publica <strong>3 Historias + 1 Video Reel</strong> en un toque desde tu teléfono.</p>
+        <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:22px;align-items:center;">
+          <a id="btnDlAndroid" class="btn-pill pink-grad" href="/descargar-android?src=web" download="Trimix-Android.apk">📱 Descargar App Android (.APK) →</a>
+          <span style="font-size:12.5px;font-weight:600;color:var(--muted);">v1.0 · Android 7+ · Sincronizada con tu cuenta</span>
         </div>
       </div>
-      <img src="/assets/trimix-symbol.png" alt="App Android Trimix" style="width:142px;height:142px;filter:drop-shadow(0 22px 32px rgba(236,72,153,0.38));" />
+      <img src="/assets/trimix-symbol.png" alt="App Android Trimix" style="width:132px;height:132px;filter:drop-shadow(0 18px 28px rgba(236,72,153,0.32));" />
     </div>
   </section>
 
   <!-- MODAL CUENTA / PLANES / MERCADO PAGO / GOOGLE & APPLE -->
   <div id="authModal" class="modal-backdrop">
-    <div class="modal-box" style="max-width:480px;max-height:92vh;overflow-y:auto;">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong style="font-size:21px;font-weight:900;">Tu Cuenta Trimix</strong>
-        <button id="btnCloseAuth" class="pill-nav" style="padding:4px 12px;">✕</button>
+    <div class="modal-box" style="max-width:460px;max-height:92vh;overflow-y:auto;">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;border-bottom:1px solid var(--border);">
+        <strong style="font-size:18px;font-weight:800;">Tu Cuenta Trimix</strong>
+        <button id="btnCloseAuth" class="pill-nav" style="padding:3px 10px;">✕</button>
       </div>
       <div id="authUserBox" style="margin-top:12px;"></div>
 
       <div id="authLoggedOutForms">
         <p style="font-size:13px;color:var(--muted);margin-top:8px;">Ingresa con Google, Apple o tu correo. Tienes <strong>10 días gratis</strong> para probar el analizador y vistas previas sin tarjeta.</p>
-        <div style="display:flex;flex-direction:column;gap:9px;margin-top:14px;">
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px;">
           <button id="btnGoogleAuth" type="button" class="btn-pill outline" style="justify-content:center;width:100%;">
             <span style="font-weight:900;color:#ea4335;">G</span> Continuar con Google
           </button>
@@ -473,8 +503,8 @@
              Continuar con Apple
           </button>
         </div>
-        <div style="text-align:center;font-size:11.5px;font-weight:800;color:var(--muted);margin:14px 0 6px;">O CON TU CORREO ELECTRÓNICO</div>
-        <div class="form-grid" style="grid-template-columns:1fr;">
+        <div style="text-align:center;font-size:11.5px;font-weight:700;color:var(--muted);margin:14px 0 6px;">O CON TU CORREO ELECTRÓNICO</div>
+        <div class="form-grid" style="grid-template-columns:1fr;margin-top:8px;">
           <div class="field"><label>Nombre (al registrarte)</label><input id="authName" type="text" placeholder="Tu nombre o empresa" /></div>
           <div class="field"><label>Correo electrónico</label><input id="authEmail" type="email" placeholder="tu@correo.com" /></div>
           <div class="field"><label>Contraseña</label><input id="authPass" type="password" placeholder="Mínimo 6 caracteres" /></div>
@@ -486,12 +516,12 @@
       </div>
 
       <div id="authLoggedInPanel" style="display:none;margin-top:14px;">
-        <div class="box-card" style="padding:16px;">
+        <div style="padding:14px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-subtle);">
           <div id="accountPlanSummary" style="font-size:13.5px;line-height:1.5;"></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
-            <a class="btn-pill outline" href="/descargar-android?src=perfil" download="Trimix-Android.apk" style="padding:9px 14px;font-size:11.5px;">📱 Descargar APK Android</a>
-            <button id="btnCancelSub" type="button" class="btn-pill outline" style="padding:9px 14px;font-size:11.5px;display:none;">Cancelar renovación</button>
-            <button id="btnDeleteAccount" type="button" class="pill-nav" style="border-color:#ef4444;color:#ef4444;font-size:11px;">Eliminar mi cuenta</button>
+            <a class="btn-pill outline" href="/descargar-android?src=perfil" download="Trimix-Android.apk" style="padding:8px 12px;font-size:12px;">📱 Descargar APK Android</a>
+            <button id="btnCancelSub" type="button" class="btn-pill outline" style="padding:8px 12px;font-size:12px;display:none;">Cancelar renovación</button>
+            <button id="btnDeleteAccount" type="button" class="pill-nav" style="border-color:#ef4444;color:#ef4444;font-size:12px;">Eliminar mi cuenta</button>
           </div>
         </div>
         <div id="ordersHistoryBox" style="margin-top:12px;font-size:12.5px;color:var(--muted);"></div>
@@ -503,13 +533,13 @@
 
   <!-- MODAL CHECKOUT MERCADO PAGO -->
   <div id="checkoutModal" class="modal-backdrop">
-    <div class="modal-box" style="max-width:460px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong style="font-size:20px;font-weight:900;">Suscripción Mercado Pago</strong>
-        <button id="btnCloseCheckout" class="pill-nav" style="padding:4px 12px;">✕</button>
+    <div class="modal-box" style="max-width:450px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;border-bottom:1px solid var(--border);">
+        <strong style="font-size:18px;font-weight:800;">Suscripción Mercado Pago</strong>
+        <button id="btnCloseCheckout" class="pill-nav" style="padding:3px 10px;">✕</button>
       </div>
-      <div id="checkoutPlanDetails" style="margin-top:12px;padding:14px;border-radius:16px;background:var(--pink-soft);border:1px solid var(--pink);"></div>
-      <div style="display:flex;flex-direction:column;gap:10px;margin-top:16px;">
+      <div id="checkoutPlanDetails" style="margin-top:12px;padding:12px;border-radius:var(--radius-sm);background:var(--pink-soft);border-left:3px solid var(--pink);"></div>
+      <div style="display:flex;flex-direction:column;gap:8px;margin-top:16px;">
         <button id="btnPaySub" type="button" class="btn-pill pink-grad" style="justify-content:center;width:100%;">💳 Suscripción Mensual Automática →</button>
         <button id="btnPayOnce" type="button" class="btn-pill black" style="justify-content:center;width:100%;">🧾 Pago Único por 1 Mes →</button>
       </div>
@@ -520,7 +550,7 @@
   <!-- MODAL 2FA -->
   <div id="twoFaModal" class="modal-backdrop">
     <div class="modal-box">
-      <strong style="font-size:20px;font-weight:900;">🔐 Código de Seguridad</strong>
+      <strong style="font-size:18px;font-weight:800;">🔐 Código de Seguridad</strong>
       <p style="font-size:13.5px;color:var(--muted);margin-top:8px;">Tu red social solicitó un código de verificación temporal para completar la conexión.</p>
       <input id="twoFaInput" type="text" placeholder="123456" style="width:100%;margin-top:14px;font-size:22px;text-align:center;letter-spacing:5px;" />
       <div style="margin-top:14px;text-align:right;">
@@ -532,40 +562,44 @@
   <!-- MODAL INTEGRACIÓN DIRECTA EN VIVO (INSTAGRAM / FACEBOOK) -->
   <div id="connectModal" class="modal-backdrop">
     <div class="modal-box" style="max-width:620px;width:96%;padding:18px;max-height:94vh;overflow:auto;">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--border);">
         <div>
-          <strong id="connectModalTitle" style="font-size:19px;font-weight:900;">🔗 Conectar Plataforma</strong>
-          <div id="connectStatusText" style="font-size:12.5px;font-weight:700;color:var(--pink);margin-top:2px;">Abriendo ventana segura...</div>
+          <strong id="connectModalTitle" style="font-size:17px;font-weight:800;">🔗 Conectar Plataforma</strong>
+          <div id="connectStatusText" style="font-size:12.5px;font-weight:600;color:var(--pink);margin-top:2px;">Abriendo ventana segura...</div>
         </div>
-        <button id="btnCloseConnectModal" type="button" class="pill-nav" style="padding:5px 12px;">✕ Cerrar</button>
+        <button id="btnCloseConnectModal" type="button" class="pill-nav" style="padding:4px 10px;">✕ Cerrar</button>
       </div>
 
-      <form autocomplete="on" onsubmit="return false;" style="margin-top:10px;padding:10px;border-radius:14px;background:var(--pink-soft);border:1px solid var(--pink);display:flex;gap:8px;flex-wrap:wrap;align-items:end;">
-        <div class="field" style="flex:1;min-width:140px;margin:0;"><label style="font-size:11px;">Usuario / Correo</label><input id="connectAutoUser" type="text" autocomplete="username" placeholder="@usuario o correo" style="padding:8px 10px;font-size:13px;" /></div>
-        <div class="field" style="flex:1;min-width:140px;margin:0;"><label style="font-size:11px;">Contraseña (se recordará)</label><input id="connectAutoPass" type="password" autocomplete="current-password" placeholder="••••••••" style="padding:8px 10px;font-size:13px;" /></div>
-        <button id="btnConnectAutoSubmit" type="button" class="btn-pill pink-grad" style="padding:9px 14px;font-size:12px;">⚡ Entrar y Recordar</button>
+      <form autocomplete="on" onsubmit="return false;" style="margin-top:10px;padding:10px;border-radius:var(--radius-sm);background:var(--pink-soft);border:1px solid rgba(236,72,153,0.3);display:flex;gap:8px;flex-wrap:wrap;align-items:end;">
+        <div class="field" style="flex:1;min-width:140px;margin:0;"><label style="font-size:11px;">Usuario / Correo</label><input id="connectAutoUser" type="text" autocomplete="username" placeholder="@usuario o correo" style="padding:7px 10px;font-size:13px;" /></div>
+        <div class="field" style="flex:1;min-width:140px;margin:0;"><label style="font-size:11px;">Contraseña (se recordará)</label><input id="connectAutoPass" type="password" autocomplete="current-password" placeholder="••••••••" style="padding:7px 10px;font-size:13px;" /></div>
+        <button id="btnConnectAutoSubmit" type="button" class="btn-pill pink-grad" style="padding:8px 12px;font-size:12px;">⚡ Entrar y Recordar</button>
       </form>
 
-      <div id="connectViewportWrap" tabindex="0" style="margin-top:10px;border-radius:16px;overflow:hidden;border:2px solid var(--ink);background:#111827;position:relative;cursor:pointer;outline:none;display:flex;justify-content:center;align-items:center;min-height:360px;">
+      <div id="connectViewportWrap" tabindex="0" style="margin-top:10px;border-radius:var(--radius-sm);overflow:hidden;border:1px solid var(--border-strong);background:#0d1117;position:relative;cursor:pointer;outline:none;display:flex;justify-content:center;align-items:center;min-height:360px;">
         <img id="connectFrameImg" alt="Ventana de plataforma" style="display:block;max-width:100%;max-height:56vh;width:auto;height:auto;user-select:none;" />
-        <div id="connectLoadingOverlay" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:13px;background:rgba(17,24,39,0.72);">Cargando ventana oficial...</div>
+        <div id="connectLoadingOverlay" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:13px;background:rgba(13,17,23,0.72);">Cargando ventana oficial...</div>
       </div>
 
       <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-        <input id="connectTypeInput" type="text" placeholder="Escribe aquí para enviar texto o código 2FA a la ventana..." style="flex:1;min-width:180px;padding:8px 10px;font-size:12.5px;" />
-        <button id="btnConnectSendText" type="button" class="pill-nav" style="padding:7px 12px;">Escribir</button>
-        <button id="btnConnectEnter" type="button" class="pill-nav" style="padding:7px 10px;">↵ Enter</button>
-        <button id="btnConnectScroll" type="button" class="pill-nav" style="padding:7px 10px;">↓ Bajar</button>
+        <input id="connectTypeInput" type="text" placeholder="Escribe aquí para enviar texto o código 2FA a la ventana..." style="flex:1;min-width:180px;padding:7px 10px;font-size:12.5px;" />
+        <button id="btnConnectSendText" type="button" class="pill-nav">Escribir</button>
+        <button id="btnConnectEnter" type="button" class="pill-nav">↵ Enter</button>
+        <button id="btnConnectScroll" type="button" class="pill-nav">↓ Bajar</button>
       </div>
     </div>
   </div>
 
   <footer class="footer">
-    <img src="/assets/trimix-symbol.png" alt="Trimix" style="width:44px;height:44px;margin-bottom:8px;" />
-    <div style="font-weight:800;font-size:14px;">Trimix — Plataforma Creativa Autónoma para Redes Sociales</div>
-    <div style="margin-top:10px;font-size:12.5px;">
-      <a href="/privacidad.html">Política de Privacidad</a>
-      <a href="/terminos.html">Términos de Uso</a>
+    <div class="footer-inner">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <img src="/assets/trimix-symbol.png" alt="Trimix" style="width:28px;height:28px;" />
+        <span style="color:#f0f6fc;font-weight:700;">Trimix — Plataforma Creativa Autónoma para Redes Sociales</span>
+      </div>
+      <div>
+        <a href="/privacidad.html">Política de Privacidad</a>
+        <a href="/terminos.html">Términos de Uso</a>
+      </div>
     </div>
   </footer>
 
