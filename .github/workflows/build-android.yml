@@ -38,6 +38,23 @@ jobs:
           dart run flutter_launcher_icons
           flutter test
 
+      - name: Configure Android Release Keystore (if configured)
+        working-directory: mobile_flutter/android
+        env:
+          TRIMIX_KEYSTORE_BASE64: ${{ secrets.TRIMIX_KEYSTORE_BASE64 }}
+          TRIMIX_KEYSTORE_PASSWORD: ${{ secrets.TRIMIX_KEYSTORE_PASSWORD }}
+          TRIMIX_KEY_ALIAS: ${{ secrets.TRIMIX_KEY_ALIAS }}
+          TRIMIX_KEY_PASSWORD: ${{ secrets.TRIMIX_KEY_PASSWORD }}
+        run: |
+          if [ -n "$TRIMIX_KEYSTORE_BASE64" ] && [ -n "$TRIMIX_KEYSTORE_PASSWORD" ]; then
+            printf '%s' "$TRIMIX_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > app/trimix-release.jks
+            printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=trimix-release.jks\n' \
+              "$TRIMIX_KEYSTORE_PASSWORD" "$TRIMIX_KEY_PASSWORD" "${TRIMIX_KEY_ALIAS:-trimix}" > key.properties
+            echo "Release keystore configured cleanly."
+          else
+            echo "::warning::TRIMIX_KEYSTORE_BASE64 secret not set; falling back to ephemeral debug signing."
+          fi
+
       - name: Build Android App Bundle (.aab) & APK
         working-directory: mobile_flutter
         run: |
