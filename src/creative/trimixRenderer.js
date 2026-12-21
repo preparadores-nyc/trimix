@@ -756,11 +756,37 @@ async function generateTrimixBatch({ brand, outDir, batchId, dayOffset = 0, incl
   return manifest;
 }
 
+async function renderBrandKitAsset(kind, outPath) {
+  const symbolPath = path.join(__dirname, '..', '..', 'docs', 'assets', 'trimix-symbol.png');
+  const symbolB64 = fs.existsSync(symbolPath) ? fs.readFileSync(symbolPath).toString('base64') : '';
+  const isCover = kind === 'cover';
+  const viewport = isCover ? { width: 1640, height: 624 } : { width: 1024, height: 1024 };
+  const html = isCover
+    ? `<!doctype html><html><head><style>*{box-sizing:border-box;margin:0;padding:0}html,body{width:1640px;height:624px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:#0d1117;color:#f0f6fc}.canvas{position:relative;width:1640px;height:624px;background:radial-gradient(circle at 76% 42%,rgba(236,72,153,.34) 0%,rgba(139,92,246,.2) 38%,transparent 66%),radial-gradient(circle at 18% 18%,rgba(6,182,212,.2) 0%,transparent 46%),linear-gradient(125deg,#0d1117 0%,#131926 55%,#1c1028 100%);display:flex;align-items:center;justify-content:center;padding:48px 180px}.grid-lines{position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(rgba(255,255,255,.03) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.03) 1px,transparent 1px);background-size:64px 64px}.safe-stage{position:relative;z-index:2;width:100%;display:grid;grid-template-columns:1.25fr .75fr;gap:48px;align-items:center}.eyebrow{display:inline-flex;align-items:center;gap:10px;font-size:16px;font-weight:700;color:#f472b6;letter-spacing:.6px;text-transform:uppercase;margin-bottom:18px}.eyebrow-dot{width:10px;height:10px;border-radius:50%;background:#ec4899;box-shadow:0 0 0 6px rgba(236,72,153,.22)}.brand-row{display:flex;align-items:center;gap:16px;margin-bottom:14px}.brand-row img{width:54px;height:54px;filter:drop-shadow(0 8px 20px rgba(236,72,153,.4))}.brand-name{font-size:28px;font-weight:900;letter-spacing:2px;text-transform:uppercase;color:#fff}.brand-name span{color:#f472b6;font-weight:600}h1{font-size:56px;font-weight:850;line-height:1.06;letter-spacing:-1.6px;color:#fff}h1 span{background:linear-gradient(110deg,#f43f5e 0%,#ec4899 50%,#a78bfa 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent}.lead{margin-top:16px;font-size:21px;line-height:1.45;color:#cbd5e1;max-width:680px}.metrics{margin-top:28px;padding-top:18px;border-top:1px solid rgba(255,255,255,.14);display:flex;gap:28px;align-items:center}.metric strong{display:block;font-size:17px;color:#fff;font-weight:800}.metric span{display:block;font-size:13.5px;color:#94a3b8;margin-top:2px}.v-sep{width:1px;height:34px;background:rgba(255,255,255,.14)}.right-visual{position:relative;display:flex;align-items:center;justify-content:center;height:420px}.glow-ring{position:absolute;width:340px;height:340px;border-radius:50%;border:1px solid rgba(236,72,153,.28);background:radial-gradient(circle,rgba(236,72,153,.26) 0%,rgba(139,92,246,.14) 52%,transparent 74%)}.emblem-main{width:290px;height:290px;object-fit:contain;position:relative;z-index:2;filter:drop-shadow(0 28px 46px rgba(236,72,153,.42))}.mini-badge{position:absolute;z-index:3;background:rgba(13,17,23,.92);border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:10px 16px;font-size:15px;font-weight:700;color:#f8fafc;box-shadow:0 14px 32px rgba(0,0,0,.35)}.mb-top{top:28px;right:12px;border-left:3px solid #ec4899}.mb-bot{bottom:28px;left:8px;border-left:3px solid #06b6d4}</style></head><body><div class="canvas"><div class="grid-lines"></div><div class="safe-stage"><div><div class="brand-row"><img src="data:image/png;base64,${symbolB64}" alt="Trimix"/><div class="brand-name">TRIMIX <span>STUDIO</span></div></div><div class="eyebrow"><span class="eyebrow-dot"></span>Motor 3D v2.5 · Meta OAuth Oficial</div><h1>Tu marketing social en <span>piloto automático</span></h1><p class="lead">Analizamos tu negocio y publicamos contenido visual moderno todos los días en Facebook e Instagram.</p><div class="metrics"><div class="metric"><strong>3 Historias Diarias</strong><span>Formato vertical 9:16</span></div><div class="v-sep"></div><div class="metric"><strong>1 Video Reel MP4</strong><span>Animado para tu Feed</span></div><div class="v-sep"></div><div class="metric"><strong>trimix-production.up.railway.app</strong><span>Pruébalo 10 días gratis</span></div></div></div><div class="right-visual"><div class="glow-ring"></div><div class="mini-badge mb-top">⚡ 3 Historias + 1 Reel al día</div><img class="emblem-main" src="data:image/png;base64,${symbolB64}" alt="Trimix 3D"/><div class="mini-badge mb-bot">🔒 Meta Business · IG &amp; FB</div></div></div></div></body></html>`
+    : `<!doctype html><html><body style="margin:0;width:1024px;height:1024px;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 48%,#ffffff 0%,#fff0f7 58%,#fce7f3 100%);overflow:hidden;"><div style="position:relative;width:740px;height:740px;display:flex;align-items:center;justify-content:center;"><div style="position:absolute;inset:60px;border-radius:50%;background:radial-gradient(circle,rgba(236,72,153,.22) 0%,rgba(139,92,246,.12) 60%,transparent 78%);filter:blur(26px);"></div><img src="data:image/png;base64,${symbolB64}" style="width:680px;height:680px;object-fit:contain;position:relative;filter:drop-shadow(0 22px 36px rgba(17,24,39,.16));"/></div></body></html>`;
+
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: detectChromiumExecutable(),
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
+  });
+  try {
+    const page = await browser.newPage({ viewport });
+    await page.setContent(html, { waitUntil: 'load', timeout: 20000 });
+    await page.screenshot({ path: outPath });
+  } finally {
+    await browser.close().catch(() => {});
+  }
+  return outPath;
+}
+
 module.exports = {
   PALETTES,
   detectChromiumExecutable,
   detectFfmpegPath,
   buildCreativeHtml,
   buildCaption,
-  generateTrimixBatch
+  generateTrimixBatch,
+  renderBrandKitAsset
 };

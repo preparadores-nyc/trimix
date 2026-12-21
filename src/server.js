@@ -31,6 +31,7 @@ const { listPlans, getPlan, recommendPlanForSelection, assertPlanAllowsAction } 
 const userStore = require('./auth/userStore');
 const mercadoPago = require('./billing/mercadoPago');
 const { analyzeConnectedPage } = require('./analyzer/pageAnalyzer');
+const { renderBrandKitAsset } = require('./creative/trimixRenderer');
 const { submitTwoFactorCode } = require('./rpa/socialPublisher');
 const connectSessions = require('./rpa/connectSessions');
 
@@ -119,6 +120,29 @@ function handleAndroidApkDownload(_req, res) {
   return res.redirect(302, ANDROID_APK_DOWNLOAD_URL);
 }
 app.get('/descargar-android', handleAndroidApkDownload);
+
+// Kit gráfico oficial para redes (Avatar circular 1024x1024 + Portada Facebook 1640x624)
+const BRAND_KIT_DIR = path.join(DATA_DIR, 'brand-kit');
+app.get('/assets/trimix-avatar-1024.png', async (_req, res) => {
+  try {
+    const p = path.join(BRAND_KIT_DIR, 'trimix-avatar-1024.png');
+    if (!fs.existsSync(p)) await renderBrandKitAsset('avatar', p);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.sendFile(p);
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
+  }
+});
+app.get('/assets/trimix-fb-cover-1640x624.png', async (_req, res) => {
+  try {
+    const p = path.join(BRAND_KIT_DIR, 'trimix-fb-cover-1640x624.png');
+    if (!fs.existsSync(p)) await renderBrandKitAsset('cover', p);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.sendFile(p);
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
+  }
+});
 app.get('/api/download/android', handleAndroidApkDownload);
 app.post('/api/events/app-download', (_req, res) => res.json({ ok: true }));
 
