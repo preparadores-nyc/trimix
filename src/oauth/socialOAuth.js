@@ -200,21 +200,45 @@ async function exchangeMetaCode({ code, redirectUri, cfg, includeInstagram = fal
   const expiresAt = new Date(Date.now() + expiresInSec * 1000).toISOString();
 
   const meRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me?fields=id,name&access_token=${encodeURIComponent(userToken)}`);
-  const fields = includeInstagram
-    ? 'id,name,access_token,instagram_business_account{id,username,profile_picture_url}'
-    : 'id,name,access_token';
-  const accRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me/accounts?fields=${fields}&limit=25&access_token=${encodeURIComponent(userToken)}`);
+  const fullFields = 'id,name,tasks,access_token,instagram_business_account{id,username,profile_picture_url}';
+  let accRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me/accounts?fields=${fullFields}&limit=50&access_token=${encodeURIComponent(userToken)}`);
+  if (!accRes.ok || accRes.data?.error) {
+    accRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me/accounts?fields=id,name,tasks,access_token&limit=50&access_token=${encodeURIComponent(userToken)}`);
+  }
 
   const rawPages = Array.isArray(accRes.data?.data) ? accRes.data.data : [];
-  const pages = rawPages.map((p) => ({
-    id: p.id,
-    name: p.name,
-    accessToken: p.access_token,
-    igAccountId: p.instagram_business_account?.id || null,
-    igUsername: p.instagram_business_account?.username ? `@${p.instagram_business_account.username.replace(/^@/, '')}` : ''
-  }));
+  const pages = rawPages.map((p) => {
+    const tasks = Array.isArray(p.tasks) ? p.tasks : [];
+    const canCreateContent = Boolean(p.access_token) && (!tasks.length || tasks.includes('CREATE_CONTENT') || tasks.includes('MANAGE'));
+    const hasInstagram = Boolean(p.instagram_business_account?.id);
+    const igUsername = p.instagram_business_account?.username ? `@${p.instagram_business_account.username.replace(/^@/, '')}` : '';
+    let statusCode = 'no_permission';
+    let statusReason = 'No sirve: sin permisos CREATE_CONTENT/MANAGE ni token de publicación.';
+    if (canCreateContent && hasInstagram) {
+      statusCode = 'ready_both';
+      statusReason = `Sirve completo (Facebook + Instagram ${igUsername})`;
+    } else if (canCreateContent) {
+      statusCode = 'fb_only';
+      statusReason = 'Sirve solo para Facebook (sin Instagram Profesional vinculado)';
+    }
+    return {
+      id: p.id,
+      name: p.name,
+      tasks,
+      accessToken: p.access_token || '',
+      igAccountId: p.instagram_business_account?.id || null,
+      igUsername,
+      canCreateContent,
+      eligible: canCreateContent,
+      statusCode,
+      statusReason
+    };
+  });
 
-  const primary = pages.find((p) => p.igAccountId) || pages[0] || null;
+  const primary = pages.find((p) => p.statusCode === 'ready_both')
+    || pages.find((p) => p.statusCode === 'fb_only')
+    || pages[0]
+    || null;
   return {
     userId: meRes.data?.id || '',
     userName: meRes.data?.name || 'Cuenta Meta',
@@ -239,23 +263,20 @@ async function handleOAuthCallback({ platform, query = {}, publicBaseUrl = '' })
 
   if (provider === 'meta' || provider === 'meta_ig') {
     const redirectUri = provider === 'meta_ig' ? cfg.metaViaIgRedirectUri : cfg.metaRedirectUri;
-    const meta = await exchangeMetaCode({ code, redirectUri, cfg, includeInstagram: provider === 'meta_ig' });
-    if (!meta.primary) {
-      throw new Error('Tu cuenta Meta no tiene páginas administradas aún. Crea una Página de Facebook o usa Instagram Login directo.');
-    }
+    const meta = await exchangeMetaCode({ code, redirectUri, cfg, includeInstagram: true });
 
     let summary = saveBrandOAuth(brandId, 'facebook', {
       userId: meta.userId,
       userName: meta.userName,
       userAccessToken: meta.userAccessToken,
-      pageId: meta.primary.id,
-      pageName: meta.primary.name,
-      pageAccessToken: meta.primary.accessToken,
+      pageId: meta.primary?.id || '',
+      pageName: meta.primary?.name || '',
+      pageAccessToken: meta.primary?.canCreateContent ? (meta.primary?.accessToken || '') : '',
       pages: meta.pages,
       expiresAt: meta.expiresAt
     });
 
-    if (meta.primary.igAccountId) {
+    if (meta.primary?.canCreateContent && meta.primary?.igAccountId) {
       summary = saveBrandOAuth(brandId, 'instagram', {
         mode: 'facebook_graph',
         accessToken: meta.primary.accessToken,
@@ -267,12 +288,10 @@ async function handleOAuthCallback({ platform, query = {}, publicBaseUrl = '' })
       });
     } else {
       summary = saveBrandOAuth(brandId, 'instagram', null);
-      if (platform === 'instagram') {
-        throw new Error(`Tu Página "${meta.primary.name}" se conectó, pero NO cumple aún el requisito de Instagram: no tiene una cuenta Instagram Profesional (Empresa o Creador) vinculada.`);
-      }
     }
 
-    return { ok: true, platform, brandId, channel, summary, accountLabel: meta.primary.igUsername || meta.primary.name };
+    const label = meta.primary?.igUsername || meta.primary?.name || meta.userName;
+    return { ok: true, platform, brandId, channel, summary, accountLabel: label };
   }
 
   if (provider === 'instagram_login') {

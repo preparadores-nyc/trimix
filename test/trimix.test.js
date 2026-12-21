@@ -215,6 +215,39 @@ test('Official OAuth Vault stores tokens securely, selects pages, and builds sta
   assert.equal(switched.instagram.oauthConnected, true);
   assert.equal(switched.instagram.oauthUsername, '@dos');
   assert.equal(switched.compatibility.overallStatus, 'ready');
+  assert.equal(switched.facebook.oauthPages[0].statusCode, 'ready_both');
+
+  // Usuario conectado por OAuth SIN páginas administradas -> debe informar incompatibilidad clara
+  saveBrandOAuth(brandId, 'facebook', {
+    userId: 'fb_nopage',
+    userName: 'Cuenta Sin Pagina',
+    userAccessToken: 'EAAG_USER_NO_PAGES',
+    pageId: '',
+    pageName: '',
+    pageAccessToken: '',
+    pages: []
+  });
+  saveBrandOAuth(brandId, 'instagram', null);
+  const noPageSummary = getBrandCredentialSummary(brandId);
+  assert.equal(noPageSummary.facebook.oauthUserConnected, true);
+  assert.equal(noPageSummary.facebook.oauthConnected, false);
+  assert.equal(noPageSummary.compatibility.overallStatus, 'incompatible');
+
+  // Página sin permisos de publicación -> debe marcarse como No sirve
+  saveBrandOAuth(brandId, 'facebook', {
+    userId: 'fb_u2',
+    userName: 'Usuario Parcial',
+    userAccessToken: 'EAAG_USER_2',
+    pageId: 'pg_noperm',
+    pageName: 'Pagina Solo Lectura',
+    pageAccessToken: '',
+    pages: [
+      { id: 'pg_noperm', name: 'Pagina Solo Lectura', tasks: ['ANALYZE'], accessToken: '' }
+    ]
+  });
+  const noPermSummary = getBrandCredentialSummary(brandId);
+  assert.equal(noPermSummary.facebook.oauthPages[0].statusCode, 'no_permission');
+  assert.equal(noPermSummary.compatibility.overallStatus, 'incompatible');
 
   const state = socialOAuth.signOAuthState({ platform: 'instagram', brandId, ownerId: 'guest', channel: 'web' });
   const verified = socialOAuth.verifyOAuthState(state);

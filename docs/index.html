@@ -168,8 +168,8 @@
         <div id="spanel-conectar" class="spanel active">
           <div class="two-col">
             <div class="wb-col">
-              <strong class="wb-col-title">Paso A · Conecta tu cuenta Meta</strong>
-              <p class="wb-col-desc">Autoriza Instagram o Facebook en 1 clic mediante conexión oficial Meta OAuth. Trimix cifra y recuerda tu sesión de forma segura.</p>
+              <strong class="wb-col-title">Paso A · Conecta tu cuenta Meta por OAuth oficial</strong>
+              <p class="wb-col-desc">Autoriza Instagram o Facebook en 1 clic mediante Meta OAuth (sin ingresar contraseñas en Trimix). Detectamos tus Páginas y te indicamos cuáles sirven.</p>
 
               <div class="channel-grid">
                 <div class="ch-tile on" id="tile-ig">
@@ -179,8 +179,7 @@
                     <span>Historias, Reels y Fotos</span>
                   </label>
                   <div style="display:flex;flex-direction:column;gap:6px;">
-                    <button type="button" class="btn-pill pink-grad btn-direct-connect" data-platform="instagram" style="padding:7px 10px;font-size:12px;justify-content:center;width:100%;">Conectar Instagram</button>
-                    <button type="button" class="pill-nav btn-credential-connect" data-platform="instagram" style="padding:5px 8px;font-size:11.5px;justify-content:center;width:100%;">Acceso directo</button>
+                    <button type="button" class="btn-pill pink-grad btn-direct-connect" data-platform="instagram" style="padding:7px 10px;font-size:12px;justify-content:center;width:100%;">Conectar Instagram (OAuth)</button>
                   </div>
                 </div>
 
@@ -191,8 +190,7 @@
                     <span>Página de negocio</span>
                   </label>
                   <div style="display:flex;flex-direction:column;gap:6px;">
-                    <button type="button" class="btn-pill black btn-direct-connect" data-platform="facebook" style="padding:7px 10px;font-size:12px;justify-content:center;width:100%;">Conectar Facebook</button>
-                    <button type="button" class="pill-nav btn-credential-connect" data-platform="facebook" style="padding:5px 8px;font-size:11.5px;justify-content:center;width:100%;">Acceso directo</button>
+                    <button type="button" class="btn-pill black btn-direct-connect" data-platform="facebook" style="padding:7px 10px;font-size:12px;justify-content:center;width:100%;">Conectar Facebook (OAuth)</button>
                   </div>
                 </div>
               </div>
@@ -204,56 +202,29 @@
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;" id="connBadgesRow"></div>
 
               <div id="compatStatusBox" class="compat-box pending">
-                <strong id="compatHeadline">ℹ️ Conecta tu cuenta Meta para validar compatibilidad</strong>
-                <div id="compatDetail" style="margin-top:4px;color:var(--muted);">Autoriza Instagram Profesional y Facebook Página arriba para comprobar al instante si cumple los requisitos.</div>
+                <strong id="compatHeadline">ℹ️ Conecta tu cuenta Meta por OAuth para revisar tus Páginas</strong>
+                <div id="compatDetail" style="margin-top:4px;color:var(--muted);">Autoriza Instagram o Facebook arriba para comprobar al instante tus Páginas disponibles y cuáles sirven.</div>
                 <div id="compatChecklist" class="compat-check-list"></div>
               </div>
 
               <div id="metaRequirementsBox" class="req-box">
                 <strong>Requisitos de tu cuenta Meta (para 3 Historias + 1 Video Reel)</strong>
                 <ul>
-                  <li>✅ <strong>Facebook:</strong> usar una <strong>Página de negocio/marca</strong> (no perfil personal).</li>
+                  <li>✅ <strong>Conexión 100% OAuth:</strong> nunca te pediremos la contraseña de tu Facebook ni Instagram.</li>
+                  <li>✅ <strong>Facebook:</strong> usar una <strong>Página de negocio/marca</strong> (los perfiles personales sin Página no sirven).</li>
                   <li>✅ <strong>Instagram:</strong> cuenta en modo <strong>Profesional (Empresa o Creador)</strong> vinculada a tu Página de Facebook.</li>
                   <li>🎬 <strong>Qué sube cada envío:</strong> <strong>3 Historias (9:16)</strong> + <strong>1 Video Reel MP4 para tu Feed</strong>.</li>
                 </ul>
               </div>
 
-              <div id="metaPageSelectWrap" class="flat-rule-row" style="display:none;background:#f0fdf4;padding:10px 12px;border-radius:6px;border:1px solid #86efac;margin-top:12px;">
-                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                  <div class="field" style="flex:1;min-width:180px;margin:0;">
-                    <label style="font-size:11.5px;color:#166534;">Página Meta conectada por OAuth</label>
-                    <select id="metaPageSelect"></select>
-                  </div>
+              <div id="metaPageSelectWrap" class="flat-rule-row" style="display:none;background:#f8fafc;padding:12px;border-radius:8px;border:1px solid var(--border);margin-top:12px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <strong id="metaPagesHeader" style="font-size:12.5px;color:var(--ink);">Páginas detectadas en tu cuenta Facebook</strong>
                   <button id="btnDisconnectOAuth" type="button" class="pill-nav" style="font-size:12px;">Desvincular OAuth</button>
                 </div>
+                <div id="metaPagesList" style="display:flex;flex-direction:column;gap:8px;margin-top:10px;"></div>
+                <select id="metaPageSelect" style="margin-top:8px;display:none;"></select>
               </div>
-
-              <details id="manualCredsWrap" class="flat-rule-row" style="margin-top:12px;">
-                <summary style="cursor:pointer;font-size:13px;font-weight:700;color:var(--ink);">🔑 Ver / Editar contraseñas recordadas (opcional)</summary>
-
-                <form id="boxFbCreds" class="form-grid" autocomplete="on" onsubmit="return false;" style="margin-top:12px;">
-                  <div class="field"><label>📘 Correo o teléfono Facebook / Meta</label><input id="fbEmail" name="fb_username" type="text" autocomplete="username" placeholder="tu@correo.com" /></div>
-                  <div class="field"><label>Contraseña Facebook <span id="fbPassSavedTag" class="badge ok" style="display:none;margin-left:4px;font-size:10px;">✓ Recordada</span></label><input id="fbPass" name="fb_password" type="password" autocomplete="current-password" placeholder="••••••••" /></div>
-                  <div class="field" style="grid-column:1 / -1;"><label>Nombre de Página (déjalo vacío si usas perfil personal)</label><input id="fbPageName" type="text" placeholder="Opcional: Ej. Mi Tienda CL" /></div>
-                </form>
-
-                <form id="boxIgCreds" class="form-grid" autocomplete="on" onsubmit="return false;" style="margin-top:12px;">
-                  <div class="field"><label>📸 Usuario Instagram (@)</label><input id="igUser" name="ig_username" type="text" autocomplete="username" placeholder="@tu_instagram" /></div>
-                  <div class="field">
-                    <label>¿Cómo conectas tu Instagram?</label>
-                    <select id="igViaMeta">
-                      <option value="true">Vía Meta Suite (usa la clave FB arriba)</option>
-                      <option value="false">Directo con clave de Instagram (si no es Página)</option>
-                    </select>
-                  </div>
-                  <div class="field" id="igPassWrap" style="display:none;grid-column:1 / -1;"><label>Contraseña de Instagram <span id="igPassSavedTag" class="badge ok" style="display:none;margin-left:4px;font-size:10px;">✓ Recordada</span></label><input id="igPass" name="ig_password" type="password" autocomplete="current-password" placeholder="••••••••" /></div>
-                </form>
-
-                <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;">
-                  <button id="btnSaveCreds" type="button" class="btn-pill black">🔐 Guardar y Probar Acceso</button>
-                  <button id="btnClearSessions" type="button" class="btn-pill outline">🧹 Reiniciar Sesiones</button>
-                </div>
-              </details>
               <div id="credsMsg" style="margin-top:10px;font-size:13px;font-weight:700;color:var(--pink);"></div>
             </div>
 
@@ -555,37 +526,6 @@
       <input id="twoFaInput" type="text" placeholder="123456" style="width:100%;margin-top:14px;font-size:22px;text-align:center;letter-spacing:5px;" />
       <div style="margin-top:14px;text-align:right;">
         <button id="btnSend2FA" class="btn-pill pink-grad">Confirmar Código</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL INTEGRACIÓN DIRECTA EN VIVO (INSTAGRAM / FACEBOOK) -->
-  <div id="connectModal" class="modal-backdrop">
-    <div class="modal-box" style="max-width:620px;width:96%;padding:18px;max-height:94vh;overflow:auto;">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--border);">
-        <div>
-          <strong id="connectModalTitle" style="font-size:17px;font-weight:800;">🔗 Conectar Plataforma</strong>
-          <div id="connectStatusText" style="font-size:12.5px;font-weight:600;color:var(--pink);margin-top:2px;">Abriendo ventana segura...</div>
-        </div>
-        <button id="btnCloseConnectModal" type="button" class="pill-nav" style="padding:4px 10px;">✕ Cerrar</button>
-      </div>
-
-      <form autocomplete="on" onsubmit="return false;" style="margin-top:10px;padding:10px;border-radius:var(--radius-sm);background:var(--pink-soft);border:1px solid rgba(236,72,153,0.3);display:flex;gap:8px;flex-wrap:wrap;align-items:end;">
-        <div class="field" style="flex:1;min-width:140px;margin:0;"><label style="font-size:11px;">Usuario / Correo</label><input id="connectAutoUser" type="text" autocomplete="username" placeholder="@usuario o correo" style="padding:7px 10px;font-size:13px;" /></div>
-        <div class="field" style="flex:1;min-width:140px;margin:0;"><label style="font-size:11px;">Contraseña (se recordará)</label><input id="connectAutoPass" type="password" autocomplete="current-password" placeholder="••••••••" style="padding:7px 10px;font-size:13px;" /></div>
-        <button id="btnConnectAutoSubmit" type="button" class="btn-pill pink-grad" style="padding:8px 12px;font-size:12px;">⚡ Entrar y Recordar</button>
-      </form>
-
-      <div id="connectViewportWrap" tabindex="0" style="margin-top:10px;border-radius:var(--radius-sm);overflow:hidden;border:1px solid var(--border-strong);background:#0d1117;position:relative;cursor:pointer;outline:none;display:flex;justify-content:center;align-items:center;min-height:360px;">
-        <img id="connectFrameImg" alt="Ventana de plataforma" style="display:block;max-width:100%;max-height:56vh;width:auto;height:auto;user-select:none;" />
-        <div id="connectLoadingOverlay" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:13px;background:rgba(13,17,23,0.72);">Cargando ventana oficial...</div>
-      </div>
-
-      <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-        <input id="connectTypeInput" type="text" placeholder="Escribe aquí para enviar texto o código 2FA a la ventana..." style="flex:1;min-width:180px;padding:7px 10px;font-size:12.5px;" />
-        <button id="btnConnectSendText" type="button" class="pill-nav">Escribir</button>
-        <button id="btnConnectEnter" type="button" class="pill-nav">↵ Enter</button>
-        <button id="btnConnectScroll" type="button" class="pill-nav">↓ Bajar</button>
       </div>
     </div>
   </div>

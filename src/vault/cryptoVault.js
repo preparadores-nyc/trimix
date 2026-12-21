@@ -211,6 +211,34 @@ function clearBrandOAuth(brandId, platform = 'all') {
   return getBrandCredentialSummary(brandId, { includeOwnerHandles: true });
 }
 
+function classifyMetaPage(p = {}) {
+  const tasks = Array.isArray(p.tasks) ? p.tasks : [];
+  const hasPerm = p.canCreateContent !== undefined
+    ? Boolean(p.canCreateContent)
+    : (Boolean(p.accessToken) && (!tasks.length || tasks.includes('CREATE_CONTENT') || tasks.includes('MANAGE')));
+  const hasInstagram = Boolean(p.igAccountId);
+  const igUsername = p.igUsername ? `@${String(p.igUsername).replace(/^@/, '')}` : '';
+  let statusCode = 'no_permission';
+  let statusReason = 'No sirve: tu usuario no tiene permisos para publicar en esta Página.';
+  if (hasPerm && hasInstagram) {
+    statusCode = 'ready_both';
+    statusReason = `Sirve completo (Facebook + Instagram ${igUsername})`;
+  } else if (hasPerm) {
+    statusCode = 'fb_only';
+    statusReason = 'Sirve solo para Facebook (esta Página no tiene Instagram Profesional vinculado)';
+  }
+  return {
+    id: String(p.id || ''),
+    name: String(p.name || 'Página sin nombre'),
+    hasInstagram,
+    igUsername,
+    canCreateContent: hasPerm,
+    eligible: hasPerm,
+    statusCode,
+    statusReason
+  };
+}
+
 function selectMetaOAuthPage(brandId, pageId) {
   const vault = readVaultRaw();
   const cur = vault[brandId];
@@ -219,12 +247,13 @@ function selectMetaOAuthPage(brandId, pageId) {
   const chosen = oFb.pages.find((p) => p.id === pageId);
   if (!chosen) throw new Error('Página de Facebook no encontrada en la sesión OAuth.');
 
+  const info = classifyMetaPage(chosen);
   oFb.pageId = chosen.id;
   oFb.pageName = chosen.name;
-  oFb.pageAccessToken = chosen.accessToken;
+  oFb.pageAccessToken = info.canCreateContent ? (chosen.accessToken || '') : '';
   oFb.updatedAt = new Date().toISOString();
 
-  if (chosen.igAccountId) {
+  if (info.canCreateContent && chosen.igAccountId) {
     cur.oauth.instagram = {
       ...(cur.oauth.instagram || {}),
       mode: 'facebook_graph',
@@ -253,17 +282,21 @@ function evaluateMetaCompatibility(cur, brandId) {
   const oFb = cur?.oauth?.facebook || {};
   const oIg = cur?.oauth?.instagram || {};
 
-  const fbOAuthOn = Boolean(oFb.pageId && oFb.pageAccessToken);
+  const classifiedPages = Array.isArray(oFb.pages) ? oFb.pages.map(classifyMetaPage) : [];
+  const selectedPage = classifiedPages.find((p) => p.id === oFb.pageId) || null;
+  const fbUserConnected = Boolean(oFb.userAccessToken || oFb.pageAccessToken || oFb.accessToken);
+  const fbNoPages = Boolean(oFb.userAccessToken) && classifiedPages.length === 0;
+  const selectedNoPerm = Boolean(selectedPage && !selectedPage.canCreateContent);
+
+  const fbOAuthOn = Boolean(oFb.pageId && oFb.pageAccessToken && (!selectedPage || selectedPage.canCreateContent));
   const igOAuthOn = Boolean(oIg.accessToken && oIg.igUserId);
   const fbCredOn = Boolean((fb.email && fb.password) || hasSessionCookies(brandId, 'meta'));
   const igCredOn = Boolean((ig.username && ig.password) || hasSessionCookies(brandId, 'instagram'));
 
-  const fbOk = fbOAuthOn || fbCredOn;
-  const igOk = igOAuthOn || igCredOn;
-
   const requirements = [
-    'Facebook: debes usar una Página de Facebook de negocio/marca (los perfiles personales sin Página no permiten publicación automática oficial).',
-    'Instagram: tu cuenta debe ser Profesional (Empresa o Creador, cambio gratuito en la app de IG) y estar vinculada a tu Página de Facebook.',
+    'Conexión exclusiva vía Meta OAuth oficial (sin ingresar contraseñas de tus redes en Trimix).',
+    'Facebook: necesitas al menos 1 Página de negocio/marca donde tengas permiso de publicación (los perfiles personales sin Página no sirven).',
+    'Instagram: tu cuenta debe ser Profesional (Empresa o Creador) y estar vinculada a la Página de Facebook seleccionada.',
     'Formato garantizado: cada envío crea y sube 3 Historias (9:16) + 1 Video Reel MP4 para el Feed.'
   ];
 
@@ -271,49 +304,57 @@ function evaluateMetaCompatibility(cur, brandId) {
     {
       key: 'facebook_page',
       ok: fbOAuthOn,
-      level: fbOAuthOn ? 'ok' : (fbCredOn ? 'warn' : 'pending'),
+      level: fbOAuthOn ? 'ok' : (fbNoPages || selectedNoPerm ? 'error' : (fbCredOn ? 'warn' : 'pending')),
       label: 'Página de Facebook',
-      note: fbOAuthOn
-        ? `Compatible: Página "${oFb.pageName || 'Conectada'}" lista para Historias + Video Reel MP4.`
-        : (fbCredOn
-          ? 'Conectado con respaldo de clave. Recomendado vincular Página oficial por OAuth.'
-          : 'Pendiente: conecta tu Página de Facebook oficial en 1 clic.')
+      note: fbNoPages
+        ? `No sirve: la cuenta "${oFb.userName || 'Meta'}" no administra ninguna Página de Facebook. Crea una Página primero.`
+        : selectedNoPerm
+          ? `No sirve: "${selectedPage.name}" no te da permisos de publicación (CREATE_CONTENT/MANAGE).`
+          : fbOAuthOn
+            ? `Sirve: Página "${oFb.pageName || 'Conectada'}" lista para Historias + Video Reel MP4.`
+            : 'Pendiente: conecta tu cuenta de Facebook vía OAuth oficial para detectar tus Páginas.'
     },
     {
       key: 'instagram_pro',
       ok: igOAuthOn,
-      level: igOAuthOn ? 'ok' : (fbOAuthOn ? 'warn' : (igCredOn ? 'warn' : 'pending')),
+      level: igOAuthOn ? 'ok' : (fbOAuthOn || fbNoPages ? 'warn' : (igCredOn ? 'warn' : 'pending')),
       label: 'Instagram Profesional (Empresa / Creador)',
       note: igOAuthOn
-        ? `Compatible: ${oIg.username || 'Cuenta profesional'} vinculada para 3 Historias + 1 Video Reel MP4.`
-        : (fbOAuthOn
-          ? `La Página "${oFb.pageName || 'seleccionada'}" aún no tiene un Instagram Profesional vinculado (solo subirá a Facebook).`
-          : (igCredOn
-            ? 'Modo directo con clave: en cuentas personales Instagram Web solo sube Post/Reel, no Historias.'
-            : 'Pendiente: requiere Instagram Profesional vinculado a tu Página de Facebook.'))
+        ? `Sirve: ${oIg.username || 'Cuenta profesional'} vinculada para 3 Historias + 1 Video Reel MP4.`
+        : fbOAuthOn
+          ? `La Página "${oFb.pageName || 'seleccionada'}" no tiene un Instagram Profesional vinculado (sirve solo para Facebook).`
+          : 'Pendiente: requiere Instagram Profesional vinculado a tu Página de Facebook.'
     }
   ];
 
   let overallStatus = 'pending';
-  let headline = 'ℹ️ Conecta tu cuenta Meta para validar compatibilidad';
-  let detail = 'Autoriza Facebook e Instagram arriba para comprobar si cumplen con los requisitos de Historias + Reel MP4.';
+  let headline = 'ℹ️ Conecta tu cuenta Meta por OAuth para revisar tus Páginas';
+  let detail = 'Autoriza Facebook o Instagram arriba: detectaremos automáticamente tus Páginas y te diremos cuáles sirven o no sirven.';
 
-  if (fbOAuthOn && igOAuthOn) {
+  if (fbNoPages) {
+    overallStatus = 'incompatible';
+    headline = '❌ Tu cuenta de Facebook NO tiene Páginas administradas';
+    detail = `Conectaste "${oFb.userName || 'tu cuenta personal'}", pero no administra ninguna Página de Facebook. Un perfil personal sin Página NO sirve para publicar en piloto automático. Crea una Página en Facebook y vuelve a conectar.`;
+  } else if (selectedNoPerm) {
+    overallStatus = 'incompatible';
+    headline = `❌ La Página "${selectedPage.name}" NO sirve (sin permisos)`;
+    detail = 'Tu usuario no tiene permisos para crear publicaciones en esa Página. Elige otra Página de la lista arriba o pide acceso de Administrador.';
+  } else if (fbOAuthOn && igOAuthOn) {
     overallStatus = 'ready';
-    headline = '✅ Cuenta 100% compatible (Facebook + Instagram)';
-    detail = `Listo para subir 3 Historias + 1 Video Reel MP4 en "${oFb.pageName}" y ${oIg.username || 'tu Instagram Profesional'}.`;
+    headline = '✅ Página 100% compatible (Facebook + Instagram)';
+    detail = `Sirve para publicar 3 Historias + 1 Video Reel MP4 en "${oFb.pageName}" y ${oIg.username || 'tu Instagram Profesional'}.`;
   } else if (fbOAuthOn && !igOAuthOn) {
     overallStatus = 'partial';
-    headline = '⚠️ Compatible con Facebook · Falta Instagram Profesional';
-    detail = `La Página "${oFb.pageName}" SÍ cumple para Historias + Reel en Facebook, pero no tiene cuenta Instagram Profesional vinculada. Vincula tu IG Empresa/Creador a esa Página para publicar en ambos.`;
+    headline = '⚠️ Página compatible solo con Facebook · Falta Instagram Profesional';
+    detail = `La Página "${oFb.pageName}" SÍ sirve para Historias + Reel en Facebook, pero no tiene cuenta Instagram Profesional vinculada. Vincula tu IG Empresa/Creador a esa Página (o elige otra Página con IG) para publicar en ambos.`;
   } else if (!fbOAuthOn && igOAuthOn) {
     overallStatus = 'partial';
     headline = '⚠️ Instagram compatible · Falta Página de Facebook';
     detail = 'Tu Instagram Profesional está listo para Historias + Reel MP4. Conecta una Página de Facebook si deseas publicar en ambas redes.';
-  } else if (fbCredOn || igCredOn) {
-    overallStatus = 'partial';
-    headline = '⚠️ Conectado en modo respaldo (requiere cuenta Empresa/OAuth para total estabilidad)';
-    detail = 'Para subir 3 Historias + 1 Video Reel MP4 sin bloqueos en Facebook e Instagram, conecta tu Página + Instagram Profesional vía OAuth oficial.';
+  } else if (fbUserConnected) {
+    overallStatus = 'pending';
+    headline = 'ℹ️ Selecciona una Página de Facebook compatible';
+    detail = 'Revisa la lista de Páginas arriba y elige una marcada como compatible.';
   }
 
   return { overallStatus, headline, detail, checks, requirements };
@@ -335,20 +376,21 @@ function getBrandCredentialSummary(brandId, opts = {}) {
   const igHasOwnPass = Boolean(ig.password);
   const tkHasPass = Boolean(tk.password);
 
-  const fbOAuthOn = Boolean(oFb.pageAccessToken || oFb.userAccessToken || oFb.accessToken);
+  const classifiedPages = Array.isArray(oFb.pages) ? oFb.pages.map(classifyMetaPage) : [];
+  const fbUserConnected = Boolean(oFb.userAccessToken || oFb.pageAccessToken || oFb.accessToken);
+  const fbOAuthOn = Boolean(oFb.pageAccessToken || (fbUserConnected && classifiedPages.length > 0 && oFb.pageId));
   const igOAuthOn = Boolean(oIg.accessToken && oIg.igUserId);
   const tkOAuthOn = Boolean(oTk.accessToken);
 
   return {
     facebook: {
-      configured: Boolean(fbOAuthOn || (fb.email && fb.password)),
+      configured: Boolean(fbOAuthOn || fbUserConnected || (fb.email && fb.password)),
       oauthConnected: fbOAuthOn,
+      oauthUserConnected: fbUserConnected,
       oauthUserName: oFb.userName || '',
       oauthPageId: oFb.pageId || '',
       oauthPageName: oFb.pageName || '',
-      oauthPages: Array.isArray(oFb.pages)
-        ? oFb.pages.map((p) => ({ id: p.id, name: p.name, hasInstagram: Boolean(p.igAccountId), igUsername: p.igUsername || '' }))
-        : [],
+      oauthPages: classifiedPages,
       hasPassword: fbHasPass,
       maskedUser: maskUser(oFb.pageName || oFb.userName || fb.email),
       ...(revealHandles ? { email: fb.email || '' } : {}),
