@@ -55,6 +55,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
   List<dynamic> _brands = [];
   List<dynamic> _templates = [];
   List<dynamic> _templateCategories = [];
+  List<dynamic> _contentAngleOptions = [];
   String _tplCategory = 'all';
   String _tplFormat = 'story';
   String _tplQuery = '';
@@ -119,10 +120,12 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     try {
       final cfgR = await http.get(Uri.parse('$_apiBase/api/auth/config')).timeout(const Duration(seconds: 8));
       final plR = await http.get(Uri.parse('$_apiBase/api/plans')).timeout(const Duration(seconds: 8));
-      final tplR = await http.get(Uri.parse('$_apiBase/api/templates')).timeout(const Duration(seconds: 8));
+      final tplR = await http.get(Uri.parse('$_apiBase/api/templates'), headers: _headers()).timeout(const Duration(seconds: 8));
+      final angR = await http.get(Uri.parse('$_apiBase/api/content-angles')).timeout(const Duration(seconds: 8));
       final cfgJ = jsonDecode(cfgR.body) as Map<String, dynamic>;
       final plJ = jsonDecode(plR.body) as Map<String, dynamic>;
       final tplJ = jsonDecode(tplR.body) as Map<String, dynamic>;
+      final angJ = jsonDecode(angR.body) as Map<String, dynamic>;
       if (!mounted) return;
       setState(() {
         _authConfig = cfgJ;
@@ -130,6 +133,9 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
         if (tplJ['ok'] == true) {
           _templates = (tplJ['templates'] as List<dynamic>?) ?? [];
           _templateCategories = (tplJ['categories'] as List<dynamic>?) ?? [];
+        }
+        if (angJ['ok'] == true) {
+          _contentAngleOptions = (angJ['options'] as List<dynamic>?) ?? [];
         }
       });
     } catch (_) {}
@@ -318,8 +324,11 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                     child: OutlinedButton(
                       onPressed: () async {
                         final err = await _signInWithGoogle();
-                        if (err == null && ctx.mounted) Navigator.pop(ctx);
-                        else setS(() => errMsg = err ?? '');
+                        if (err == null && ctx.mounted) {
+                          Navigator.pop(ctx);
+                        } else {
+                          setS(() => errMsg = err ?? '');
+                        }
                       },
                       child: const Text('Continuar con Google'),
                     ),
@@ -331,8 +340,11 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                       style: FilledButton.styleFrom(backgroundColor: const Color(0xFF111827)),
                       onPressed: () async {
                         final err = await _signInWithApple();
-                        if (err == null && ctx.mounted) Navigator.pop(ctx);
-                        else setS(() => errMsg = err ?? '');
+                        if (err == null && ctx.mounted) {
+                          Navigator.pop(ctx);
+                        } else {
+                          setS(() => errMsg = err ?? '');
+                        }
                       },
                       child: const Text('Continuar con Apple'),
                     ),
@@ -862,6 +874,8 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     final tone = (dp['tone'] ?? 'Moderno').toString();
     final summary = (dp['summary'] ?? '').toString();
     final postsCount = dp['postsAnalyzed'] ?? 0;
+    final products = (dp['products'] as List<dynamic>?) ?? [];
+    final discoveredWeb = (dp['discoveredWebsite'] ?? '').toString();
     final keywords = ((dp['keywords'] as List<dynamic>?) ?? []).take(6).map((e) => e.toString()).toList();
     final offers = ((dp['offers'] as List<dynamic>?) ?? []).take(3).map((e) => e.toString()).toList();
 
@@ -881,9 +895,13 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
               const Expanded(
                 child: Text('🧠 Análisis Profundo del Perfil', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900)),
               ),
-              Chip(label: Text('$postsCount posts', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800))),
+              Chip(label: Text('$postsCount posts · ${products.length} prod.', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800))),
             ],
           ),
+          if (discoveredWeb.isNotEmpty) ...[
+            const SizedBox(height: 3),
+            Text('🌐 Web investigada: ${discoveredWeb.replaceFirst(RegExp(r'^https?://'), '')}', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+          ],
           if (summary.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(summary, style: const TextStyle(fontSize: 11.5, color: Colors.black87)),
@@ -891,6 +909,25 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
           const SizedBox(height: 6),
           Text('Tono detectado: $tone', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
           Text('Categoría recomendada: ${recCat.toUpperCase()}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFFBE185D))),
+          if (products.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text('🛍️ Productos detectados (1 nuevo cada día):', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 5,
+              runSpacing: 4,
+              children: [
+                for (final p in products.take(8))
+                  Chip(
+                    label: Text(
+                      '📦 ${p['name']}${(p['price'] ?? '').toString().isNotEmpty ? ' · ${p['price']}' : ''}',
+                      style: const TextStyle(fontSize: 10),
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+              ],
+            ),
+          ],
           if (offers.isNotEmpty || keywords.isNotEmpty) ...[
             const SizedBox(height: 6),
             Wrap(
@@ -915,6 +952,79 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
             },
             child: Text('Explorar modelos de ${recCat.toUpperCase()} →', style: const TextStyle(fontSize: 12)),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildContentAnglesSection() {
+    final brand = _activeBrand();
+    final rawAngles = (brand?['contentAngles'] as List<dynamic>?) ?? ['detallar_pedido', 'como_solicitar', 'beneficios_diferenciales'];
+    final selected = rawAngles.map((e) => e.toString()).toSet();
+    final prods = (brand?['products'] as List<dynamic>?) ?? [];
+    final opts = _contentAngleOptions.isNotEmpty
+        ? _contentAngleOptions
+        : [
+            {'id': 'detallar_pedido', 'icon': '📦', 'label': 'Detallar cada producto'},
+            {'id': 'como_solicitar', 'icon': '📲', 'label': 'Cómo solicitar'},
+            {'id': 'beneficios_diferenciales', 'icon': '🚀', 'label': 'Beneficios clave'},
+            {'id': 'precios_ofertas', 'icon': '🏷️', 'label': 'Precios y ofertas'},
+            {'id': 'preguntas_frecuentes', 'icon': '❓', 'label': 'Dudas frecuentes'},
+            {'id': 'casos_exito', 'icon': '⭐', 'label': 'Prueba social'},
+          ];
+
+    return Container(
+      margin: const EdgeInsets.only(top: 14),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0x2218181B)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('💬 ¿De qué quieres que hable el contenido?', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 4),
+          const Text('Selección múltiple: cada día rotamos un producto distinto aplicando estos enfoques.', style: TextStyle(fontSize: 11.5, color: Colors.black54)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final opt in opts)
+                FilterChip(
+                  label: Text('${opt['icon'] ?? '✨'} ${opt['label']}', style: const TextStyle(fontSize: 11.5)),
+                  selected: selected.contains(opt['id'].toString()),
+                  selectedColor: const Color(0xFFFCE7F3),
+                  onSelected: (isOn) {
+                    final next = Set<String>.from(selected);
+                    if (isOn) {
+                      next.add(opt['id'].toString());
+                    } else if (next.length > 1) {
+                      next.remove(opt['id'].toString());
+                    }
+                    _saveBrandTemplates({'contentAngles': next.toList()});
+                  },
+                ),
+            ],
+          ),
+          if (prods.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text('📦 Productos detectados (${prods.length} · 1 nuevo cada día):', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 5,
+              runSpacing: 4,
+              children: [
+                for (final p in prods.take(8))
+                  Chip(
+                    label: Text((p['name'] ?? '').toString(), style: const TextStyle(fontSize: 10.5)),
+                    visualDensity: VisualDensity.compact,
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -1365,6 +1475,14 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                   if (stories.isNotEmpty || feedFlyer != null) ...[
                     const SizedBox(height: 18),
                     const Text('Tus Diseños Generados', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+                    if (manifest?['featuredProduct'] != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          '📦 Producto de hoy: ${manifest!['featuredProduct']['name']}',
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFFEC4899)),
+                        ),
+                      ),
                     const SizedBox(height: 10),
                     SizedBox(
                       height: 250,
@@ -1387,6 +1505,25 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                         ],
                       ),
                     ),
+                    if ((manifest?['caption'] ?? '').toString().isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: const Color(0xFFEC4899)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('🔥 Descripción animada del post:', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900)),
+                            const SizedBox(height: 6),
+                            Text((manifest?['caption'] ?? '').toString(), style: const TextStyle(fontSize: 12, height: 1.4)),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
                 ],
               )
@@ -1466,6 +1603,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                         child: const Text('🧠 Analizar Perfil y Contenido Profundo'),
                       ),
                       _buildDeepProfileCard(),
+                      _buildContentAnglesSection(),
                       const Divider(height: 32),
                       Row(
                         children: [

@@ -10,9 +10,11 @@ const multer = require('multer');
 const {
   DATA_DIR,
   saveBrandCredentials,
+  saveBrandOAuth,
   clearBrandOAuth,
   selectMetaOAuthPage,
   getBrandCredentialSummary,
+  getDecryptedBrandCredentials,
   clearSessionCookies
 } = require('./vault/cryptoVault');
 const socialOAuth = require('./oauth/socialOAuth');
@@ -21,6 +23,7 @@ const {
   listBrands,
   getBrand,
   upsertBrand,
+  deleteBrand,
   listJobs,
   getJob,
   startTrimixBatchJob,
@@ -31,6 +34,7 @@ const { listPlans, getPlan, recommendPlanForSelection, assertPlanAllowsAction } 
 const userStore = require('./auth/userStore');
 const mercadoPago = require('./billing/mercadoPago');
 const { analyzeConnectedPage } = require('./analyzer/pageAnalyzer');
+const { CONTENT_ANGLE_OPTIONS, sanitizeContentAngles } = require('./analyzer/contentStrategy');
 const { renderBrandKitAsset, buildCreativeHtml, resolveLogoDataUri, selectBatchTopics } = require('./creative/trimixRenderer');
 const {
   listCategories,
@@ -38,6 +42,11 @@ const {
   getTemplateById,
   buildTemplateThumbnailSvg
 } = require('./creative/templateCatalog');
+const {
+  CUSTOM_IMG_DIR,
+  createCustomTemplateFromImage,
+  deleteCustomTemplate
+} = require('./creative/customTemplateStore');
 const { submitTwoFactorCode } = require('./rpa/socialPublisher');
 const connectSessions = require('./rpa/connectSessions');
 
@@ -102,6 +111,19 @@ const uploadLogo = multer({
     }
   }),
   limits: { fileSize: 4 * 1024 * 1024 }
+});
+
+fs.mkdirSync(CUSTOM_IMG_DIR, { recursive: true });
+const uploadTemplateRef = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, CUSTOM_IMG_DIR),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname || '.png').toLowerCase();
+      const safeExt = ['.png', '.jpg', '.jpeg', '.webp'].includes(ext) ? ext : '.png';
+      cb(null, `ref-${Date.now()}-${crypto.randomBytes(3).toString('hex')}${safeExt}`);
+    }
+  }),
+  limits: { fileSize: 8 * 1024 * 1024 }
 });
 
 app.get('/health', (_req, res) => {
@@ -425,22 +447,77 @@ app.post('/api/mp-webhook', async (req, res) => {
   }
 });
 
-// Catálogo profesional de 60 plantillas de flyers por categorías (Feed e Historias)
+// Catálogo de ángulos de contenido ("¿De qué quieres que hable el contenido?")
+app.get('/api/content-angles', (_req, res) => {
+  res.json({ ok: true, options: CONTENT_ANGLE_OPTIONS });
+});
+
+// Catálogo profesional de 60 plantillas + "Mis Templates" creados desde imagen de referencia
 app.get('/api/templates', (req, res) => {
+  const actor = resolveActor(req);
   const category = String(req.query.category || '').trim();
   const q = String(req.query.q || '').trim();
   const format = String(req.query.format || '').trim();
-  const templates = listTemplates({ category, q, format });
+  const templates = listTemplates({ category, q, format, ownerId: actor.ownerId });
   res.json({
     ok: true,
     total: templates.length,
-    categories: listCategories(),
+    categories: listCategories(actor.ownerId),
     templates
   });
 });
 
+app.post('/api/templates/custom', uploadTemplateRef.single('image'), async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    if (!req.file) return res.status(400).json({ ok: false, error: 'Sube una imagen de referencia (PNG, JPG o WEBP).' });
+    const tpl = await createCustomTemplateFromImage({
+      ownerId: actor.ownerId,
+      name: req.body?.name || 'Mi Template Personalizado',
+      imagePath: req.file.path,
+      fileName: path.basename(req.file.path),
+      styleMode: String(req.body?.styleMode || 'custom_reference')
+    });
+    res.status(201).json({
+      ok: true,
+      template: {
+        id: tpl.id,
+        name: tpl.name,
+        category: tpl.category,
+        archetype: tpl.archetype,
+        badge: tpl.badge,
+        tagline: tpl.tagline,
+        dark: tpl.dark,
+        isCustom: true,
+        referenceImageUrl: tpl.referenceImageUrl,
+        colors: tpl.colors,
+        thumbStoryUrl: `/api/templates/${tpl.id}/thumb.svg?format=story`,
+        thumbFeedUrl: `/api/templates/${tpl.id}/thumb.svg?format=feed`
+      }
+    });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete('/api/templates/custom/:templateId', (req, res) => {
+  const actor = resolveActor(req);
+  const deleted = deleteCustomTemplate(req.params.templateId, actor.ownerId);
+  if (!deleted) return res.status(404).json({ ok: false, error: 'Template personalizado no encontrado.' });
+  res.json({ ok: true });
+});
+
+app.get('/api/custom-templates/image/:file', (req, res) => {
+  const safe = path.basename(req.params.file);
+  const full = path.join(CUSTOM_IMG_DIR, safe);
+  if (!fs.existsSync(full)) return res.status(404).end();
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.sendFile(full);
+});
+
 app.get('/api/templates/:templateId/thumb.svg', (req, res) => {
-  const tpl = getTemplateById(req.params.templateId);
+  const actor = resolveActor(req);
+  const tpl = getTemplateById(req.params.templateId, actor.ownerId) || getTemplateById(req.params.templateId, null);
   if (!tpl) return res.status(404).end();
   const format = req.query.format === 'feed' ? 'feed' : 'story';
   const svg = buildTemplateThumbnailSvg(tpl, format);
@@ -451,22 +528,24 @@ app.get('/api/templates/:templateId/thumb.svg', (req, res) => {
 
 app.get('/api/templates/:templateId/preview', async (req, res) => {
   try {
-    const tpl = getTemplateById(req.params.templateId);
-    if (!tpl) return res.status(404).send('Plantilla no encontrada');
     const actor = resolveActor(req);
+    const tpl = getTemplateById(req.params.templateId, actor.ownerId) || getTemplateById(req.params.templateId, null);
+    if (!tpl) return res.status(404).send('Plantilla no encontrada');
     const defaultBrand = listBrands(actor.ownerId)[0];
     const brandId = String(req.query.brandId || defaultBrand?.id || '');
     const brand = getBrand(brandId, actor.ownerId) || defaultBrand;
     const format = req.query.format === 'feed' ? 'feed' : 'story';
-    const topic = (Array.isArray(brand?.topics) && brand.topics.length)
-      ? selectBatchTopics(brand, 0).feedTopic
-      : {
-          headline: brand?.name || 'Tu Marca',
-          accent: 'en piloto automático',
-          tag: tpl.badge,
-          ctaLabel: 'CONOCER MÁS',
-          ctaUrl: brand?.website || 'tumarca.cl'
-        };
+    let topic = {
+      headline: brand?.name || 'Tu Marca',
+      accent: 'en piloto automático',
+      tag: tpl.badge,
+      ctaLabel: 'CONOCER MÁS',
+      ctaUrl: brand?.website || 'tumarca.cl'
+    };
+    try {
+      const sel = selectBatchTopics(brand, 0);
+      topic = format === 'feed' ? sel.feedTopic : (sel.storyTopics?.[0] || sel.feedTopic);
+    } catch {}
     const logoSrc = String(brand?.logoUrl || '').startsWith('/assets/')
       ? path.join(DOCS_DIR, brand.logoUrl.replace(/^\/+/, ''))
       : (brand?.logoUrl || '');
@@ -480,7 +559,7 @@ app.get('/api/templates/:templateId/preview', async (req, res) => {
   }
 });
 
-// Analizador profundo de perfil y contenido conectado (Meta OAuth + Web)
+// Analizador profundo de perfil, web y catálogo de productos conectado (Meta OAuth + Web multi-página)
 app.post('/api/analyzer', async (req, res) => {
   try {
     const actor = resolveActor(req);
@@ -501,6 +580,8 @@ app.post('/api/analyzer', async (req, res) => {
       templateCategory: a.templateCategory,
       storyTemplateId: existing?.storyTemplateId && req.body?.keepTemplates ? existing.storyTemplateId : a.storyTemplateId,
       feedTemplateId: existing?.feedTemplateId && req.body?.keepTemplates ? existing.feedTemplateId : a.feedTemplateId,
+      contentAngles: sanitizeContentAngles(req.body?.contentAngles || existing?.contentAngles || a.contentAngles),
+      contentCustomPrompt: req.body?.contentCustomPrompt !== undefined ? String(req.body.contentCustomPrompt || '') : (existing?.contentCustomPrompt || ''),
       products: a.products || [],
       deepProfile: a.deepProfile,
       topics: a.topics
@@ -528,11 +609,95 @@ app.get('/api/brands', (req, res) => {
 app.post('/api/brands', (req, res) => {
   try {
     const actor = resolveActor(req);
-    const saved = upsertBrand(req.body || {}, actor.ownerId);
+    const payload = { ...(req.body || {}) };
+    if (payload.contentAngles !== undefined) {
+      payload.contentAngles = sanitizeContentAngles(payload.contentAngles);
+    }
+    const saved = upsertBrand(payload, actor.ownerId);
     res.json({
       ok: true,
       brand: { ...saved, credentials: getBrandCredentialSummary(saved.id, { includeOwnerHandles: !actor.isGuest }) }
     });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete('/api/brands/:brandId', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const ok = deleteBrand(req.params.brandId, actor.ownerId);
+    if (!ok) return res.status(404).json({ ok: false, error: 'Marca no encontrada' });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+// Organizador multi-página: crea un espacio independiente ordenado para cada Página de Facebook conectada
+app.post('/api/brands/:brandId/oauth/sync-pages', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const srcBrand = getBrand(req.params.brandId, actor.ownerId);
+    if (!srcBrand) return res.status(404).json({ ok: false, error: 'Marca origen no encontrada' });
+    const decrypted = getDecryptedBrandCredentials(srcBrand.id);
+    const oFb = decrypted?.oauth?.facebook;
+    const pages = Array.isArray(oFb?.pages) ? oFb.pages : [];
+    if (!pages.length) {
+      return res.status(400).json({ ok: false, error: 'No hay páginas de Facebook detectadas para importar.' });
+    }
+
+    const createdOrUpdated = [];
+    const existingBrands = listBrands(actor.ownerId);
+
+    for (const p of pages) {
+      const existingMatch = existingBrands.find((b) => {
+        const c = getBrandCredentialSummary(b.id, { includeOwnerHandles: true });
+        return c?.facebook?.oauthPageId === String(p.id);
+      });
+
+      const targetBrand = existingMatch
+        ? upsertBrand({ id: existingMatch.id, name: p.name }, actor.ownerId)
+        : upsertBrand({ name: p.name }, actor.ownerId);
+
+      saveBrandOAuth(targetBrand.id, 'facebook', {
+        userId: oFb.userId,
+        userName: oFb.userName,
+        userAccessToken: oFb.userAccessToken,
+        pageId: String(p.id),
+        pageName: p.name,
+        pageAccessToken: p.canCreateContent !== false ? (p.accessToken || '') : '',
+        pages: [p],
+        expiresAt: oFb.expiresAt || null
+      });
+
+      if (p.canCreateContent !== false && p.igAccountId) {
+        saveBrandOAuth(targetBrand.id, 'instagram', {
+          mode: 'facebook_graph',
+          accessToken: p.accessToken || oFb.userAccessToken,
+          igUserId: String(p.igAccountId),
+          username: p.igUsername || '',
+          pageId: String(p.id),
+          pageName: p.name,
+          expiresAt: oFb.expiresAt || null
+        });
+      } else {
+        saveBrandOAuth(targetBrand.id, 'instagram', null);
+      }
+
+      createdOrUpdated.push({
+        id: targetBrand.id,
+        name: targetBrand.name,
+        pageId: String(p.id),
+        igUsername: p.igUsername || ''
+      });
+    }
+
+    const refreshed = listBrands(actor.ownerId).map((b) => ({
+      ...b,
+      credentials: getBrandCredentialSummary(b.id, { includeOwnerHandles: !actor.isGuest })
+    }));
+    res.json({ ok: true, synced: createdOrUpdated, brands: refreshed });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
   }

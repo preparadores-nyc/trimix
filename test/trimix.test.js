@@ -21,7 +21,7 @@ const { listPlans, getPlan, assertPlanAllowsAction, recommendPlanForSelection } 
 const { registerUser, loginUser, activatePlanForUser, deleteUserAccount, upsertGoogleUser, upsertAppleUser } = require('../src/auth/userStore');
 const { verifyMercadoPagoSignature, parseExternalReference } = require('../src/billing/mercadoPago');
 const { analyzeConnectedPage, extractDeepInsights, extractProductsFromHtml, discoverCandidateWebUrls } = require('../src/analyzer/pageAnalyzer');
-const { buildCreativeHtml, generateTrimixBatch, selectBatchTopics } = require('../src/creative/trimixRenderer');
+const { buildCreativeHtml, generateTrimixBatch, selectBatchTopics, buildCaption } = require('../src/creative/trimixRenderer');
 const { TEMPLATE_CATEGORIES, TEMPLATES, buildTemplateThumbnailSvg } = require('../src/creative/templateCatalog');
 const { app } = require('../src/server');
 
@@ -332,8 +332,33 @@ test('60-template catalog (12 categories) renders all archetypes and deep profil
     const port = server.address().port;
     const catRes = await fetch(`http://127.0.0.1:${port}/api/templates`).then((r) => r.json());
     assert.equal(catRes.ok, true);
-    assert.equal(catRes.total, 60);
-    assert.equal(catRes.categories.length, 12);
+    assert.ok(catRes.total >= 60);
+    assert.equal(catRes.categories.length, 13);
+    assert.equal(catRes.categories[0].id, 'mis-templates');
+
+    const angRes = await fetch(`http://127.0.0.1:${port}/api/content-angles`).then((r) => r.json());
+    assert.equal(angRes.ok, true);
+    assert.ok(angRes.options.some((o) => o.id === 'como_solicitar'));
+    assert.ok(angRes.options.some((o) => o.id === 'detallar_pedido'));
+
+    const samplePng = path.join(__dirname, '..', 'docs', 'assets', 'trimix-symbol.png');
+    if (fs.existsSync(samplePng)) {
+      const fd = new FormData();
+      fd.append('name', 'Mi Template Test');
+      fd.append('styleMode', 'custom_reference');
+      fd.append('image', new Blob([fs.readFileSync(samplePng)], { type: 'image/png' }), 'ref.png');
+      const customRes = await fetch(`http://127.0.0.1:${port}/api/templates/custom`, { method: 'POST', body: fd }).then((r) => r.json());
+      assert.equal(customRes.ok, true);
+      assert.equal(customRes.template.category, 'mis-templates');
+      assert.equal(customRes.template.isCustom, true);
+
+      const customPrev = await fetch(`http://127.0.0.1:${port}/api/templates/${customRes.template.id}/preview?format=story`);
+      assert.equal(customPrev.status, 200);
+      assert.match(await customPrev.text(), /<!DOCTYPE html>/i);
+
+      const delCustom = await fetch(`http://127.0.0.1:${port}/api/templates/custom/${customRes.template.id}`, { method: 'DELETE' }).then((r) => r.json());
+      assert.equal(delCustom.ok, true);
+    }
 
     const sportRes = await fetch(`http://127.0.0.1:${port}/api/templates?category=sport`).then((r) => r.json());
     assert.equal(sportRes.total, 5);
@@ -426,4 +451,22 @@ test('Product extractor identifies real products from HTML and rotates a NEW pro
   assert.equal(day0.storyTopics[0].productName, day0.featuredProduct.name);
   assert.equal(day0.storyTopics[1].productName, day0.featuredProduct.name);
   assert.equal(day0.storyTopics[2].productName, day0.featuredProduct.name);
+
+  // También verificar rotación usando brand.products + ángulos multi-selección + caption animado
+  const prodBrand = {
+    name: 'Preparadores Demo',
+    website: 'demo.cl',
+    whatsapp: '+56 9 1111 2222',
+    contentAngles: ['detallar_pedido', 'como_solicitar', 'precios_ofertas'],
+    products: extracted
+  };
+  const p0 = selectBatchTopics(prodBrand, 0);
+  const p1 = selectBatchTopics(prodBrand, 1);
+  assert.notEqual(p0.featuredProduct.name, p1.featuredProduct.name);
+  assert.equal(p0.storyTopics[0].angleId, 'detallar_pedido');
+  assert.equal(p0.storyTopics[1].angleId, 'como_solicitar');
+  assert.equal(p0.storyTopics[2].angleId, 'precios_ofertas');
+  const cap = buildCaption(prodBrand, p0.feedTopic, p0.productOfTheDay, p0.angles);
+  assert.match(cap, /🔥|🚀/);
+  assert.ok(cap.toLowerCase().includes(p0.featuredProduct.name.toLowerCase()));
 });

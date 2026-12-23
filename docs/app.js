@@ -13,6 +13,7 @@ let currentJobId = null;
 let pollTimer = null;
 let templateCatalog = [];
 let templateCategories = [];
+let contentAngleOptions = [];
 let activeTplCategory = 'all';
 let activeTplFormat = 'story';
 let activeTplQuery = '';
@@ -123,13 +124,192 @@ async function refreshRecommendedPlan() {
 
 ['chkIg', 'chkFb'].forEach((id) => $(id)?.addEventListener('change', refreshRecommendedPlan));
 
-async function loadTemplateCatalog() {
-  if (templateCatalog.length) return;
+async function loadTemplateCatalog(force = false) {
+  if (templateCatalog.length && !force) return;
   try {
-    const res = await api('/api/templates');
+    const [res, angRes] = await Promise.all([
+      api('/api/templates'),
+      contentAngleOptions.length ? Promise.resolve({ options: contentAngleOptions }) : api('/api/content-angles').catch(() => ({ options: [] }))
+    ]);
     templateCatalog = res.templates || [];
     templateCategories = res.categories || [];
+    if (Array.isArray(angRes?.options) && angRes.options.length) {
+      contentAngleOptions = angRes.options;
+    }
   } catch {}
+}
+
+function resolveTemplateName(id) {
+  if (!id) return 'Trimix Viral 3D Pink';
+  if (String(id).startsWith('mix:')) {
+    const cat = id.slice(4);
+    const co = templateCategories.find((x) => x.id === cat);
+    return `Mix (${co ? co.name : 'Todas'})`;
+  }
+  return templateCatalog.find((t) => t.id === id)?.name || id;
+}
+
+function renderMultiPagesPanel() {
+  const grid = $('multiPagesGrid');
+  if (!grid) return;
+  const active = getActiveBrandObj();
+  const oauthPagesCount = active?.credentials?.facebook?.oauthPages?.length || 0;
+  if ($('btnSyncAllMetaPages')) {
+    $('btnSyncAllMetaPages').style.display = oauthPagesCount > 1 ? 'inline-flex' : 'none';
+  }
+
+  grid.innerHTML = brands.map((b) => {
+    const isAct = b.id === activeBrandId;
+    const c = b.credentials || {};
+    const fbName = c.facebook?.oauthPageName || b.name || 'Sin nombre';
+    const igHandle = c.instagram?.oauthUsername || '';
+    const statusBadge = c.facebook?.oauthConnected && c.instagram?.oauthConnected
+      ? '<span class="badge ok">✅ FB + IG</span>'
+      : c.facebook?.oauthConnected
+        ? '<span class="badge warn">⚠️ Solo FB</span>'
+        : '<span class="badge">⏳ Sin OAuth</span>';
+    const prodsCount = Array.isArray(b.products) ? b.products.length : 0;
+    const storyTpl = resolveTemplateName(b.storyTemplateId);
+    const feedTpl = resolveTemplateName(b.feedTemplateId);
+    return `
+      <div class="mp-card ${isAct ? 'active' : ''}">
+        <div class="mp-card-head">
+          <div>
+            <strong style="font-size:13.5px;display:block;">${isAct ? '● ' : ''}${escHtml(fbName)}</strong>
+            <div style="font-size:11.5px;color:var(--muted);">${igHandle ? escHtml(igHandle) : 'Instagram sin vincular'}</div>
+          </div>
+          ${statusBadge}
+        </div>
+        <div class="mp-card-meta">
+          <div>📦 <strong>${prodsCount}</strong> productos · 🎨 Hist: <strong>${escHtml(storyTpl)}</strong></div>
+          <div>🖼️ Feed: <strong>${escHtml(feedTpl)}</strong></div>
+        </div>
+        <div class="mp-card-actions">
+          <button type="button" class="pill-nav" style="font-size:11.5px;padding:4px 9px;" data-mp-select="${escHtml(b.id)}">${isAct ? '✓ Activa' : 'Seleccionar'}</button>
+          <button type="button" class="pill-nav pink" style="font-size:11.5px;padding:4px 9px;" data-mp-tpl="${escHtml(b.id)}">🧩 Elegir Template</button>
+          <button type="button" class="pill-nav" style="font-size:11.5px;padding:4px 9px;" data-mp-content="${escHtml(b.id)}">💬 Contenido</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  grid.querySelectorAll('[data-mp-select]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeBrandId = btn.dataset.mpSelect;
+      refreshSessionAndBrands();
+    });
+  });
+  grid.querySelectorAll('[data-mp-tpl]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      activeBrandId = btn.dataset.mpTpl;
+      await refreshSessionAndBrands();
+      document.querySelector('.stab[data-stab="modelos"]')?.click();
+    });
+  });
+  grid.querySelectorAll('[data-mp-content]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      activeBrandId = btn.dataset.mpContent;
+      await refreshSessionAndBrands();
+      document.querySelector('.stab[data-stab="contenido"]')?.click();
+    });
+  });
+}
+
+function renderContentStrategyTab(b) {
+  const grid = $('contentAnglesGrid');
+  const rotBox = $('dailyRotationBox');
+  const prodBox = $('detectedProductsBox');
+  if (!b) return;
+
+  const selected = new Set(Array.isArray(b.contentAngles) && b.contentAngles.length
+    ? b.contentAngles
+    : ['detallar_pedido', 'como_solicitar', 'beneficios_diferenciales']);
+
+  if ($('contentCustomPrompt')) {
+    $('contentCustomPrompt').value = b.contentCustomPrompt || '';
+  }
+
+  if (grid && contentAngleOptions.length) {
+    grid.innerHTML = contentAngleOptions.map((opt) => {
+      const checked = selected.has(opt.id);
+      return `
+        <label class="angle-card ${checked ? 'selected' : ''}" data-angle-id="${escHtml(opt.id)}">
+          <input type="checkbox" value="${escHtml(opt.id)}" ${checked ? 'checked' : ''} />
+          <div>
+            <strong>${opt.icon || '✨'} ${escHtml(opt.label)}</strong>
+            <span>${escHtml(opt.desc)}</span>
+          </div>
+        </label>
+      `;
+    }).join('');
+    grid.querySelectorAll('.angle-card input').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        inp.closest('.angle-card')?.classList.toggle('selected', inp.checked);
+      });
+    });
+  }
+
+  const prods = Array.isArray(b.products) ? b.products : [];
+  const daySeed = Math.floor(Date.now() / 86400000);
+  const todayIdx = prods.length ? Math.abs(daySeed) % prods.length : 0;
+  const nextIdx = prods.length > 1 ? (todayIdx + 1) % prods.length : 0;
+
+  if (rotBox) {
+    if (!prods.length) {
+      rotBox.innerHTML = `<div style="padding:12px;border-radius:8px;background:#f8fafc;border:1px solid var(--border);font-size:12.5px;color:var(--muted);">Aún no hemos investigado los productos de <strong>${escHtml(b.name)}</strong>. Ve al Paso 1 y presiona <strong>🧠 Investigar Perfil, Web y Productos</strong> o agrega uno manualmente abajo.</div>`;
+    } else {
+      rotBox.innerHTML = prods.map((p, i) => {
+        const isToday = i === todayIdx;
+        const isNext = prods.length > 1 && i === nextIdx;
+        return `
+          <div class="prod-item-row ${isToday ? 'today' : ''}">
+            <div style="flex:1;min-width:0;">
+              <strong style="font-size:13px;">${i + 1}. ${escHtml(p.name)} ${p.price ? `<span style="color:var(--pink);">(${escHtml(p.price)})</span>` : ''}</strong>
+              <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${escHtml(p.summary || p.description || '')}</div>
+            </div>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0;">
+              ${isToday ? '<span class="badge ok">🔥 HOY</span>' : isNext ? '<span class="badge warn">📅 MAÑANA</span>' : `<span class="badge">Día ${i + 1}</span>`}
+              <button type="button" class="pill-nav" style="font-size:10.5px;padding:2px 7px;" data-del-prod="${i}">✕</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      rotBox.querySelectorAll('[data-del-prod]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const idx = Number(btn.dataset.delProd);
+          const nextProds = prods.filter((_, i) => i !== idx);
+          await api('/api/brands', { method: 'POST', body: JSON.stringify({ id: activeBrandId, products: nextProds }) });
+          await refreshSessionAndBrands();
+        });
+      });
+    }
+  }
+
+  if (prodBox) {
+    if (prods.length) {
+      prodBox.style.display = 'block';
+      prodBox.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong>📦 Productos detectados (${prods.length}) — Rotación 1 por día</strong>
+          <button type="button" class="pill-nav" style="font-size:11.5px;" data-jump-content="1">Editar enfoque →</button>
+        </div>
+        ${prods.slice(0, 5).map((p, i) => `
+          <div class="prod-item-row ${i === todayIdx ? 'today' : ''}">
+            <div>
+              <strong>${escHtml(p.name)}</strong> ${p.price ? `<span class="badge warn">${escHtml(p.price)}</span>` : ''}
+              <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${escHtml((p.summary || '').slice(0, 110))}</div>
+            </div>
+            ${i === todayIdx ? '<span class="badge ok">HOY</span>' : ''}
+          </div>
+        `).join('')}
+      `;
+      prodBox.querySelector('[data-jump-content]')?.addEventListener('click', () => {
+        document.querySelector('.stab[data-stab="contenido"]')?.click();
+      });
+    } else {
+      prodBox.style.display = 'none';
+    }
+  }
 }
 
 function getActiveBrandObj() {
@@ -147,19 +327,40 @@ function renderDeepProfileBox(b) {
   const catObj = templateCategories.find((x) => x.id === dp.recommendedCategory);
   const catLabel = catObj ? `${catObj.icon} ${catObj.name}` : (dp.recommendedCategory || 'Personalizada');
   const sourcesTxt = (dp.sources || []).length ? dp.sources.join(' + ') : 'Perfil ingresado';
-  const kws = (dp.keywords || []).slice(0, 7).map((k) => `<span class="deep-chip">#${escHtml(k)}</span>`).join('');
+  const kws = (dp.keywords || []).slice(0, 6).map((k) => `<span class="deep-chip">#${escHtml(k)}</span>`).join('');
   const offs = (dp.offers || []).slice(0, 4).map((o) => `<span class="deep-chip pink">🏷️ ${escHtml(o)}</span>`).join('');
+  const prods = Array.isArray(dp.products) && dp.products.length ? dp.products : (Array.isArray(b?.products) ? b.products : []);
+  const prodChips = prods.slice(0, 12).map((p) => `<span class="deep-chip">📦 ${escHtml(p.name)}${p.price ? ` · ${escHtml(p.price)}` : ''}</span>`).join('');
+  const extraProds = prods.length > 12 ? `<span class="deep-chip pink">+${prods.length - 12} más</span>` : '';
+  const crawledCount = (dp.websitesCrawled || []).length;
+  const webTxt = dp.discoveredWebsite
+    ? `🌐 Web investigada: <strong>${escHtml(dp.discoveredWebsite.replace(/^https?:\/\//i, ''))}</strong> (${crawledCount} pág.)`
+    : '';
+  const daySeed = Math.floor(Date.now() / 86400000);
+  const topicsArr = Array.isArray(b?.topics) ? b.topics : [];
+  const todayTopic = topicsArr.length ? topicsArr[Math.abs(daySeed) % topicsArr.length] : null;
+  const nextTopic = topicsArr.length > 1 ? topicsArr[(Math.abs(daySeed) + 1) % topicsArr.length] : null;
+  const rotationHtml = todayTopic
+    ? `<div style="margin-top:8px;padding:8px 10px;border-radius:6px;background:#fff;border:1px solid var(--border);font-size:12px;">
+         🔄 <strong>Rotación diaria automática (${topicsArr.length} productos):</strong>
+         Hoy toca <strong style="color:var(--pink);">${escHtml(todayTopic.productName || todayTopic.headline)}</strong>${todayTopic.productPrice ? ` (${escHtml(todayTopic.productPrice)})` : ''}${nextTopic ? ` · Mañana: <strong>${escHtml(nextTopic.productName || nextTopic.headline)}</strong>` : ''}
+       </div>`
+    : '';
+
   box.style.display = 'block';
   box.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
       <strong>🧠 Análisis Profundo Completado</strong>
-      <span class="badge ok">${escHtml(sourcesTxt)} · ${Number(dp.postsAnalyzed || 0)} posts leídos</span>
+      <span class="badge ok">${escHtml(sourcesTxt)} · ${Number(dp.postsAnalyzed || 0)} posts · ${prods.length} productos</span>
     </div>
+    ${webTxt ? `<div style="margin-top:5px;font-size:12px;color:var(--ink);">${webTxt}</div>` : ''}
     <div style="margin-top:6px;color:var(--muted);">${escHtml(dp.summary || '')}</div>
     <div style="margin-top:8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;">
       <div><strong>Tono detectado:</strong><br/><span>${escHtml(dp.tone || 'Moderno')}</span></div>
       <div><strong>Categoría recomendada:</strong><br/><span style="color:var(--pink);font-weight:800;">${escHtml(catLabel)}</span></div>
     </div>
+    ${prods.length ? `<div style="margin-top:10px;"><strong style="font-size:12px;">🛍️ Productos / Servicios identificados (${prods.length}):</strong><div class="deep-tags-row">${prodChips}${extraProds}</div></div>` : ''}
+    ${rotationHtml}
     ${(kws || offs) ? `<div class="deep-tags-row">${offs}${kws}</div>` : ''}
     <div style="margin-top:10px;">
       <button type="button" id="btnJumpRecommendedTpls" class="pill-nav pink" style="font-size:12px;">Ver modelos de ${escHtml(catLabel)} →</button>
@@ -170,6 +371,31 @@ function renderDeepProfileBox(b) {
     renderTemplateGallery();
     document.querySelector('.stab[data-stab="modelos"]')?.click();
   });
+}
+
+function renderDailyProductControls(b) {
+  const sel = $('productFocusSelect');
+  const sum = $('dailyProductSummary');
+  if (!sel || !sum) return;
+  const items = (Array.isArray(b?.products) && b.products.length)
+    ? b.products.map((p) => ({ name: p.name, price: p.price || '' }))
+    : (Array.isArray(b?.topics) ? b.topics.map((t) => ({ name: t.productName || t.headline, price: t.productPrice || '' })) : []);
+  const daySeed = Math.floor(Date.now() / 86400000);
+  const todayIdx = items.length ? Math.abs(daySeed) % items.length : 0;
+  const nextIdx = items.length > 1 ? (todayIdx + 1) % items.length : 0;
+  const todayT = items[todayIdx];
+  const nextT = items[nextIdx];
+  if (todayT) {
+    sum.innerHTML = `🔄 Rotación diaria (${items.length} productos): Hoy → <span style="color:var(--pink);">${escHtml(todayT.name)}</span>${todayT.price ? ` (${escHtml(todayT.price)})` : ''}${nextT && nextT !== todayT ? ` · Mañana → ${escHtml(nextT.name)}` : ''}`;
+  } else {
+    sum.textContent = '🔄 Analiza tu página en el Paso 1 para identificar todos tus productos.';
+  }
+  const prevVal = sel.value || 'auto';
+  sel.innerHTML = [
+    `<option value="auto">🔄 Automático — Hoy: ${escHtml(todayT?.name || 'Producto del día')} (1 nuevo cada día)</option>`,
+    ...items.map((t, i) => `<option value="${i}">Día ${i + 1} · ${escHtml(t.name)}${t.price ? ` (${escHtml(t.price)})` : ''}</option>`)
+  ].join('');
+  if ([...sel.options].some((o) => o.value === prevVal)) sel.value = prevVal;
 }
 
 async function saveBrandTemplateSelection(patch) {
@@ -232,8 +458,9 @@ function renderTemplateGallery() {
     }
     return templateCatalog.find((t) => t.id === id)?.name || id;
   };
-  if ($('activeStoryTplLabel')) $('activeStoryTplLabel').textContent = `📱 Historias: ${findName(storyId)}`;
-  if ($('activeFeedTplLabel')) $('activeFeedTplLabel').textContent = `🖼️ Feed: ${findName(feedId)}`;
+  if ($('tplActiveBrandLabel')) $('tplActiveBrandLabel').textContent = b?.name || 'Tu Marca';
+  if ($('activeStoryTplLabel')) $('activeStoryTplLabel').textContent = `📱 Historias: ${resolveTemplateName(storyId)}`;
+  if ($('activeFeedTplLabel')) $('activeFeedTplLabel').textContent = `🖼️ Feed: ${resolveTemplateName(feedId)}`;
 
   catBar.innerHTML = [
     `<button type="button" class="tpl-cat-chip ${activeTplCategory === 'all' ? 'active' : ''}" data-cat="all">🌐 Todas (${templateCatalog.length})</button>`,
@@ -270,12 +497,14 @@ function renderTemplateGallery() {
   grid.innerHTML = filtered.map((t) => {
     const isStorySel = storyId === t.id;
     const isFeedSel = feedId === t.id;
-    const thumbUrl = `${API_BASE}/api/templates/${encodeURIComponent(t.id)}/thumb.svg?format=${activeTplFormat}`;
+    const tokQ = authToken ? `&token=${encodeURIComponent(authToken)}` : '';
+    const thumbUrl = `${API_BASE}/api/templates/${encodeURIComponent(t.id)}/thumb.svg?format=${activeTplFormat}${tokQ}`;
     const c = t.colors || {};
     return `
       <article class="tpl-card ${isStorySel ? 'sel-story' : ''} ${isFeedSel ? 'sel-feed' : ''}">
         <div class="tpl-thumb-wrap" data-prev-tpl="${escHtml(t.id)}">
           <div class="tpl-selected-tags">
+            ${t.isCustom ? '<span class="tpl-sel-pill" style="background:#7c3aed;">⭐ Mi Template</span>' : ''}
             ${isStorySel ? '<span class="tpl-sel-pill">✓ Historias</span>' : ''}
             ${isFeedSel ? '<span class="tpl-sel-pill feed">✓ Feed</span>' : ''}
           </div>
@@ -291,7 +520,7 @@ function renderTemplateGallery() {
             <span class="tpl-swatch" style="background:${escHtml(c.bg || '#fff')}"></span>
             <span class="tpl-swatch" style="background:${escHtml(c.accent || '#ec4899')}"></span>
             <span class="tpl-swatch" style="background:${escHtml(c.accent2 || '#8b5cf6')}"></span>
-            <span style="font-size:10.5px;color:var(--muted);margin-left:auto;">${escHtml(t.category)}</span>
+            ${t.isCustom ? `<button type="button" class="pill-nav" style="margin-left:auto;padding:2px 7px;font-size:10.5px;color:#dc2626;border-color:#fca5a5;" data-del-custom="${escHtml(t.id)}">🗑️ Borrar</button>` : `<span style="font-size:10.5px;color:var(--muted);margin-left:auto;">${escHtml(t.category)}</span>`}
           </div>
           <div class="tpl-actions">
             <button type="button" class="tpl-preview-btn" data-prev-tpl="${escHtml(t.id)}">👁️ Vista previa con mi marca</button>
@@ -311,6 +540,15 @@ function renderTemplateGallery() {
   });
   grid.querySelectorAll('[data-use-feed]').forEach((btn) => {
     btn.addEventListener('click', () => saveBrandTemplateSelection({ feedTemplateId: btn.dataset.useFeed }));
+  });
+  grid.querySelectorAll('[data-del-custom]').forEach((btn) => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (!confirm('¿Eliminar este template de Mis Templates?')) return;
+      await api(`/api/templates/custom/${encodeURIComponent(btn.dataset.delCustom)}`, { method: 'DELETE' });
+      await loadTemplateCatalog(true);
+      renderTemplateGallery();
+    });
   });
 }
 
@@ -501,10 +739,127 @@ async function refreshSessionAndBrands() {
         $('metaPageSelectWrap').style.display = 'none';
       }
     }
+    renderMultiPagesPanel();
     renderDeepProfileBox(b);
+    renderContentStrategyTab(b);
+    renderDailyProductControls(b);
     renderTemplateGallery();
   }
 }
+
+$('btnAddPageWorkspace')?.addEventListener('click', async () => {
+  const name = prompt('Nombre de la nueva página / negocio que vas a conectar:');
+  if (!name) return;
+  try {
+    const res = await api('/api/brands', { method: 'POST', body: JSON.stringify({ name }) });
+    activeBrandId = res.brand.id;
+    await refreshSessionAndBrands();
+    $('credsMsg').textContent = `✅ Espacio "${res.brand.name}" creado. Ahora conecta su cuenta Meta (OAuth) arriba.`;
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+$('btnSyncAllMetaPages')?.addEventListener('click', async () => {
+  if (!activeBrandId) return;
+  $('btnSyncAllMetaPages').disabled = true;
+  try {
+    const res = await api(`/api/brands/${activeBrandId}/oauth/sync-pages`, { method: 'POST' });
+    $('credsMsg').textContent = `✅ ${res.synced?.length || 0} páginas separadas y organizadas con su propio espacio y templates.`;
+    await refreshSessionAndBrands();
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    $('btnSyncAllMetaPages').disabled = false;
+  }
+});
+
+$('btnSaveContentStrategy')?.addEventListener('click', async () => {
+  if (!activeBrandId) return;
+  const checked = [...document.querySelectorAll('#contentAnglesGrid input[type="checkbox"]:checked')].map((i) => i.value);
+  if (!checked.length) {
+    $('contentStrategyMsg').textContent = '⚠️ Selecciona al menos una opción de contenido.';
+    return;
+  }
+  try {
+    await api('/api/brands', {
+      method: 'POST',
+      body: JSON.stringify({
+        id: activeBrandId,
+        contentAngles: checked,
+        contentCustomPrompt: $('contentCustomPrompt')?.value?.trim() || ''
+      })
+    });
+    $('contentStrategyMsg').textContent = `✅ Enfoque guardado (${checked.length} opciones seleccionadas). Tus próximos flyers y descripciones lo aplicarán automáticamente.`;
+    await refreshSessionAndBrands();
+  } catch (err) {
+    $('contentStrategyMsg').textContent = `❌ ${err.message}`;
+  }
+});
+
+$('btnAddProductManual')?.addEventListener('click', async () => {
+  const b = getActiveBrandObj();
+  if (!b) return;
+  const name = $('newProdName')?.value?.trim() || '';
+  const price = $('newProdPrice')?.value?.trim() || '';
+  const desc = $('newProdDesc')?.value?.trim() || '';
+  if (!name) {
+    alert('Escribe el nombre del producto o servicio.');
+    return;
+  }
+  const existing = Array.isArray(b.products) ? b.products : [];
+  const nextProds = [
+    ...existing,
+    {
+      id: `manual-${Date.now()}`,
+      name,
+      price,
+      summary: desc || `${name} disponible en ${b.name}`,
+      description: desc || `${name} con atención directa y rápida en ${b.name}`,
+      features: desc ? [desc] : [`Servicio profesional de ${name}`],
+      howToOrder: [
+        `Ingresa a ${b.website || 'nuestra web'}${b.whatsapp ? ` o escríbenos al ${b.whatsapp}` : ''}`,
+        `Indícanos que solicitas "${name}"`,
+        'Recibe confirmación rápida y entrega lista'
+      ],
+      benefits: [`Atención dedicada para ${name}`, 'Proceso claro y 100% online'],
+      ctaUrl: b.website || '',
+      source: 'manual'
+    }
+  ];
+  await api('/api/brands', { method: 'POST', body: JSON.stringify({ id: activeBrandId, products: nextProds }) });
+  if ($('newProdName')) $('newProdName').value = '';
+  if ($('newProdPrice')) $('newProdPrice').value = '';
+  if ($('newProdDesc')) $('newProdDesc').value = '';
+  await refreshSessionAndBrands();
+});
+
+$('btnCreateCustomTpl')?.addEventListener('click', async () => {
+  const file = $('customTplFile')?.files?.[0];
+  if (!file) {
+    $('customTplMsg').textContent = '⚠️ Selecciona primero una imagen de flyer de referencia (PNG, JPG o WEBP).';
+    return;
+  }
+  $('btnCreateCustomTpl').disabled = true;
+  $('customTplMsg').textContent = '🎨 Analizando paleta y estilo de tu imagen de referencia...';
+  try {
+    const fd = new FormData();
+    fd.append('image', file);
+    fd.append('name', $('customTplName')?.value?.trim() || file.name.replace(/\.[^.]+$/, ''));
+    fd.append('styleMode', $('customTplStyleMode')?.value || 'custom_reference');
+    const res = await api('/api/templates/custom', { method: 'POST', body: fd });
+    await loadTemplateCatalog(true);
+    activeTplCategory = 'mis-templates';
+    if ($('customTplName')) $('customTplName').value = '';
+    if ($('customTplFile')) $('customTplFile').value = '';
+    $('customTplMsg').textContent = `✅ "${res.template.name}" creado y guardado en ⭐ Mis Templates. Ya puedes aplicarlo a Historias o Feed.`;
+    renderTemplateGallery();
+  } catch (err) {
+    $('customTplMsg').textContent = `❌ ${err.message}`;
+  } finally {
+    $('btnCreateCustomTpl').disabled = false;
+  }
+});
 
 $('brandSelect').addEventListener('change', (e) => {
   activeBrandId = e.target.value;
@@ -758,7 +1113,8 @@ $('btnAnalyze').addEventListener('click', async () => {
       })
     });
     const recCat = res.analyzed?.templateCategory || 'all';
-    $('analyzeResult').innerHTML = `✅ <strong>${escHtml(res.analyzed.name)}</strong> analizada en profundidad (${Number(res.analyzed?.deepProfile?.postsAnalyzed || 0)} posts leídos). Categoría recomendada: <strong>${escHtml(recCat)}</strong>.`;
+    const prodsCount = Number(res.analyzed?.products?.length || res.analyzed?.deepProfile?.productsFound || 0);
+    $('analyzeResult').innerHTML = `✅ <strong>${escHtml(res.analyzed.name)}</strong> analizada (${Number(res.analyzed?.deepProfile?.postsAnalyzed || 0)} posts · <strong>${prodsCount} productos identificados</strong>). Rotación diaria lista · Categoría: <strong>${escHtml(recCat)}</strong>.`;
     activeTplCategory = recCat;
     await refreshSessionAndBrands();
   } catch (err) {
@@ -771,6 +1127,16 @@ $('btnAnalyze').addEventListener('click', async () => {
 function renderBatchPreviews(job) {
   if (!job?.manifest) return;
   const m = job.manifest;
+  if ($('captionPreviewWrap') && m.caption) {
+    $('captionPreviewWrap').style.display = 'block';
+    $('captionPreviewText').textContent = m.caption;
+    if ($('captionProductBadge')) {
+      const fp = m.featuredProduct;
+      $('captionProductBadge').textContent = fp
+        ? `📦 Hoy: ${fp.name}${fp.nextProductName ? ` · Mañana: ${fp.nextProductName}` : ''}`
+        : '✨ Listo para publicar';
+    }
+  }
   const cards = [];
   for (const s of m.stories || []) {
     cards.push(`
@@ -822,13 +1188,15 @@ async function pollJob(jobId) {
 
 async function launchJob(mode) {
   const targets = selectedChannels();
+  const focusVal = $('productFocusSelect')?.value;
+  const productIndex = (focusVal && focusVal !== 'auto' && !Number.isNaN(Number(focusVal))) ? Number(focusVal) : null;
   $('btnPreview').disabled = true;
   $('btnPublish').disabled = true;
-  $('consoleBox').textContent = '✨ Preparando tus diseños 3D + rosado...';
+  $('consoleBox').textContent = '✨ Preparando tus diseños del producto del día...';
   try {
     const { job } = await api('/api/jobs/run', {
       method: 'POST',
-      body: JSON.stringify({ brandId: activeBrandId, mode, targets })
+      body: JSON.stringify({ brandId: activeBrandId, mode, targets, ...(productIndex !== null ? { productIndex } : {}) })
     });
     currentJobId = job.id;
     pollJob(job.id);
@@ -842,6 +1210,16 @@ async function launchJob(mode) {
 
 $('btnPreview').addEventListener('click', () => launchJob('preview'));
 $('btnPublish').addEventListener('click', () => launchJob('publish'));
+
+$('btnCopyCaption')?.addEventListener('click', async () => {
+  const txt = $('captionPreviewText')?.textContent || '';
+  if (!txt) return;
+  try {
+    await navigator.clipboard.writeText(txt);
+    $('btnCopyCaption').textContent = '✅ ¡Copiado!';
+    setTimeout(() => { $('btnCopyCaption').textContent = '📋 Copiar descripción'; }, 1800);
+  } catch {}
+});
 
 $('btnSend2FA').addEventListener('click', async () => {
   const code = $('twoFaInput').value.trim();

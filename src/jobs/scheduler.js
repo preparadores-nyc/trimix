@@ -28,6 +28,9 @@ function defaultBrands(ownerId = 'guest') {
       templateCategory: 'energeticos',
       storyTemplateId: 'energetic-trimix-3d',
       feedTemplateId: 'energetic-trimix-3d',
+      contentAngles: ['detallar_pedido', 'como_solicitar', 'beneficios_diferenciales'],
+      contentCustomPrompt: '',
+      products: [],
       schedule: {
         enabled: false,
         time: '11:00',
@@ -162,10 +165,10 @@ function upsertBrand(payload, ownerId = 'guest') {
 
   if (idx < 0 && ownerId !== 'guest') {
     const user = getUserById(ownerId);
-    const plan = getPlan(user?.planId || 'trial');
+    const plan = getPlan(user?.planId || 'trial', user);
     const existingCount = state.brands.filter((b) => b.ownerId === ownerId).length;
-    if (existingCount >= plan.maxBrands) {
-      throw new Error(`Tu plan ${plan.name} permite hasta ${plan.maxBrands} marca(s). Mejora a Full 360° para gestionar hasta 5 marcas.`);
+    if (!plan.isUnlimited && existingCount >= plan.maxBrands) {
+      throw new Error(`Tu plan ${plan.name} permite hasta ${plan.maxBrands} marca(s)/página(s). Mejora a Full 360° para gestionar múltiples páginas.`);
     }
   }
 
@@ -192,6 +195,19 @@ function upsertBrand(payload, ownerId = 'guest') {
   else state.brands.push(merged);
   writeState(state);
   return merged;
+}
+
+function deleteBrand(brandId, ownerId = 'guest') {
+  const state = readState();
+  const mine = state.brands.filter((b) => (b.ownerId || 'guest') === ownerId);
+  if (mine.length <= 1) {
+    throw new Error('Debes mantener al menos una marca/página activa en tu cuenta.');
+  }
+  const next = state.brands.filter((b) => !(b.id === brandId && (b.ownerId || 'guest') === ownerId));
+  if (next.length === state.brands.length) return false;
+  state.brands = next;
+  writeState(state);
+  return true;
 }
 
 function listJobs(ownerId = 'guest', limit = 25) {
@@ -484,6 +500,7 @@ module.exports = {
   listBrands,
   getBrand,
   upsertBrand,
+  deleteBrand,
   listJobs,
   getJob,
   startTrimixBatchJob,

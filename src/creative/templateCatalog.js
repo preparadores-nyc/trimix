@@ -7,6 +7,8 @@
  * cada una optimizada para Historias (9:16) y Feed (4:5).
  */
 
+const { listCustomTemplates, getCustomTemplateById } = require('./customTemplateStore');
+
 const TEMPLATE_CATEGORIES = [
   { id: 'startups', name: 'Startups & SaaS', icon: '🚀', desc: 'Estética tech, Bento grids, vidrio oscuro y lanzamientos de software.' },
   { id: 'corporativos', name: 'Corporativos & B2B', icon: '🏛️', desc: 'Grillas suizas, KPIs ejecutivos, consultoría, finanzas y legal.' },
@@ -810,22 +812,39 @@ const TEMPLATES = [
   }
 ];
 
-function getTemplateById(id) {
+function getTemplateById(id, ownerId = null) {
   const clean = String(id || '').trim();
+  if (clean.startsWith('custom_')) {
+    return getCustomTemplateById(clean, ownerId);
+  }
   return TEMPLATES.find((t) => t.id === clean) || null;
 }
 
-function listCategories() {
-  return TEMPLATE_CATEGORIES.map((c) => ({
-    ...c,
-    count: TEMPLATES.filter((t) => t.category === c.id).length
-  }));
+function listCategories(ownerId = null) {
+  const customList = ownerId ? listCustomTemplates(ownerId) : [];
+  const cats = [
+    {
+      id: 'mis-templates',
+      name: 'Mis Templates',
+      icon: '⭐',
+      desc: 'Templates creados a partir de tus propias imágenes de referencia.',
+      count: customList.length
+    },
+    ...TEMPLATE_CATEGORIES.map((c) => ({
+      ...c,
+      count: TEMPLATES.filter((t) => t.category === c.id).length
+    }))
+  ];
+  return cats;
 }
 
-function listTemplates({ category = '', q = '', format = '' } = {}) {
+function listTemplates({ category = '', q = '', format = '', ownerId = null } = {}) {
   const cleanCat = String(category || '').toLowerCase().trim();
   const cleanQ = String(q || '').toLowerCase().trim();
-  return TEMPLATES.filter((t) => {
+  const customList = ownerId ? listCustomTemplates(ownerId) : [];
+  const combined = [...customList, ...TEMPLATES];
+
+  return combined.filter((t) => {
     if (cleanCat && cleanCat !== 'all' && t.category !== cleanCat) return false;
     if (cleanQ) {
       const hay = `${t.id} ${t.name} ${t.category} ${t.archetype} ${t.badge} ${t.tagline}`.toLowerCase();
@@ -840,6 +859,8 @@ function listTemplates({ category = '', q = '', format = '' } = {}) {
     badge: t.badge,
     tagline: t.tagline,
     dark: t.dark,
+    isCustom: Boolean(t.isCustom),
+    referenceImageUrl: t.referenceImageUrl || null,
     colors: t.colors,
     formats: ['story', 'feed'],
     thumbStoryUrl: `/api/templates/${t.id}/thumb.svg?format=story`,
@@ -848,6 +869,9 @@ function listTemplates({ category = '', q = '', format = '' } = {}) {
   }));
 }
 
+/**
+ * Recomienda categoría y plantillas óptimas según el análisis profundo de la marca.
+ */
 function recommendTemplatesForContext(text = '') {
   const low = String(text || '').toLowerCase();
   let category = 'energeticos';
@@ -872,6 +896,9 @@ function recommendTemplatesForContext(text = '') {
   };
 }
 
+/**
+ * Resuelve la plantilla real para cada pieza del lote (soporta ID fijo, 'auto' o 'mix:<categoria>').
+ */
 function resolveTemplateForSlot(brand, format = 'story', slotIndex = 0) {
   const chosen = format === 'feed'
     ? (brand.feedTemplateId || brand.templateId || '')
@@ -879,7 +906,10 @@ function resolveTemplateForSlot(brand, format = 'story', slotIndex = 0) {
 
   if (chosen && chosen.startsWith('mix:')) {
     const cat = chosen.slice(4);
-    const pool = cat === 'all' ? TEMPLATES : TEMPLATES.filter((t) => t.category === cat);
+    const customPool = brand?.ownerId ? listCustomTemplates(brand.ownerId) : [];
+    const pool = cat === 'mis-templates'
+      ? customPool
+      : (cat === 'all' ? [...customPool, ...TEMPLATES] : TEMPLATES.filter((t) => t.category === cat));
     if (pool.length) return pool[Math.abs(slotIndex) % pool.length];
   }
 
@@ -889,9 +919,10 @@ function resolveTemplateForSlot(brand, format = 'story', slotIndex = 0) {
     if (pool.length) return pool[Math.abs(slotIndex + (format === 'feed' ? 1 : 0)) % pool.length];
   }
 
-  const exact = getTemplateById(chosen);
+  const exact = getTemplateById(chosen, brand?.ownerId || null);
   if (exact) return exact;
 
+  // Compatibilidad por defecto: mantiene Trimix 3D Pink / paleta clásica si no eligió otra plantilla
   if (brand.templateCategory) {
     const pool = TEMPLATES.filter((t) => t.category === brand.templateCategory);
     if (pool.length) return pool[Math.abs(slotIndex) % pool.length];
@@ -899,6 +930,10 @@ function resolveTemplateForSlot(brand, format = 'story', slotIndex = 0) {
   return getTemplateById('energetic-trimix-3d');
 }
 
+/**
+ * Genera una miniatura SVG vectorial fiel al arquetipo y paleta de cada plantilla
+ * (carga instantánea en galería web y móvil sin depender de capturas pesadas).
+ */
 function buildTemplateThumbnailSvg(tpl, format = 'story') {
   const t = typeof tpl === 'string' ? (getTemplateById(tpl) || TEMPLATES[0]) : (tpl || TEMPLATES[0]);
   const isStory = format !== 'feed';
@@ -1052,7 +1087,7 @@ function buildTemplateThumbnailSvg(tpl, format = 'story') {
         <rect x="18" y="${H - 46}" width="142" height="26" rx="13" fill="${c.accent}"/>
       `;
       break;
-    default:
+    default: // social_proof_3d
       bodySvg = `
         <circle cx="212" cy="32" r="46" fill="${c.accent}" opacity="0.22"/>
         <rect x="18" y="22" width="84" height="16" rx="8" fill="${surf2}" stroke="${c.accent}" stroke-width="1"/>
