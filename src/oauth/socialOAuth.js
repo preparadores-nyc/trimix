@@ -117,7 +117,8 @@ function buildOAuthStartUrl({ platform, brandId, ownerId, channel = 'web', publi
       redirect_uri: cfg.metaRedirectUri,
       state,
       response_type: 'code',
-      scope: 'pages_show_list,pages_read_engagement,pages_manage_posts'
+      auth_type: 'rerequest',
+      scope: 'pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish'
     });
     return `https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth?${qs.toString()}`;
   }
@@ -144,6 +145,7 @@ function buildOAuthStartUrl({ platform, brandId, ownerId, channel = 'web', publi
         redirect_uri: cfg.metaViaIgRedirectUri,
         state,
         response_type: 'code',
+        auth_type: 'rerequest',
         scope: 'pages_show_list,pages_read_engagement,pages_manage_posts,instagram_basic,instagram_content_publish'
       });
       return `https://www.facebook.com/${GRAPH_VERSION}/dialog/oauth?${qs.toString()}`;
@@ -175,6 +177,47 @@ function buildOAuthStartUrl({ platform, brandId, ownerId, channel = 'web', publi
   return `https://www.tiktok.com/v2/auth/authorize/?${qs.toString()}`;
 }
 
+function extractMetaGranularTargetIds(debugTokenData) {
+  const granular = Array.isArray(debugTokenData?.granular_scopes) ? debugTokenData.granular_scopes : [];
+  const pageIds = new Set();
+  const igIds = new Set();
+  for (const g of granular) {
+    const scope = String(g?.scope || '').toLowerCase();
+    const ids = Array.isArray(g?.target_ids) ? g.target_ids : [];
+    for (const rawId of ids) {
+      const id = String(rawId || '').trim();
+      if (!id) continue;
+      if (scope.startsWith('pages_')) pageIds.add(id);
+      else if (scope.startsWith('instagram_')) igIds.add(id);
+    }
+  }
+  return {
+    pageIds: [...pageIds],
+    igIds: [...igIds],
+    grantedScopes: Array.isArray(debugTokenData?.scopes) ? debugTokenData.scopes : []
+  };
+}
+
+async function fetchMetaPageDetailsById(pageId, userToken) {
+  const fullFields = 'id,name,tasks,access_token,instagram_business_account{id,username,profile_picture_url},connected_instagram_account{id,username}';
+  let res = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(pageId)}?fields=${encodeURIComponent(fullFields)}&access_token=${encodeURIComponent(userToken)}`);
+  if (!res.ok || res.data?.error) {
+    res = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(pageId)}?fields=id,name,access_token&access_token=${encodeURIComponent(userToken)}`);
+  }
+  if (!res.ok || res.data?.error || !res.data?.id) {
+    return { page: null, error: res.data?.error?.message || `HTTP ${res.status}` };
+  }
+  const page = res.data;
+  if (!page.instagram_business_account?.id && !page.connected_instagram_account?.id && page.access_token) {
+    const igLookup = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(page.id)}?fields=${encodeURIComponent('instagram_business_account{id,username,profile_picture_url},connected_instagram_account{id,username}')}&access_token=${encodeURIComponent(page.access_token)}`);
+    if (igLookup.ok && !igLookup.data?.error) {
+      if (igLookup.data?.instagram_business_account) page.instagram_business_account = igLookup.data.instagram_business_account;
+      if (igLookup.data?.connected_instagram_account) page.connected_instagram_account = igLookup.data.connected_instagram_account;
+    }
+  }
+  return { page, error: null };
+}
+
 async function exchangeMetaCode({ code, redirectUri, cfg, includeInstagram = false }) {
   const qs = new URLSearchParams({
     client_id: cfg.metaAppId,
@@ -199,34 +242,131 @@ async function exchangeMetaCode({ code, redirectUri, cfg, includeInstagram = fal
   const expiresInSec = Number(llRes.data?.expires_in || tokenRes.data?.expires_in || 5184000);
   const expiresAt = new Date(Date.now() + expiresInSec * 1000).toISOString();
 
-  const meRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me?fields=id,name&access_token=${encodeURIComponent(userToken)}`);
-  const fullFields = 'id,name,tasks,access_token,instagram_business_account{id,username,profile_picture_url}';
-  let accRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me/accounts?fields=${fullFields}&limit=50&access_token=${encodeURIComponent(userToken)}`);
+  const appAccessToken = `${cfg.metaAppId}|${cfg.metaAppSecret}`;
+  const fullFields = 'id,name,tasks,access_token,instagram_business_account{id,username,profile_picture_url},connected_instagram_account{id,username}';
+
+  const [meRes, firstAccRes, dbgRes] = await Promise.all([
+    fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me?fields=id,name&access_token=${encodeURIComponent(userToken)}`),
+    fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me/accounts?fields=${encodeURIComponent(fullFields)}&limit=100&access_token=${encodeURIComponent(userToken)}`),
+    fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/debug_token?input_token=${encodeURIComponent(userToken)}&access_token=${encodeURIComponent(appAccessToken)}`)
+  ]);
+
+  let accRes = firstAccRes;
+  const accountsError = (!accRes.ok || accRes.data?.error) ? (accRes.data?.error?.message || `HTTP ${accRes.status}`) : null;
   if (!accRes.ok || accRes.data?.error) {
-    accRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me/accounts?fields=id,name,tasks,access_token&limit=50&access_token=${encodeURIComponent(userToken)}`);
+    accRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me/accounts?fields=id,name,tasks,access_token&limit=100&access_token=${encodeURIComponent(userToken)}`);
   }
 
-  const rawPages = Array.isArray(accRes.data?.data) ? accRes.data.data : [];
+  const rawById = new Map();
+  const addRawPage = (p) => {
+    if (!p?.id) return;
+    const prev = rawById.get(String(p.id));
+    if (!prev) {
+      rawById.set(String(p.id), p);
+    } else {
+      rawById.set(String(p.id), {
+        ...prev,
+        ...p,
+        access_token: p.access_token || prev.access_token || '',
+        instagram_business_account: p.instagram_business_account || prev.instagram_business_account,
+        connected_instagram_account: p.connected_instagram_account || prev.connected_instagram_account,
+        tasks: (Array.isArray(p.tasks) && p.tasks.length) ? p.tasks : prev.tasks
+      });
+    }
+  };
+
+  const accountsData = Array.isArray(accRes.data?.data) ? accRes.data.data : [];
+  for (const p of accountsData) addRawPage(p);
+
+  const granular = extractMetaGranularTargetIds(dbgRes.data?.data);
+  const resolvedVia = [];
+  if (accountsData.length) resolvedVia.push('me_accounts');
+  const pageFetchErrors = [];
+
+  // Fallback crítico para Facebook Login for Business:
+  // En Business Portfolios / New Pages Experience, /me/accounts puede devolver [] aunque el usuario
+  // haya autorizado sus Páginas en el diálogo. debug_token.granular_scopes entrega los target_ids exactos.
+  const missingGranularPageIds = granular.pageIds.filter((pid) => !rawById.has(pid));
+  if (missingGranularPageIds.length) {
+    const fetched = await Promise.all(
+      missingGranularPageIds.slice(0, 25).map((pid) => fetchMetaPageDetailsById(pid, userToken))
+    );
+    let addedFromGranular = 0;
+    for (const item of fetched) {
+      if (item.page) {
+        addRawPage(item.page);
+        addedFromGranular += 1;
+      } else if (item.error) {
+        pageFetchErrors.push(item.error);
+      }
+    }
+    if (addedFromGranular > 0) resolvedVia.push('debug_token_granular');
+  }
+
+  // Fallback adicional: consultar negocios si aún no aparecen páginas
+  if (rawById.size === 0) {
+    const bizFields = 'id,name,owned_pages{id,name,access_token,instagram_business_account{id,username,profile_picture_url}},client_pages{id,name,access_token,instagram_business_account{id,username,profile_picture_url}}';
+    const bizRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me/businesses?fields=${encodeURIComponent(bizFields)}&limit=25&access_token=${encodeURIComponent(userToken)}`);
+    const businesses = Array.isArray(bizRes.data?.data) ? bizRes.data.data : [];
+    let addedBiz = 0;
+    for (const biz of businesses) {
+      for (const p of [...(biz.owned_pages?.data || []), ...(biz.client_pages?.data || [])]) {
+        addRawPage(p);
+        addedBiz += 1;
+      }
+    }
+    if (addedBiz > 0) resolvedVia.push('me_businesses');
+  }
+
+  // Completar datos de Instagram con token de Página si faltó instagram_business_account
+  const rawPages = [...rawById.values()];
+  await Promise.all(
+    rawPages.map(async (p) => {
+      if (!p.instagram_business_account?.id && !p.connected_instagram_account?.id && p.access_token) {
+        const igLookup = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(p.id)}?fields=${encodeURIComponent('instagram_business_account{id,username,profile_picture_url},connected_instagram_account{id,username}')}&access_token=${encodeURIComponent(p.access_token)}`);
+        if (igLookup.ok && !igLookup.data?.error) {
+          if (igLookup.data?.instagram_business_account) p.instagram_business_account = igLookup.data.instagram_business_account;
+          if (igLookup.data?.connected_instagram_account) p.connected_instagram_account = igLookup.data.connected_instagram_account;
+        }
+      }
+    })
+  );
+
+  // Resolver cuentas Instagram autorizadas por granular_scopes (por si no vinieron anidadas en la Página)
+  const standaloneIgAccounts = [];
+  if (includeInstagram && granular.igIds.length) {
+    const igLookups = await Promise.all(
+      granular.igIds.slice(0, 15).map(async (igId) => {
+        const r = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(igId)}?fields=id,username,name,profile_picture_url&access_token=${encodeURIComponent(userToken)}`);
+        return (r.ok && r.data?.id) ? r.data : null;
+      })
+    );
+    for (const igAcc of igLookups) {
+      if (igAcc?.id) standaloneIgAccounts.push(igAcc);
+    }
+  }
+
   const pages = rawPages.map((p) => {
     const tasks = Array.isArray(p.tasks) ? p.tasks : [];
     const canCreateContent = Boolean(p.access_token) && (!tasks.length || tasks.includes('CREATE_CONTENT') || tasks.includes('MANAGE'));
-    const hasInstagram = Boolean(p.instagram_business_account?.id);
-    const igUsername = p.instagram_business_account?.username ? `@${p.instagram_business_account.username.replace(/^@/, '')}` : '';
+    const igObj = p.instagram_business_account?.id ? p.instagram_business_account : (p.connected_instagram_account?.id ? p.connected_instagram_account : null);
+    const hasInstagram = Boolean(igObj?.id);
+    const igUsername = igObj?.username ? `@${igObj.username.replace(/^@/, '')}` : '';
     let statusCode = 'no_permission';
     let statusReason = 'No sirve: sin permisos CREATE_CONTENT/MANAGE ni token de publicación.';
     if (canCreateContent && hasInstagram) {
       statusCode = 'ready_both';
-      statusReason = `Sirve completo (Facebook + Instagram ${igUsername})`;
+      statusReason = `Sirve completo (Facebook + Instagram ${igUsername || igObj.id})`;
     } else if (canCreateContent) {
       statusCode = 'fb_only';
       statusReason = 'Sirve solo para Facebook (sin Instagram Profesional vinculado)';
     }
     return {
-      id: p.id,
-      name: p.name,
+      id: String(p.id),
+      name: String(p.name || 'Página sin nombre'),
       tasks,
       accessToken: p.access_token || '',
-      igAccountId: p.instagram_business_account?.id || null,
+      igAccountId: igObj?.id ? String(igObj.id) : null,
       igUsername,
       canCreateContent,
       eligible: canCreateContent,
@@ -245,7 +385,17 @@ async function exchangeMetaCode({ code, redirectUri, cfg, includeInstagram = fal
     userAccessToken: userToken,
     expiresAt,
     pages,
-    primary
+    primary,
+    standaloneIgAccounts,
+    diagnostics: {
+      accountsCount: accountsData.length,
+      accountsError,
+      grantedScopes: granular.grantedScopes,
+      granularPageIdsCount: granular.pageIds.length,
+      granularIgIdsCount: granular.igIds.length,
+      resolvedVia,
+      pageFetchErrors: pageFetchErrors.slice(0, 3)
+    }
   };
 }
 
@@ -273,6 +423,7 @@ async function handleOAuthCallback({ platform, query = {}, publicBaseUrl = '' })
       pageName: meta.primary?.name || '',
       pageAccessToken: meta.primary?.canCreateContent ? (meta.primary?.accessToken || '') : '',
       pages: meta.pages,
+      diagnostics: meta.diagnostics || null,
       expiresAt: meta.expiresAt
     });
 
@@ -284,6 +435,17 @@ async function handleOAuthCallback({ platform, query = {}, publicBaseUrl = '' })
         username: meta.primary.igUsername,
         pageId: meta.primary.id,
         pageName: meta.primary.name,
+        expiresAt: meta.expiresAt
+      });
+    } else if (meta.standaloneIgAccounts?.length) {
+      const ig = meta.standaloneIgAccounts[0];
+      summary = saveBrandOAuth(brandId, 'instagram', {
+        mode: 'facebook_graph',
+        accessToken: meta.userAccessToken,
+        igUserId: String(ig.id),
+        username: ig.username ? `@${String(ig.username).replace(/^@/, '')}` : '',
+        pageId: meta.primary?.id || '',
+        pageName: meta.primary?.name || '',
         expiresAt: meta.expiresAt
       });
     } else {
@@ -754,6 +916,7 @@ module.exports = {
   getPublicOAuthConfig,
   signOAuthState,
   verifyOAuthState,
+  extractMetaGranularTargetIds,
   buildOAuthStartUrl,
   handleOAuthCallback,
   verifyOAuthConnection,

@@ -92,6 +92,9 @@ async function safeFetchJson(url, timeoutMs = 10000) {
   }
 }
 
+/**
+ * Lee perfil y publicaciones reales desde Meta Graph API cuando la marca tiene OAuth conectado.
+ */
 async function fetchConnectedMetaDeepData(brandId) {
   if (!brandId) return null;
   const creds = getDecryptedBrandCredentials(brandId);
@@ -196,9 +199,13 @@ async function fetchConnectedMetaDeepData(brandId) {
   return result.sources.length ? result : null;
 }
 
+/**
+ * Extrae insights reales desde el corpus completo (bio, about, posts, captions, web headings).
+ */
 function extractDeepInsights({ name, bioText, posts = [], headings = [], fullText = '' }) {
   const corpus = [bioText, ...posts.map((p) => p.text), ...headings, fullText].filter(Boolean).join('\n');
 
+  // Hashtags reales usados por la cuenta
   const tagCounts = new Map();
   const tagMatches = corpus.match(/#[a-zA-Z0-9áéíóúñÁÉÍÓÚÑ_]{2,30}/g) || [];
   for (const t of tagMatches) {
@@ -210,12 +217,15 @@ function extractDeepInsights({ name, bioText, posts = [], headings = [], fullTex
     .slice(0, 8)
     .map(([tag]) => tag);
 
+  // Precios / Promociones reales detectadas
   const priceMatches = corpus.match(/(?:\$\s?\d{1,3}(?:[.,]\d{3})+|\d{1,2}%\s*(?:dcto|descuento|off)|2x1|gratis|\d+\s*días\s*gratis)/gi) || [];
   const offers = [...new Set(priceMatches.map((x) => x.replace(/\s+/g, ' ').trim()))].slice(0, 6);
 
+  // Teléfonos / WhatsApp detectados en textos
   const phoneMatch = corpus.match(/(?:\+?56\s?9\s?\d{4}\s?\d{4}|\+?\d{1,3}[\s-]?\d{3,4}[\s-]?\d{4})/);
   const detectedPhone = phoneMatch ? phoneMatch[0].trim() : '';
 
+  // Palabras clave frecuentes
   const wordCounts = new Map();
   const words = corpus
     .toLowerCase()
@@ -232,6 +242,7 @@ function extractDeepInsights({ name, bioText, posts = [], headings = [], fullTex
     .slice(0, 10)
     .map(([w]) => w);
 
+  // Frases / servicios destacados extraídos de headings y posts reales
   const candidateLines = [
     ...headings,
     ...posts
@@ -252,6 +263,7 @@ function extractDeepInsights({ name, bioText, posts = [], headings = [], fullTex
     if (uniqueHighlights.length >= 6) break;
   }
 
+  // Tono de voz detectado
   const low = corpus.toLowerCase();
   let tone = 'Moderno, claro y orientado a conversión';
   if (/gym|entrena|fuerza|meta|supera|energía|potencia|atleta/.test(low)) tone = 'Motivador, enérgico y deportivo';
@@ -350,7 +362,8 @@ function buildSmartTopics({ resolvedName, domainDisplay, summaryDesc, shortNiche
   ];
 }
 
-async function analyzeConnectedPage({ brandId = '', sourceUrl = '', platform = 'instagram', handle = '', businessName = '', niche = '', whatsapp = '' }) {
+async function analyzeConnectedPage({ brandId = '', existingBrand = null, sourceUrl = '', platform = 'instagram', handle = '', businessName = '', niche = '', whatsapp = '' }) {
+  // 1) Lectura profunda desde páginas Meta conectadas por OAuth (FB + IG)
   const metaDeep = await fetchConnectedMetaDeepData(brandId);
 
   const metaWeb = metaDeep?.instagram?.website || metaDeep?.facebook?.website || '';
@@ -396,12 +409,16 @@ async function analyzeConnectedPage({ brandId = '', sourceUrl = '', platform = '
     .replace(/[•|·\-–]\s*(Instagram|TikTok|Facebook).*$/i, '')
     .trim();
 
+  const existingValidName = existingBrand?.name && !['Tu Marca Aquí', 'Mi Marca'].includes(String(existingBrand.name).trim())
+    ? String(existingBrand.name).trim()
+    : '';
   const resolvedName = String(
     businessName ||
     metaDeep?.facebook?.name ||
     metaDeep?.instagram?.name ||
     cleanedTitle ||
     cleanHandle ||
+    existingValidName ||
     'Mi Marca'
   ).slice(0, 40).trim();
 
@@ -421,7 +438,7 @@ async function analyzeConnectedPage({ brandId = '', sourceUrl = '', platform = '
 
   const domainDisplay = cleanUrl
     ? cleanUrl.replace(/^https?:\/\//i, '').replace(/\/.*$/, '')
-    : (cleanHandle ? `${platform}.com/${cleanHandle}` : 'tumarca.cl');
+    : (cleanHandle ? `${platform}.com/${cleanHandle}` : (existingBrand?.website || 'tumarca.cl'));
 
   const insights = extractDeepInsights({
     name: resolvedName,
@@ -431,7 +448,7 @@ async function analyzeConnectedPage({ brandId = '', sourceUrl = '', platform = '
     fullText: snippet
   });
 
-  const resolvedWhatsapp = String(whatsapp || metaDeep?.facebook?.phone || insights.detectedPhone || '').trim();
+  const resolvedWhatsapp = String(whatsapp || metaDeep?.facebook?.phone || insights.detectedPhone || existingBrand?.whatsapp || '').trim();
   const contextText = `${resolvedName} ${resolvedCategoryLabel} ${metaBioCombined} ${insights.keywords.join(' ')} ${snippet}`.trim();
   const palette = pickPaletteFromContext(contextText, themeColor);
 

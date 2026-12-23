@@ -391,6 +391,7 @@ function getBrandCredentialSummary(brandId, opts = {}) {
       oauthPageId: oFb.pageId || '',
       oauthPageName: oFb.pageName || '',
       oauthPages: classifiedPages,
+      oauthDiagnostics: oFb.diagnostics || null,
       hasPassword: fbHasPass,
       maskedUser: maskUser(oFb.pageName || oFb.userName || fb.email),
       ...(revealHandles ? { email: fb.email || '' } : {}),

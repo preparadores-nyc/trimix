@@ -256,6 +256,17 @@ test('Official OAuth Vault stores tokens securely, selects pages, and builds sta
   assert.equal(verified.brandId, brandId);
   assert.equal(socialOAuth.verifyOAuthState(`${state}x`), null);
 
+  const granular = socialOAuth.extractMetaGranularTargetIds({
+    scopes: ['pages_show_list', 'instagram_basic'],
+    granular_scopes: [
+      { scope: 'pages_show_list', target_ids: ['1327548517116230', '1599139716614454'] },
+      { scope: 'pages_manage_posts', target_ids: ['1327548517116230'] },
+      { scope: 'instagram_basic', target_ids: ['17841418649945330'] }
+    ]
+  });
+  assert.deepEqual(granular.pageIds, ['1327548517116230', '1599139716614454']);
+  assert.deepEqual(granular.igIds, ['17841418649945330']);
+
   clearBrandOAuth(brandId, 'all');
   const cleared = getBrandCredentialSummary(brandId);
   assert.equal(cleared.facebook.oauthConnected, false);

@@ -484,7 +484,7 @@ app.post('/api/analyzer', async (req, res) => {
     const actor = resolveActor(req);
     const brandId = req.body?.brandId || listBrands(actor.ownerId)[0]?.id;
     const existing = getBrand(brandId, actor.ownerId);
-    const analysis = await analyzeConnectedPage({ ...(req.body || {}), brandId });
+    const analysis = await analyzeConnectedPage({ ...(req.body || {}), brandId, existingBrand: existing });
     const a = analysis.analyzed;
     const saved = upsertBrand({
       id: brandId,
