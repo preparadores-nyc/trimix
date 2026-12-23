@@ -20,8 +20,9 @@ const socialOAuth = require('../src/oauth/socialOAuth');
 const { listPlans, getPlan, assertPlanAllowsAction, recommendPlanForSelection } = require('../src/plans/planCatalog');
 const { registerUser, loginUser, activatePlanForUser, deleteUserAccount, upsertGoogleUser, upsertAppleUser } = require('../src/auth/userStore');
 const { verifyMercadoPagoSignature, parseExternalReference } = require('../src/billing/mercadoPago');
-const { analyzeConnectedPage } = require('../src/analyzer/pageAnalyzer');
+const { analyzeConnectedPage, extractDeepInsights } = require('../src/analyzer/pageAnalyzer');
 const { buildCreativeHtml, generateTrimixBatch } = require('../src/creative/trimixRenderer');
+const { TEMPLATE_CATEGORIES, TEMPLATES, buildTemplateThumbnailSvg } = require('../src/creative/templateCatalog');
 const { app } = require('../src/server');
 
 test('AES-256-GCM vault encrypts secrets and never leaks plaintext in summary', () => {
@@ -260,4 +261,81 @@ test('Official OAuth Vault stores tokens securely, selects pages, and builds sta
   assert.equal(cleared.facebook.oauthConnected, false);
   assert.equal(cleared.instagram.oauthConnected, false);
   assert.equal(cleared.compatibility.overallStatus, 'pending');
+});
+
+test('60-template catalog (12 categories) renders all archetypes and deep profile insights', async () => {
+  assert.equal(TEMPLATE_CATEGORIES.length, 12);
+  assert.equal(TEMPLATES.length, 60);
+
+  const sampleBrand = {
+    id: 'demo-templates',
+    name: 'Apex Fitness Lab',
+    uniqueBadge: 'APEX FITNESS · ENTRENAMIENTO PRO',
+    website: 'apexfit.cl',
+    whatsapp: '+56 9 8888 7777',
+    palette: 'trimixPink'
+  };
+  const sampleTopic = {
+    tag: 'ENTRENAMIENTO PRO',
+    headline: 'Supera tus marcas',
+    accent: 'en 30 días',
+    ctaLabel: 'AGENDA TU CLASE',
+    ctaUrl: 'apexfit.cl',
+    cards: [
+      { icon: '🏋️', title: 'Planes Personalizados', desc: 'Evaluación física completa', tag: 'PRO', time: '60 min' },
+      { icon: '⚡', title: 'Resultados Medibles', desc: 'Seguimiento semanal', tag: 'KPI', time: '100%' },
+      { icon: '🔥', title: 'Primera Clase Gratis', desc: 'Cupos todos los días', tag: 'GRATIS', time: 'HOY' }
+    ]
+  };
+
+  for (const tpl of TEMPLATES) {
+    const htmlStory = buildCreativeHtml(sampleBrand, sampleTopic, 'story', '', 0, tpl.id);
+    const htmlFeed = buildCreativeHtml(sampleBrand, sampleTopic, 'feed', '', 0, tpl.id);
+    assert.match(htmlStory, /<!DOCTYPE html>/i);
+    assert.match(htmlFeed, /<!DOCTYPE html>/i);
+    const svg = buildTemplateThumbnailSvg(tpl, 'story');
+    assert.match(svg, /^<svg /);
+  }
+
+  const sportInsights = extractDeepInsights({
+    name: 'IronBox CrossFit',
+    bioText: 'Entrenamiento funcional, gimnasio y atletas de alto rendimiento. 20% dcto primera mensualidad.',
+    posts: [{ text: 'Nueva clase de crossfit y fuerza hoy #CrossFitChile #FitnessCL $29.990' }],
+    headings: ['Entrena con coaches certificados']
+  });
+  assert.equal(sportInsights.recommendedCategory, 'sport');
+  assert.ok(sportInsights.hashtags.includes('#CrossFitChile'));
+  assert.ok(sportInsights.offers.length >= 1);
+
+  const saasInsights = extractDeepInsights({
+    name: 'CloudFlow AI',
+    bioText: 'Software SaaS con inteligencia artificial para automatizar ventas y flujos B2B.',
+    posts: [{ text: 'Lanzamiento plataforma automatización IA #SaaS #Startup' }],
+    headings: ['Automatiza tu negocio en la nube']
+  });
+  assert.equal(saasInsights.recommendedCategory, 'startups');
+
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const port = server.address().port;
+    const catRes = await fetch(`http://127.0.0.1:${port}/api/templates`).then((r) => r.json());
+    assert.equal(catRes.ok, true);
+    assert.equal(catRes.total, 60);
+    assert.equal(catRes.categories.length, 12);
+
+    const sportRes = await fetch(`http://127.0.0.1:${port}/api/templates?category=sport`).then((r) => r.json());
+    assert.equal(sportRes.total, 5);
+
+    const thumb = await fetch(`http://127.0.0.1:${port}/api/templates/sport-kinetic-volt/thumb.svg?format=story`);
+    assert.equal(thumb.status, 200);
+    assert.match(thumb.headers.get('content-type') || '', /image\/svg\+xml/);
+
+    const prev = await fetch(`http://127.0.0.1:${port}/api/templates/startup-linear-bento/preview?format=feed`);
+    assert.equal(prev.status, 200);
+    const prevHtml = await prev.text();
+    assert.match(prevHtml, /<!DOCTYPE html>/i);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });

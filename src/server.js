@@ -31,7 +31,13 @@ const { listPlans, getPlan, recommendPlanForSelection, assertPlanAllowsAction } 
 const userStore = require('./auth/userStore');
 const mercadoPago = require('./billing/mercadoPago');
 const { analyzeConnectedPage } = require('./analyzer/pageAnalyzer');
-const { renderBrandKitAsset } = require('./creative/trimixRenderer');
+const { renderBrandKitAsset, buildCreativeHtml, resolveLogoDataUri } = require('./creative/trimixRenderer');
+const {
+  listCategories,
+  listTemplates,
+  getTemplateById,
+  buildTemplateThumbnailSvg
+} = require('./creative/templateCatalog');
 const { submitTwoFactorCode } = require('./rpa/socialPublisher');
 const connectSessions = require('./rpa/connectSessions');
 
@@ -419,25 +425,88 @@ app.post('/api/mp-webhook', async (req, res) => {
   }
 });
 
-// Analizador automático de página / perfil conectado
+// Catálogo profesional de 60 plantillas de flyers por categorías (Feed e Historias)
+app.get('/api/templates', (req, res) => {
+  const category = String(req.query.category || '').trim();
+  const q = String(req.query.q || '').trim();
+  const format = String(req.query.format || '').trim();
+  const templates = listTemplates({ category, q, format });
+  res.json({
+    ok: true,
+    total: templates.length,
+    categories: listCategories(),
+    templates
+  });
+});
+
+app.get('/api/templates/:templateId/thumb.svg', (req, res) => {
+  const tpl = getTemplateById(req.params.templateId);
+  if (!tpl) return res.status(404).end();
+  const format = req.query.format === 'feed' ? 'feed' : 'story';
+  const svg = buildTemplateThumbnailSvg(tpl, format);
+  res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.send(svg);
+});
+
+app.get('/api/templates/:templateId/preview', async (req, res) => {
+  try {
+    const tpl = getTemplateById(req.params.templateId);
+    if (!tpl) return res.status(404).send('Plantilla no encontrada');
+    const actor = resolveActor(req);
+    const defaultBrand = listBrands(actor.ownerId)[0];
+    const brandId = String(req.query.brandId || defaultBrand?.id || '');
+    const brand = getBrand(brandId, actor.ownerId) || defaultBrand;
+    const format = req.query.format === 'feed' ? 'feed' : 'story';
+    const topic = (Array.isArray(brand?.topics) && brand.topics[0]) || {
+      headline: brand?.name || 'Tu Marca',
+      accent: 'en piloto automático',
+      tag: tpl.badge,
+      ctaLabel: 'CONOCER MÁS',
+      ctaUrl: brand?.website || 'tumarca.cl'
+    };
+    const logoSrc = String(brand?.logoUrl || '').startsWith('/assets/')
+      ? path.join(DOCS_DIR, brand.logoUrl.replace(/^\/+/, ''))
+      : (brand?.logoUrl || '');
+    const logoDataUri = await resolveLogoDataUri(logoSrc);
+    const html = buildCreativeHtml(brand, topic, format, logoDataUri, 0, tpl.id);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(html);
+  } catch (err) {
+    return res.status(500).send(String(err.message || 'Error generando vista previa'));
+  }
+});
+
+// Analizador profundo de perfil y contenido conectado (Meta OAuth + Web)
 app.post('/api/analyzer', async (req, res) => {
   try {
     const actor = resolveActor(req);
-    const analysis = await analyzeConnectedPage(req.body || {});
     const brandId = req.body?.brandId || listBrands(actor.ownerId)[0]?.id;
+    const existing = getBrand(brandId, actor.ownerId);
+    const analysis = await analyzeConnectedPage({ ...(req.body || {}), brandId });
+    const a = analysis.analyzed;
     const saved = upsertBrand({
       id: brandId,
-      name: analysis.analyzed.name,
-      uniqueBadge: analysis.analyzed.uniqueBadge,
-      shortBadge: analysis.analyzed.shortBadge,
-      pillWin: analysis.analyzed.pillWin,
-      website: analysis.analyzed.website,
-      whatsapp: analysis.analyzed.whatsapp,
-      logoUrl: analysis.analyzed.logoUrl || '/assets/trimix-symbol.png',
-      palette: analysis.analyzed.palette,
-      topics: analysis.analyzed.topics
+      name: a.name,
+      uniqueBadge: a.uniqueBadge,
+      shortBadge: a.shortBadge,
+      pillWin: a.pillWin,
+      website: a.website,
+      whatsapp: a.whatsapp,
+      logoUrl: a.logoUrl || existing?.logoUrl || '/assets/trimix-symbol.png',
+      palette: a.palette,
+      templateCategory: a.templateCategory,
+      storyTemplateId: existing?.storyTemplateId && req.body?.keepTemplates ? existing.storyTemplateId : a.storyTemplateId,
+      feedTemplateId: existing?.feedTemplateId && req.body?.keepTemplates ? existing.feedTemplateId : a.feedTemplateId,
+      deepProfile: a.deepProfile,
+      topics: a.topics
     }, actor.ownerId);
-    res.json({ ok: true, analyzed: analysis.analyzed, brand: saved });
+    res.json({
+      ok: true,
+      analyzed: a,
+      brand: { ...saved, credentials: getBrandCredentialSummary(saved.id, { includeOwnerHandles: !actor.isGuest }) }
+    });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
   }
@@ -753,8 +822,26 @@ app.post('/api/jobs/run', (req, res) => {
   try {
     const actor = resolveActor(req);
     const defaultBrand = listBrands(actor.ownerId)[0]?.id;
-    const { brandId = defaultBrand, mode = 'preview', targets = ['instagram', 'facebook'], dayOffset = 0 } = req.body || {};
-    const job = startTrimixBatchJob({ brandId, ownerId: actor.ownerId, mode, targets, dayOffset, publicBaseUrl: PUBLIC_BASE_URL });
+    const {
+      brandId = defaultBrand,
+      mode = 'preview',
+      targets = ['instagram', 'facebook'],
+      dayOffset = 0,
+      storyTemplateId,
+      feedTemplateId,
+      templateCategory
+    } = req.body || {};
+    const job = startTrimixBatchJob({
+      brandId,
+      ownerId: actor.ownerId,
+      mode,
+      targets,
+      dayOffset,
+      storyTemplateId,
+      feedTemplateId,
+      templateCategory,
+      publicBaseUrl: PUBLIC_BASE_URL
+    });
     res.json({ ok: true, job });
   } catch (err) {
     res.status(err.status || 400).json({ ok: false, error: err.message, code: err.code, recommendedPlan: err.recommendedPlan });

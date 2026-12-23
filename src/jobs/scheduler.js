@@ -25,6 +25,9 @@ function defaultBrands(ownerId = 'guest') {
       whatsapp: '+56 9 0000 0000',
       logoUrl: '/assets/trimix-symbol.png',
       palette: 'nycCoral',
+      templateCategory: 'energeticos',
+      storyTemplateId: 'energetic-trimix-3d',
+      feedTemplateId: 'energetic-trimix-3d',
       schedule: {
         enabled: false,
         time: '11:00',
@@ -218,10 +221,26 @@ function resolveDefaultPublicBaseUrl() {
   return `http://localhost:${process.env.PORT || 3600}`;
 }
 
-function startTrimixBatchJob({ brandId, ownerId = 'guest', mode = 'preview', targets = ['facebook', 'instagram'], dayOffset = 0, publicBaseUrl = '' }) {
-  const brand = getBrand(brandId, ownerId);
+function startTrimixBatchJob({
+  brandId,
+  ownerId = 'guest',
+  mode = 'preview',
+  targets = ['facebook', 'instagram'],
+  dayOffset = 0,
+  storyTemplateId,
+  feedTemplateId,
+  templateCategory,
+  publicBaseUrl = ''
+}) {
+  const rawBrand = getBrand(brandId, ownerId);
   const resolvedBaseUrl = String(publicBaseUrl || resolveDefaultPublicBaseUrl()).replace(/\/+$/, '');
-  if (!brand) throw new Error('Marca no encontrada en tu cuenta.');
+  if (!rawBrand) throw new Error('Marca no encontrada en tu cuenta.');
+  const brand = {
+    ...rawBrand,
+    ...(templateCategory ? { templateCategory } : {}),
+    ...(storyTemplateId ? { storyTemplateId } : {}),
+    ...(feedTemplateId ? { feedTemplateId } : {})
+  };
 
   const user = ownerId !== 'guest' ? getUserById(ownerId) : { id: 'guest', planId: 'trial', usage: { month: new Date().toISOString().slice(0, 7), batches: 0 } };
   const gate = assertPlanAllowsAction(user, { targets, mode, wantVideo: true });

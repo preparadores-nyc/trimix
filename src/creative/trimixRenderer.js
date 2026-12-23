@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { chromium } = require('playwright-core');
+const { getTemplateById, resolveTemplateForSlot } = require('./templateCatalog');
+const { buildArchetypeHtml } = require('./archetypeRenderers');
 
 const PALETTES = {
   trimixPink: { name: 'Rosado Energético 3D', a: '#ec4899', b: '#8b5cf6', dot: '#f472b6', soft: '#fdf2f8', text: '#db2777', badgeBg: '#fce7f3', badgeText: '#be185d' },
@@ -119,14 +121,31 @@ function splitBrandWordmark(name) {
 }
 
 /**
- * Renderiza el HTML editorial SaaS v2.5 idéntico al diseño aprobado.
+ * Renderiza el HTML editorial SaaS v2.5 o cualquiera de los 60 modelos multi-arquetipo.
  * scenePhase (1|2|3) se usa para animar escenas distintas en el Video Reel MP4.
  */
-function buildCreativeHtml(brand, topic, format = 'feed', logoDataUri = '', scenePhase = 0) {
+function buildCreativeHtml(brand, topic, format = 'feed', logoDataUri = '', scenePhase = 0, templateId = null) {
+  const chosenTpl = templateId
+    ? getTemplateById(templateId)
+    : ((brand.storyTemplateId || brand.feedTemplateId || brand.templateId)
+      ? resolveTemplateForSlot(brand, format === 'feed' ? 'feed' : 'story', scenePhase || 0)
+      : null);
+
+  if (chosenTpl && chosenTpl.archetype !== 'social_proof_3d') {
+    return buildArchetypeHtml({
+      brand,
+      topic,
+      tpl: chosenTpl,
+      format,
+      logoDataUri,
+      scenePhase
+    });
+  }
+
   const isStory = format === 'story' || format === 'reel';
   const W = 1080;
   const H = isStory ? 1920 : 1350;
-  const p = PALETTES[topic.palette || brand.palette] || PALETTES.nycCoral;
+  const p = PALETTES[chosenTpl?.legacyPalette || topic.palette || brand.palette] || PALETTES.nycCoral;
   const wm = splitBrandWordmark(brand.name);
 
   const halftoneTopRight = buildHalftoneSvg(p.dot, false);
@@ -590,6 +609,9 @@ function buildCreativeHtml(brand, topic, format = 'feed', logoDataUri = '', scen
 function buildCaption(brand, topic) {
   const domain = String(topic.ctaUrl || brand.website || 'trimix-production.up.railway.app').replace(/^https?:\/\//i, '');
   const cards = Array.isArray(topic.cards) ? topic.cards : [];
+  const realTags = Array.isArray(brand.deepProfile?.hashtags) && brand.deepProfile.hashtags.length
+    ? brand.deepProfile.hashtags.slice(0, 5).join(' ')
+    : `#${String(brand.name || 'Trimix').replace(/[^a-zA-Z0-9]/g, '')} #MarketingDigital #Automatizacion #ReelsChile #Chile`;
   return [
     `🚀 ${topic.headline} ${topic.accent} — ${brand.name}`,
     '',
@@ -600,7 +622,7 @@ function buildCaption(brand, topic) {
     `🌐 Más info: https://${domain}`,
     brand.whatsapp ? `💬 WhatsApp: ${brand.whatsapp}` : '',
     '',
-    `#${String(brand.name || 'Trimix').replace(/[^a-zA-Z0-9]/g, '')} #MarketingDigital #Automatizacion #ReelsChile #Chile`
+    realTags
   ].filter(Boolean).join('\n');
 }
 
@@ -664,14 +686,17 @@ async function generateTrimixBatch({ brand, outDir, batchId, dayOffset = 0, incl
     const storyPage = await storyCtx.newPage();
     for (let i = 0; i < storyTopics.length; i++) {
       const topic = storyTopics[i];
-      onProgress(`Renderizando Historia ${i + 1}/3 (${topic.headline} ${topic.accent})...`);
-      await storyPage.setContent(buildCreativeHtml(brand, topic, 'story', logoDataUri, 0), { waitUntil: 'load', timeout: 20000 });
+      const storyTpl = resolveTemplateForSlot(brand, 'story', i);
+      onProgress(`Renderizando Historia ${i + 1}/3 · ${storyTpl.name} (${topic.headline})...`);
+      await storyPage.setContent(buildCreativeHtml(brand, topic, 'story', logoDataUri, 0, storyTpl.id), { waitUntil: 'load', timeout: 20000 });
       const fileName = `story-${i + 1}.jpg`;
       await storyPage.screenshot({ path: path.join(outDir, fileName), type: 'jpeg', quality: 92 });
       manifest.stories.push({
         index: i + 1,
         slug: topic.slug || `story-${i + 1}`,
         title: `${topic.headline} ${topic.accent}`,
+        templateId: storyTpl.id,
+        templateName: storyTpl.name,
         fileName,
         path: path.join(outDir, fileName)
       });
@@ -679,14 +704,17 @@ async function generateTrimixBatch({ brand, outDir, batchId, dayOffset = 0, incl
     await storyCtx.close();
 
     // 2) 1 Flyer Feed 4:5 (1080x1350)
-    onProgress(`Renderizando Flyer 4:5 para Feed (${feedTopic.headline})...`);
+    const feedTpl = resolveTemplateForSlot(brand, 'feed', 0);
+    onProgress(`Renderizando Flyer Feed 4:5 · ${feedTpl.name} (${feedTopic.headline})...`);
     const feedCtx = await browser.newContext({ viewport: { width: 1080, height: 1350 }, deviceScaleFactor: 1 });
     const feedPage = await feedCtx.newPage();
-    await feedPage.setContent(buildCreativeHtml(brand, feedTopic, 'feed', logoDataUri, 0), { waitUntil: 'load', timeout: 20000 });
+    await feedPage.setContent(buildCreativeHtml(brand, feedTopic, 'feed', logoDataUri, 0, feedTpl.id), { waitUntil: 'load', timeout: 20000 });
     await feedPage.screenshot({ path: path.join(outDir, 'feed-1.jpg'), type: 'jpeg', quality: 93 });
     manifest.feedFlyer = {
       slug: feedTopic.slug || 'feed-1',
       title: `${feedTopic.headline} ${feedTopic.accent}`,
+      templateId: feedTpl.id,
+      templateName: feedTpl.name,
       fileName: 'feed-1.jpg',
       path: path.join(outDir, 'feed-1.jpg')
     };
@@ -694,12 +722,13 @@ async function generateTrimixBatch({ brand, outDir, batchId, dayOffset = 0, incl
 
     // 3) 1 Video Reel MP4 9:16 (3 escenas dinámicas con xfade FFmpeg)
     if (includeVideo) {
-      onProgress('Generando Video Reel MP4 vertical (1080x1920) con FFmpeg...');
+      const reelTpl = resolveTemplateForSlot(brand, 'story', 0);
+      onProgress(`Generando Video Reel MP4 vertical · ${reelTpl.name} con FFmpeg...`);
       const reelCtx = await browser.newContext({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: 1 });
       const reelPage = await reelCtx.newPage();
       const scenePaths = [];
       for (const phase of [1, 2, 3]) {
-        await reelPage.setContent(buildCreativeHtml(brand, feedTopic, 'reel', logoDataUri, phase), { waitUntil: 'load', timeout: 20000 });
+        await reelPage.setContent(buildCreativeHtml(brand, feedTopic, 'reel', logoDataUri, phase, reelTpl.id), { waitUntil: 'load', timeout: 20000 });
         const sp = path.join(outDir, `_scene-${phase}.png`);
         await reelPage.screenshot({ path: sp, type: 'png' });
         scenePaths.push(sp);
@@ -785,6 +814,7 @@ module.exports = {
   PALETTES,
   detectChromiumExecutable,
   detectFfmpegPath,
+  resolveLogoDataUri,
   buildCreativeHtml,
   buildCaption,
   generateTrimixBatch,
