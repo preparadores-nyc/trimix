@@ -610,16 +610,19 @@ function buildCaption(brand, topic) {
   const domain = String(topic.ctaUrl || brand.website || 'trimix-production.up.railway.app').replace(/^https?:\/\//i, '');
   const cards = Array.isArray(topic.cards) ? topic.cards : [];
   const realTags = Array.isArray(brand.deepProfile?.hashtags) && brand.deepProfile.hashtags.length
-    ? brand.deepProfile.hashtags.slice(0, 5).join(' ')
+    ? brand.deepProfile.hashtags.slice(0, 6).join(' ')
     : `#${String(brand.name || 'Trimix').replace(/[^a-zA-Z0-9]/g, '')} #MarketingDigital #Automatizacion #ReelsChile #Chile`;
+  const prodHeader = topic.productName
+    ? `🚀 ${topic.productName}${topic.productPrice ? ` (${topic.productPrice})` : ''} — ${brand.name}`
+    : `🚀 ${topic.headline} ${topic.accent} — ${brand.name}`;
   return [
-    `🚀 ${topic.headline} ${topic.accent} — ${brand.name}`,
+    prodHeader,
     '',
-    `✨ ${brand.uniqueBadge || `${brand.name} · Contenido profesional y automático`}`,
+    topic.productDescription ? `📌 ${topic.productDescription}` : `✨ ${brand.uniqueBadge || `${brand.name} · Contenido profesional y automático`}`,
     '',
     ...cards.map((c) => `${c.icon || '✅'} ${c.title}: ${c.desc}`),
     '',
-    `🌐 Más info: https://${domain}`,
+    `🌐 Solicita aquí: https://${domain}`,
     brand.whatsapp ? `💬 WhatsApp: ${brand.whatsapp}` : '',
     '',
     realTags
@@ -635,30 +638,105 @@ function runFfmpegAsync(ffmpegBin, args) {
   });
 }
 
-function selectBatchTopics(brand, dayOffset = 0) {
+function clampWords(str, maxLen = 32) {
+  const s = String(str || '').replace(/\s+/g, ' ').trim();
+  if (s.length <= maxLen) return s;
+  const cut = s.slice(0, maxLen);
+  const sp = cut.lastIndexOf(' ');
+  return (sp > 12 ? cut.slice(0, sp) : cut).trim();
+}
+
+function buildDailyStoryAngles(featured, brand) {
+  const prodName = featured.productName || `${featured.headline || ''} ${featured.accent || ''}`.trim();
+  const shortProd = clampWords(prodName, 32);
+  const price = featured.productPrice || '';
+  const desc = featured.productDescription || (featured.cards?.[0]?.desc || '');
+  const baseCards = Array.isArray(featured.cards) && featured.cards.length ? featured.cards : [
+    { icon: '✨', title: shortProd, desc: desc || `Servicio destacado de ${brand.name}`, tag: 'HOY', time: price || '24/7' },
+    { icon: '🛡️', title: 'Calidad garantizada', desc: `Respaldo directo de ${brand.name}`, tag: 'PRO', time: '100%' },
+    { icon: '📲', title: 'Atención rápida', desc: `Disponible en ${featured.ctaUrl || brand.website || 'nuestra web'}`, tag: 'ONLINE', time: 'AHORA' }
+  ];
+
+  // Historia 1/3: Presentación del producto destacado del día
+  const story1 = {
+    ...featured,
+    slug: `${featured.slug || 'prod'}-intro`,
+    tag: `PRODUCTO DEL DÍA · ${featured.tag || 'DESTACADO'}`,
+    cards: baseCards
+  };
+
+  // Historia 2/3: Qué incluye / Por qué elegir este producto hoy
+  const story2 = {
+    ...featured,
+    slug: `${featured.slug || 'prod'}-beneficios`,
+    tag: `QUÉ INCLUYE · ${clampWords(prodName, 24).toUpperCase()}`,
+    headline: '¿Por qué elegir',
+    accent: `${shortProd}?`,
+    subQuoteHtml: desc ? `<span class="hl">${escapeHtml(prodName)}</span>: ${escapeHtml(clampWords(desc, 96))}` : featured.subQuoteHtml,
+    panelTitle: `BENEFICIOS · ${clampWords(prodName, 24).toUpperCase()}`,
+    cards: [
+      { icon: '🎯', title: baseCards[0]?.title || shortProd, desc: baseCards[0]?.desc || desc, tag: 'INCLUIDO', time: '100%' },
+      { icon: '⚡', title: baseCards[1]?.title || 'Proceso ágil', desc: baseCards[1]?.desc || `Rápido y claro con ${brand.name}`, tag: 'EXPRESS', time: 'HOY' },
+      { icon: '💎', title: 'Respaldo oficial', desc: `Atención directa de ${brand.name}`, tag: 'VERIFICADO', time: '5 ★' }
+    ]
+  };
+
+  // Historia 3/3: Oferta / Llamado a la acción del producto del día
+  const story3 = {
+    ...featured,
+    slug: `${featured.slug || 'prod'}-cta`,
+    tag: `PÍDELO HOY · ${clampWords(brand.name, 20).toUpperCase()}`,
+    headline: price ? shortProd : 'Solicita hoy',
+    accent: price ? `por ${price}` : shortProd,
+    subQuoteHtml: `Disponible hoy en <span class="hl">${escapeHtml(featured.ctaUrl || brand.website || brand.name)}</span>${brand.whatsapp ? ` · WhatsApp ${escapeHtml(brand.whatsapp)}` : ''}.`,
+    panelTitle: `SOLICITA HOY · ${clampWords(prodName, 22).toUpperCase()}`,
+    ctaLabel: featured.ctaLabel || 'SOLICITAR AHORA',
+    cards: [
+      { icon: '🔥', title: shortProd, desc: price ? `Precio transparente: ${price}` : 'Cotización y entrega rápida', tag: 'DISPONIBLE', time: price || 'HOY' },
+      { icon: '💬', title: 'Contacto directo', desc: brand.whatsapp || `Directo en ${featured.ctaUrl || brand.website || 'web'}`, tag: 'DIRECTO', time: '24/7' },
+      { icon: '🚀', title: 'Entrega ágil', desc: `Con el respaldo de ${brand.name}`, tag: 'RÁPIDO', time: 'ONLINE' }
+    ]
+  };
+
+  return [story1, story2, story3];
+}
+
+function selectBatchTopics(brand, dayOffset = 0, productIndex = null) {
   const topics = Array.isArray(brand.topics) && brand.topics.length ? brand.topics : [];
   if (!topics.length) {
     throw new Error('La marca no tiene temas/servicios configurados.');
   }
   const daySeed = Math.floor(Date.now() / 86400000) + Number(dayOffset || 0);
-  const picked = [];
-  for (let i = 0; i < 3; i++) {
-    const idx = Math.abs(daySeed * 3 + i) % topics.length;
-    picked.push(topics[idx]);
-  }
-  const feedTopic = picked[0];
-  return { storyTopics: picked, feedTopic };
+  const featuredIdx = (productIndex !== null && productIndex !== undefined && Number.isFinite(Number(productIndex)))
+    ? Math.abs(Math.floor(Number(productIndex))) % topics.length
+    : Math.abs(daySeed) % topics.length;
+  const nextIdx = (featuredIdx + 1) % topics.length;
+  const featured = topics[featuredIdx];
+  const nextTopic = topics[nextIdx];
+
+  const storyTopics = buildDailyStoryAngles(featured, brand);
+  const feedTopic = featured;
+  const featuredProduct = {
+    index: featuredIdx,
+    total: topics.length,
+    name: featured.productName || `${featured.headline || ''} ${featured.accent || ''}`.trim(),
+    price: featured.productPrice || '',
+    url: featured.productUrl || featured.ctaUrl || brand.website || '',
+    nextProductName: nextTopic.productName || `${nextTopic.headline || ''} ${nextTopic.accent || ''}`.trim()
+  };
+
+  return { storyTopics, feedTopic, featuredProduct };
 }
 
 /**
  * Genera un lote completo Trimix con Playwright headless + FFmpeg:
- *   - 3 Historias (1080x1920 JPEG)
- *   - 1 Flyer Feed (1080x1350 JPEG)
+ *   - 3 Historias (1080x1920 JPEG) enfocadas en el producto destacado del día
+ *   - 1 Flyer Feed (1080x1350 JPEG) del producto del día
  *   - 1 Video Reel animado MP4 (1080x1920 H.264 + AAC, ~8s)
  */
-async function generateTrimixBatch({ brand, outDir, batchId, dayOffset = 0, includeVideo = true, onProgress = () => {} }) {
+async function generateTrimixBatch({ brand, outDir, batchId, dayOffset = 0, productIndex = null, includeVideo = true, onProgress = () => {} }) {
   fs.mkdirSync(outDir, { recursive: true });
-  const { storyTopics, feedTopic } = selectBatchTopics(brand, dayOffset);
+  const { storyTopics, feedTopic, featuredProduct } = selectBatchTopics(brand, dayOffset, productIndex);
   const logoDataUri = await resolveLogoDataUri(brand.logoUrl);
 
   const executablePath = detectChromiumExecutable();
@@ -672,6 +750,7 @@ async function generateTrimixBatch({ brand, outDir, batchId, dayOffset = 0, incl
     batchId,
     brandId: brand.id,
     brandName: brand.name,
+    featuredProduct,
     createdAt: new Date().toISOString(),
     stories: [],
     feedFlyer: null,
@@ -679,6 +758,7 @@ async function generateTrimixBatch({ brand, outDir, batchId, dayOffset = 0, incl
     caption: buildCaption(brand, feedTopic),
     ctaUrl: `https://${String(feedTopic.ctaUrl || brand.website || 'trimix-production.up.railway.app').replace(/^https?:\/\//i, '')}`
   };
+  onProgress(`Producto destacado de hoy (${featuredProduct.index + 1}/${featuredProduct.total}): ${featuredProduct.name}${featuredProduct.price ? ` · ${featuredProduct.price}` : ''} (Mañana: ${featuredProduct.nextProductName}).`);
 
   try {
     // 1) 3 Historias (1080x1920)
@@ -815,6 +895,7 @@ module.exports = {
   detectChromiumExecutable,
   detectFfmpegPath,
   resolveLogoDataUri,
+  selectBatchTopics,
   buildCreativeHtml,
   buildCaption,
   generateTrimixBatch,

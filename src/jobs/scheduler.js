@@ -227,6 +227,7 @@ function startTrimixBatchJob({
   mode = 'preview',
   targets = ['facebook', 'instagram'],
   dayOffset = 0,
+  productIndex = null,
   storyTemplateId,
   feedTemplateId,
   templateCategory,
@@ -290,6 +291,7 @@ function startTrimixBatchJob({
         outDir,
         batchId: jobId,
         dayOffset,
+        productIndex,
         includeVideo: Boolean(gate.allowVideoReels),
         onProgress: appendLog
       });

@@ -31,7 +31,7 @@ const { listPlans, getPlan, recommendPlanForSelection, assertPlanAllowsAction } 
 const userStore = require('./auth/userStore');
 const mercadoPago = require('./billing/mercadoPago');
 const { analyzeConnectedPage } = require('./analyzer/pageAnalyzer');
-const { renderBrandKitAsset, buildCreativeHtml, resolveLogoDataUri } = require('./creative/trimixRenderer');
+const { renderBrandKitAsset, buildCreativeHtml, resolveLogoDataUri, selectBatchTopics } = require('./creative/trimixRenderer');
 const {
   listCategories,
   listTemplates,
@@ -458,13 +458,15 @@ app.get('/api/templates/:templateId/preview', async (req, res) => {
     const brandId = String(req.query.brandId || defaultBrand?.id || '');
     const brand = getBrand(brandId, actor.ownerId) || defaultBrand;
     const format = req.query.format === 'feed' ? 'feed' : 'story';
-    const topic = (Array.isArray(brand?.topics) && brand.topics[0]) || {
-      headline: brand?.name || 'Tu Marca',
-      accent: 'en piloto automático',
-      tag: tpl.badge,
-      ctaLabel: 'CONOCER MÁS',
-      ctaUrl: brand?.website || 'tumarca.cl'
-    };
+    const topic = (Array.isArray(brand?.topics) && brand.topics.length)
+      ? selectBatchTopics(brand, 0).feedTopic
+      : {
+          headline: brand?.name || 'Tu Marca',
+          accent: 'en piloto automático',
+          tag: tpl.badge,
+          ctaLabel: 'CONOCER MÁS',
+          ctaUrl: brand?.website || 'tumarca.cl'
+        };
     const logoSrc = String(brand?.logoUrl || '').startsWith('/assets/')
       ? path.join(DOCS_DIR, brand.logoUrl.replace(/^\/+/, ''))
       : (brand?.logoUrl || '');
@@ -499,6 +501,7 @@ app.post('/api/analyzer', async (req, res) => {
       templateCategory: a.templateCategory,
       storyTemplateId: existing?.storyTemplateId && req.body?.keepTemplates ? existing.storyTemplateId : a.storyTemplateId,
       feedTemplateId: existing?.feedTemplateId && req.body?.keepTemplates ? existing.feedTemplateId : a.feedTemplateId,
+      products: a.products || [],
       deepProfile: a.deepProfile,
       topics: a.topics
     }, actor.ownerId);
@@ -827,6 +830,7 @@ app.post('/api/jobs/run', (req, res) => {
       mode = 'preview',
       targets = ['instagram', 'facebook'],
       dayOffset = 0,
+      productIndex = null,
       storyTemplateId,
       feedTemplateId,
       templateCategory
@@ -837,6 +841,7 @@ app.post('/api/jobs/run', (req, res) => {
       mode,
       targets,
       dayOffset,
+      productIndex,
       storyTemplateId,
       feedTemplateId,
       templateCategory,

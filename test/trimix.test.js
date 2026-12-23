@@ -20,8 +20,8 @@ const socialOAuth = require('../src/oauth/socialOAuth');
 const { listPlans, getPlan, assertPlanAllowsAction, recommendPlanForSelection } = require('../src/plans/planCatalog');
 const { registerUser, loginUser, activatePlanForUser, deleteUserAccount, upsertGoogleUser, upsertAppleUser } = require('../src/auth/userStore');
 const { verifyMercadoPagoSignature, parseExternalReference } = require('../src/billing/mercadoPago');
-const { analyzeConnectedPage, extractDeepInsights } = require('../src/analyzer/pageAnalyzer');
-const { buildCreativeHtml, generateTrimixBatch } = require('../src/creative/trimixRenderer');
+const { analyzeConnectedPage, extractDeepInsights, extractProductsFromHtml, discoverCandidateWebUrls } = require('../src/analyzer/pageAnalyzer');
+const { buildCreativeHtml, generateTrimixBatch, selectBatchTopics } = require('../src/creative/trimixRenderer');
 const { TEMPLATE_CATEGORIES, TEMPLATES, buildTemplateThumbnailSvg } = require('../src/creative/templateCatalog');
 const { app } = require('../src/server');
 
@@ -349,4 +349,81 @@ test('60-template catalog (12 categories) renders all archetypes and deep profil
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test('Product extractor identifies real products from HTML and rotates a NEW product every day', () => {
+  const sampleHtml = `
+    <html><body>
+      <h2>Nuestros Servicios</h2>
+      <div class="card">
+        <h3>Carpeta Tributaria</h3>
+        <span>Timbre SII</span>
+        <p>Carpeta Tributaria oficial SII con cálculo tributario completo para respaldos financieros.</p>
+        <div class="price">$90.000 CLP</div>
+        <a href="/servicios/carpeta-tributaria.html">Solicitar Carpeta</a>
+      </div>
+      <div class="card">
+        <h3>Liquidaciones de Sueldo</h3>
+        <span>Entrega 2 min</span>
+        <p>Genera tus liquidaciones de sueldo mensuales con formato profesional y cálculo automático.</p>
+        <div class="price">$5.000 CLP</div>
+        <a href="/servicios/liquidaciones-sueldo.html">Solicitar Liquidación</a>
+      </div>
+      <div class="card">
+        <h3>Informe Comercial (Dicom)</h3>
+        <span>Al instante</span>
+        <p>Obtén tu informe comercial actualizado en minutos sin filas ni cobro adelantado.</p>
+        <div class="price">$15.000 CLP</div>
+        <a href="/servicios/informe-dicom.html">Solicitar Informe</a>
+      </div>
+      <h2>¿Cómo Funciona?</h2>
+      <p>Elige tu servicio y previsualiza.</p>
+    </body></html>
+  `;
+
+  const extracted = extractProductsFromHtml(sampleHtml, 'https://demo.cl/chile/');
+  assert.equal(extracted.length, 3);
+  assert.equal(extracted[0].name, 'Carpeta Tributaria');
+  assert.equal(extracted[0].price, '$90.000 CLP');
+  assert.equal(extracted[1].name, 'Liquidaciones de Sueldo');
+  assert.equal(extracted[2].name, 'Informe Comercial (Dicom)');
+
+  const discovered = discoverCandidateWebUrls({
+    metaDeep: {
+      facebook: { website: '', about: 'Visita www.mitienda.cl para ver todo el catálogo' },
+      instagram: { biography: 'Pedidos en https://mitienda.cl/tienda' },
+      posts: []
+    }
+  });
+  assert.match(discovered.cleanUrl, /mitienda\.cl/);
+
+  const brand = {
+    name: 'Demo Chile',
+    website: 'demo.cl',
+    whatsapp: '+56 9 1111 2222',
+    topics: extracted.map((p, i) => ({
+      slug: `p-${i}`,
+      productName: p.name,
+      productPrice: p.price,
+      productDescription: p.description,
+      headline: p.name,
+      accent: p.price,
+      ctaUrl: 'demo.cl',
+      cards: [{ icon: '✨', title: p.name, desc: p.description, tag: 'HOY', time: p.price }]
+    }))
+  };
+
+  const day0 = selectBatchTopics(brand, 0);
+  const day1 = selectBatchTopics(brand, 1);
+  const day2 = selectBatchTopics(brand, 2);
+
+  assert.notEqual(day0.featuredProduct.name, day1.featuredProduct.name);
+  assert.notEqual(day1.featuredProduct.name, day2.featuredProduct.name);
+  assert.notEqual(day0.featuredProduct.name, day2.featuredProduct.name);
+  assert.equal(day0.storyTopics.length, 3);
+  assert.equal(day0.feedTopic.productName, day0.featuredProduct.name);
+  // Las 3 historias del día hablan del mismo producto del día (con 3 ángulos distintos)
+  assert.equal(day0.storyTopics[0].productName, day0.featuredProduct.name);
+  assert.equal(day0.storyTopics[1].productName, day0.featuredProduct.name);
+  assert.equal(day0.storyTopics[2].productName, day0.featuredProduct.name);
 });
