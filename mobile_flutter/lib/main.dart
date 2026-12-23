@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
@@ -15,13 +15,18 @@ void main() {
 }
 
 class TrimixApp extends StatelessWidget {
-  const TrimixApp({super.key});
+  final Locale? previewLocale;
+  final TransitionBuilder? previewBuilder;
+
+  const TrimixApp({super.key, this.previewLocale, this.previewBuilder});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Trimix',
       debugShowCheckedModeBanner: false,
+      locale: previewLocale,
+      builder: previewBuilder,
       theme: ThemeData(
         useMaterial3: true,
         colorSchemeSeed: const Color(0xFFEC4899),
@@ -48,6 +53,11 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
   Map<String, dynamic>? _plan;
   List<dynamic> _plans = [];
   List<dynamic> _brands = [];
+  List<dynamic> _templates = [];
+  List<dynamic> _templateCategories = [];
+  String _tplCategory = 'all';
+  String _tplFormat = 'story';
+  String _tplQuery = '';
   String _activeBrandId = '';
   Map<String, dynamic>? _activeJob;
   Timer? _pollTimer;
@@ -58,18 +68,13 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
 
   bool _chkIg = true;
   bool _chkFb = true;
-  bool _igViaMeta = true;
   bool _schedEnabled = false;
 
   final TextEditingController _anSourceCtrl = TextEditingController();
   final TextEditingController _anNameCtrl = TextEditingController();
   final TextEditingController _anNicheCtrl = TextEditingController();
-  final TextEditingController _fbEmailCtrl = TextEditingController();
-  final TextEditingController _fbPassCtrl = TextEditingController();
-  final TextEditingController _fbPageCtrl = TextEditingController();
-  final TextEditingController _igUserCtrl = TextEditingController();
-  final TextEditingController _igPassCtrl = TextEditingController();
   final TextEditingController _schedTimeCtrl = TextEditingController(text: '11:00');
+  final TextEditingController _tplSearchCtrl = TextEditingController();
 
   @override
   void initState() {
@@ -94,12 +99,8 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     _anSourceCtrl.dispose();
     _anNameCtrl.dispose();
     _anNicheCtrl.dispose();
-    _fbEmailCtrl.dispose();
-    _fbPassCtrl.dispose();
-    _fbPageCtrl.dispose();
-    _igUserCtrl.dispose();
-    _igPassCtrl.dispose();
     _schedTimeCtrl.dispose();
+    _tplSearchCtrl.dispose();
     super.dispose();
   }
 
@@ -118,59 +119,56 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     try {
       final cfgR = await http.get(Uri.parse('$_apiBase/api/auth/config')).timeout(const Duration(seconds: 8));
       final plR = await http.get(Uri.parse('$_apiBase/api/plans')).timeout(const Duration(seconds: 8));
+      final tplR = await http.get(Uri.parse('$_apiBase/api/templates')).timeout(const Duration(seconds: 8));
       final cfgJ = jsonDecode(cfgR.body) as Map<String, dynamic>;
       final plJ = jsonDecode(plR.body) as Map<String, dynamic>;
+      final tplJ = jsonDecode(tplR.body) as Map<String, dynamic>;
       if (!mounted) return;
       setState(() {
         _authConfig = cfgJ;
         if (plJ['ok'] == true) _plans = (plJ['plans'] as List<dynamic>?) ?? [];
+        if (tplJ['ok'] == true) {
+          _templates = (tplJ['templates'] as List<dynamic>?) ?? [];
+          _templateCategories = (tplJ['categories'] as List<dynamic>?) ?? [];
+        }
       });
     } catch (_) {}
   }
 
-  Future<void> _saveLocalRememberedCreds() async {
-    if (_activeBrandId.isEmpty) return;
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('trimix_creds_$_activeBrandId');
-    final cur = raw != null ? (jsonDecode(raw) as Map<String, dynamic>) : <String, dynamic>{};
-    if (_fbEmailCtrl.text.trim().isNotEmpty) cur['fbEmail'] = _fbEmailCtrl.text.trim();
-    if (_fbPassCtrl.text.isNotEmpty && _fbPassCtrl.text != '••••••••') cur['fbPass'] = _fbPassCtrl.text;
-    cur['fbPageName'] = _fbPageCtrl.text.trim();
-    if (_igUserCtrl.text.trim().isNotEmpty) cur['igUser'] = _igUserCtrl.text.trim();
-    if (_igPassCtrl.text.isNotEmpty && _igPassCtrl.text != '••••••••') cur['igPass'] = _igPassCtrl.text;
-    cur['igViaMeta'] = _igViaMeta;
-    await prefs.setString('trimix_creds_$_activeBrandId', jsonEncode(cur));
+  Color _parseHexColor(dynamic val, Color fallback) {
+    final s = (val ?? '').toString().trim();
+    if (!s.startsWith('#')) return fallback;
+    final hex = s.substring(1);
+    if (hex.length == 6) {
+      final parsed = int.tryParse('FF$hex', radix: 16);
+      if (parsed != null) return Color(parsed);
+    }
+    return fallback;
   }
 
-  Future<void> _hydrateRememberedCreds() async {
-    if (_activeBrandId.isEmpty || !mounted) return;
-    final brand = _brands.cast<Map<String, dynamic>?>().firstWhere(
+  Map<String, dynamic>? _activeBrand() {
+    return _brands.cast<Map<String, dynamic>?>().firstWhere(
           (b) => b?['id'] == _activeBrandId,
-          orElse: () => null,
+          orElse: () => _brands.isNotEmpty ? _brands.first as Map<String, dynamic> : null,
         );
-    final c = (brand?['credentials'] as Map<String, dynamic>?) ?? {};
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('trimix_creds_$_activeBrandId');
-    final loc = raw != null ? (jsonDecode(raw) as Map<String, dynamic>) : <String, dynamic>{};
+  }
 
-    final fb = (c['facebook'] as Map<String, dynamic>?) ?? {};
-    final ig = (c['instagram'] as Map<String, dynamic>?) ?? {};
-
-    if (!mounted) return;
-    setState(() {
-      if (_fbEmailCtrl.text.isEmpty) _fbEmailCtrl.text = (fb['email'] ?? loc['fbEmail'] ?? '').toString();
-      if (_fbPageCtrl.text.isEmpty) _fbPageCtrl.text = (fb['pageName'] ?? loc['fbPageName'] ?? '').toString();
-      if (_fbPassCtrl.text.isEmpty) {
-        final savedFb = (loc['fbPass'] ?? '').toString();
-        _fbPassCtrl.text = savedFb.isNotEmpty ? savedFb : (fb['hasPassword'] == true ? '••••••••' : '');
+  Future<void> _saveBrandTemplates(Map<String, dynamic> patch) async {
+    if (_activeBrandId.isEmpty) await _refreshSession();
+    if (_activeBrandId.isEmpty) return;
+    try {
+      await http.post(
+        Uri.parse('$_apiBase/api/brands'),
+        headers: _headers(),
+        body: jsonEncode({'id': _activeBrandId, ...patch}),
+      );
+      await _refreshSession();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Modelo de flyer actualizado para tu marca.'), duration: Duration(seconds: 2)),
+        );
       }
-      if (_igUserCtrl.text.isEmpty) _igUserCtrl.text = (ig['username'] ?? loc['igUser'] ?? '').toString();
-      _igViaMeta = ig['viaMetaSuite'] != false;
-      if (_igPassCtrl.text.isEmpty) {
-        final savedIg = (loc['igPass'] ?? '').toString();
-        _igPassCtrl.text = savedIg.isNotEmpty ? savedIg : (ig['hasPassword'] == true ? '••••••••' : '');
-      }
-    });
+    } catch (_) {}
   }
 
   Future<void> _refreshSession() async {
@@ -188,7 +186,6 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
           _activeBrandId = _brands.first['id'] as String;
         }
       });
-      await _hydrateRememberedCreds();
     } catch (_) {}
   }
 
@@ -197,7 +194,8 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
       final webClientId = (_authConfig['googleClientId'] ?? '3357726680-6he2hok3m45vlfm7g8jqju2haei721ss.apps.googleusercontent.com').toString().trim();
       final gs = GoogleSignIn(
         scopes: const ['email', 'profile'],
-        serverClientId: webClientId.isNotEmpty ? webClientId : null,
+        clientId: kIsWeb && webClientId.isNotEmpty ? webClientId : null,
+        serverClientId: !kIsWeb && webClientId.isNotEmpty ? webClientId : null,
       );
       final acc = await gs.signIn();
       if (acc == null) return 'Inicio con Google cancelado.';
@@ -223,17 +221,23 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
 
   Future<String?> _signInWithApple() async {
     try {
-      if (_authConfig['appleWebEnabled'] != true && Theme.of(context).platform != TargetPlatform.iOS) {
-        return 'Apple Sign-In requiere activar Services ID en Apple Developer Program. Usa Google o correo por ahora.';
+      final isAppleNative = !kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.iOS ||
+              defaultTargetPlatform == TargetPlatform.macOS);
+      final appleClientId = (_authConfig['appleClientId'] ?? '').toString().trim();
+      if (!isAppleNative && (_authConfig['appleWebEnabled'] != true || appleClientId.isEmpty)) {
+        return 'Apple Sign-In web requiere activar Services ID (membresía Apple Developer Program de TSUNAMI SpA). En este visor puedes probar con Google o tu correo.';
       }
-      final clientId = (_authConfig['appleClientId'] ?? 'cl.trimix.web').toString();
+      final clientId = appleClientId.isNotEmpty ? appleClientId : 'cl.trimix.web';
       final redirectUri = (_authConfig['appleRedirectUri'] ?? '$_apiBase/api/auth/apple/callback').toString();
       final cred = await SignInWithApple.getAppleIDCredential(
         scopes: [AppleIDAuthorizationScopes.email, AppleIDAuthorizationScopes.fullName],
-        webAuthenticationOptions: WebAuthenticationOptions(
-          clientId: clientId,
-          redirectUri: Uri.parse(redirectUri),
-        ),
+        webAuthenticationOptions: !isAppleNative
+            ? WebAuthenticationOptions(
+                clientId: clientId,
+                redirectUri: Uri.parse(redirectUri),
+              )
+            : null,
       );
       final resp = await http.post(
         Uri.parse('$_apiBase/api/auth/apple'),
@@ -423,7 +427,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
   Future<void> _analyzeBrand() async {
     setState(() {
       _busy = true;
-      _statusMsg = 'Analizando tu página y diseñando tu identidad...';
+      _statusMsg = 'Leyendo en profundidad perfil, publicaciones y contenido...';
     });
     try {
       final resp = await http.post(
@@ -440,86 +444,18 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
       );
       final j = jsonDecode(resp.body) as Map<String, dynamic>;
       await _refreshSession();
+      final recCat = (j['analyzed']?['templateCategory'] ?? 'all').toString();
+      final postsRead = j['analyzed']?['deepProfile']?['postsAnalyzed'] ?? 0;
       setState(() {
-        _statusMsg = j['ok'] == true ? '✨ Marca analizada. ¡Ya puedes generar tus 3 Historias + Reel!' : (j['error'] ?? 'Error').toString();
+        if (j['ok'] == true) {
+          _tplCategory = recCat;
+          _statusMsg = '🧠 Análisis profundo listo ($postsRead posts leídos). Categoría sugerida: $recCat.';
+        } else {
+          _statusMsg = (j['error'] ?? 'Error').toString();
+        }
       });
     } finally {
       if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _saveConnections() async {
-    final platforms = <String>[
-      if (_chkIg) 'instagram',
-      if (_chkFb) 'facebook',
-    ];
-    if (platforms.isEmpty) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Activa al menos una red social.')));
-      }
-      return;
-    }
-    if (_activeBrandId.isEmpty) {
-      await _refreshSession();
-    }
-    await _saveLocalRememberedCreds();
-    setState(() {
-      _busy = true;
-      _statusMsg = 'Guardando accesos recordados y verificando conexión...';
-    });
-    try {
-      final resp = await http.post(
-        Uri.parse('$_apiBase/api/brands/$_activeBrandId/credentials'),
-        headers: _headers(),
-        body: jsonEncode({
-          if (_chkFb)
-            'facebook': {
-              if (_fbEmailCtrl.text.trim().isNotEmpty) 'email': _fbEmailCtrl.text.trim(),
-              if (_fbPassCtrl.text.isNotEmpty && _fbPassCtrl.text != '••••••••') 'password': _fbPassCtrl.text,
-              'pageName': _fbPageCtrl.text.trim(),
-            },
-          if (_chkIg)
-            'instagram': {
-              if (_igUserCtrl.text.trim().isNotEmpty) 'username': _igUserCtrl.text.trim(),
-              if (_igPassCtrl.text.isNotEmpty && _igPassCtrl.text != '••••••••') 'password': _igPassCtrl.text,
-              'viaMetaSuite': _chkFb ? _igViaMeta : false,
-            },
-        }),
-      );
-      final j = jsonDecode(resp.body) as Map<String, dynamic>;
-      if (j['ok'] != true) {
-        setState(() {
-          _busy = false;
-          _statusMsg = (j['error'] ?? 'Error al guardar conexión').toString();
-        });
-        return;
-      }
-
-      final testResp = await http.post(
-        Uri.parse('$_apiBase/api/brands/$_activeBrandId/test-connection'),
-        headers: _headers(),
-        body: jsonEncode({'platforms': platforms}),
-      );
-      final tj = jsonDecode(testResp.body) as Map<String, dynamic>;
-      if (tj['ok'] == true && tj['job'] != null) {
-        _activeJob = tj['job'] as Map<String, dynamic>;
-        _pollJob(_activeJob!['id'] as String);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Probando conexión segura en segundo plano...')),
-          );
-        }
-      } else {
-        setState(() {
-          _busy = false;
-          _statusMsg = 'Conexión guardada.';
-        });
-      }
-    } catch (e) {
-      setState(() {
-        _busy = false;
-        _statusMsg = 'Error conectando redes: $e';
-      });
     }
   }
 
@@ -529,18 +465,22 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     final enabled = platform == 'facebook'
         ? oauth['facebookEnabled'] == true
         : (platform == 'instagram' && oauth['instagramEnabled'] == true);
-    if (enabled) {
-      final tokenParam = _token.isNotEmpty ? '&token=${Uri.encodeQueryComponent(_token)}' : '';
-      final url = '$_apiBase/api/oauth/$platform/start?brandId=${Uri.encodeQueryComponent(_activeBrandId)}&channel=mobile$tokenParam';
-      setState(() {
-        if (platform == 'instagram') _chkIg = true;
-        if (platform == 'facebook') _chkFb = true;
-        _statusMsg = 'Abriendo autorización oficial de ${platform.toUpperCase()}...';
-      });
-      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    if (!enabled) {
+      if (mounted) {
+        setState(() {
+          _statusMsg = 'OAuth oficial de ${platform.toUpperCase()} no está habilitado en el servidor.';
+        });
+      }
       return;
     }
-    await _openDirectConnectModal(platform);
+    final tokenParam = _token.isNotEmpty ? '&token=${Uri.encodeQueryComponent(_token)}' : '';
+    final url = '$_apiBase/api/oauth/$platform/start?brandId=${Uri.encodeQueryComponent(_activeBrandId)}&channel=mobile$tokenParam';
+    setState(() {
+      if (platform == 'instagram') _chkIg = true;
+      if (platform == 'facebook') _chkFb = true;
+      _statusMsg = 'Abriendo autorización oficial OAuth de ${platform.toUpperCase()}...';
+    });
+    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
   }
 
   Widget _buildOAuthBadgesAndSwitcher() {
@@ -552,14 +492,16 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     final fb = (creds['facebook'] as Map<String, dynamic>?) ?? {};
     final ig = (creds['instagram'] as Map<String, dynamic>?) ?? {};
     final pages = (fb['oauthPages'] as List<dynamic>?) ?? [];
-    final hasAnyOAuth = fb['oauthConnected'] == true || ig['oauthConnected'] == true;
+    final fbUserConnected = fb['oauthUserConnected'] == true;
+    final hasAnyOAuth = fbUserConnected || fb['oauthConnected'] == true || ig['oauthConnected'] == true;
 
     String badgeLabel(Map<String, dynamic> c, String def) {
       if (c['oauthConnected'] == true) {
         return 'OAuth · ${(c['oauthPageName'] ?? c['oauthUsername'] ?? 'Conectada').toString()}';
       }
-      if (c['hasSession'] == true) return 'Sesión Activa';
-      if (c['configured'] == true) return 'Recordada';
+      if (c['oauthUserConnected'] == true) {
+        return 'Sin Páginas (${(c['oauthUserName'] ?? 'Personal').toString()})';
+      }
       return def;
     }
 
@@ -575,31 +517,75 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
           ],
         ),
         if (hasAnyOAuth) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Container(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: const Color(0xFFF0FDF4),
+              color: const Color(0xFFF8FAFC),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFF22C55E)),
+              border: Border.all(color: const Color(0x3318181B)),
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: pages.isNotEmpty
-                      ? DropdownButtonFormField<String>(
-                          value: fb['oauthPageId']?.toString(),
-                          isExpanded: true,
-                          decoration: const InputDecoration(labelText: 'Página Meta OAuth', isDense: true, border: InputBorder.none),
-                          items: [
-                            for (final p in pages)
-                              DropdownMenuItem(
-                                value: p['id'].toString(),
-                                child: Text('${p['name']}${p['igUsername'] != null && p['igUsername'].toString().isNotEmpty ? ' · ${p['igUsername']}' : ''}', overflow: TextOverflow.ellipsis),
-                              ),
-                          ],
-                          onChanged: (pageId) async {
-                            if (pageId == null || _activeBrandId.isEmpty) return;
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        pages.isNotEmpty
+                            ? 'Páginas detectadas en Facebook (${pages.length})'
+                            : 'Cuenta Facebook conectada (${fb['oauthUserName'] ?? 'Usuario'})',
+                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () async {
+                        if (_activeBrandId.isEmpty) return;
+                        await http.post(
+                          Uri.parse('$_apiBase/api/brands/$_activeBrandId/oauth/disconnect'),
+                          headers: _headers(),
+                          body: jsonEncode({'platform': 'all'}),
+                        );
+                        await _refreshSession();
+                      },
+                      child: const Text('Desvincular', style: TextStyle(fontSize: 12, color: Colors.red)),
+                    ),
+                  ],
+                ),
+                if (pages.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFFCA5A5)),
+                    ),
+                    child: const Text(
+                      '❌ No encontramos ninguna Página administrada en tu Facebook. Una cuenta personal sin Página NO sirve en Trimix. Crea una Página de negocio en Facebook y vuelve a presionar Conectar Facebook.',
+                      style: TextStyle(fontSize: 11.5, color: Color(0xFF991B1B), fontWeight: FontWeight.w600),
+                    ),
+                  )
+                else ...[
+                  const Text('Elige cuál Página conectar:', style: TextStyle(fontSize: 11.5, color: Colors.black54)),
+                  const SizedBox(height: 6),
+                  for (final p in pages) ...[
+                    Builder(
+                      builder: (_) {
+                        final selected = p['id']?.toString() == fb['oauthPageId']?.toString();
+                        final code = (p['statusCode'] ?? '').toString();
+                        final String badgeText = code == 'ready_both'
+                            ? '✅ Sirve (FB + IG)'
+                            : (code == 'fb_only' ? '⚠️ Sirve solo FB' : '❌ No sirve');
+                        final Color badgeBg = code == 'ready_both'
+                            ? const Color(0xFFDCFCE7)
+                            : (code == 'fb_only' ? const Color(0xFFFEF3C7) : const Color(0xFFFEE2E2));
+                        final Color badgeFg = code == 'ready_both'
+                            ? const Color(0xFF166534)
+                            : (code == 'fb_only' ? const Color(0xFF92400E) : const Color(0xFF991B1B));
+                        return InkWell(
+                          onTap: () async {
+                            final pageId = p['id']?.toString();
+                            if (pageId == null || pageId.isEmpty || _activeBrandId.isEmpty) return;
                             await http.post(
                               Uri.parse('$_apiBase/api/brands/$_activeBrandId/oauth/select-page'),
                               headers: _headers(),
@@ -607,216 +593,58 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                             );
                             await _refreshSession();
                           },
-                        )
-                      : const Text('Sesión OAuth oficial activa', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: Color(0xFF166534))),
-                ),
-                TextButton(
-                  onPressed: () async {
-                    if (_activeBrandId.isEmpty) return;
-                    await http.post(
-                      Uri.parse('$_apiBase/api/brands/$_activeBrandId/oauth/disconnect'),
-                      headers: _headers(),
-                      body: jsonEncode({'platform': 'all'}),
-                    );
-                    await _refreshSession();
-                  },
-                  child: const Text('Desvincular', style: TextStyle(fontSize: 12, color: Colors.red)),
-                ),
+                          borderRadius: BorderRadius.circular(10),
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 6),
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: selected ? const Color(0xFFFFF1F8) : Colors.white,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: selected ? const Color(0xFFEC4899) : const Color(0x2218181B),
+                                width: selected ? 1.5 : 1,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                                  size: 18,
+                                  color: selected ? const Color(0xFFEC4899) : Colors.black45,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text((p['name'] ?? '').toString(), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                                      Text(
+                                        (p['statusReason'] ?? '').toString(),
+                                        style: const TextStyle(fontSize: 11, color: Colors.black54),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(999)),
+                                  child: Text(badgeText, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: badgeFg)),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ],
               ],
             ),
           ),
         ],
       ],
     );
-  }
-
-  Future<void> _openDirectConnectModal(String platform) async {
-    if (_activeBrandId.isEmpty) await _refreshSession();
-    setState(() {
-      if (platform == 'instagram') {
-        _chkIg = true;
-        if (!_chkFb) _igViaMeta = false;
-      } else {
-        _chkFb = true;
-      }
-    });
-
-    final userCtrl = TextEditingController(
-      text: platform == 'instagram' ? _igUserCtrl.text : _fbEmailCtrl.text,
-    );
-    final passCtrl = TextEditingController(
-      text: platform == 'instagram' ? _igPassCtrl.text : _fbPassCtrl.text,
-    );
-    final typeCtrl = TextEditingController();
-    String sessionId = '';
-    String modalMsg = 'Abriendo ventana oficial...';
-    Uint8List? frameBytes;
-    bool connectedDone = false;
-    Timer? modalTimer;
-
-    try {
-      final startResp = await http.post(
-        Uri.parse('$_apiBase/api/connect/start'),
-        headers: _headers(),
-        body: jsonEncode({
-          'brandId': _activeBrandId,
-          'platform': platform,
-          'useSuite': platform == 'facebook' && _fbPageCtrl.text.trim().isNotEmpty,
-        }),
-      );
-      final sj = jsonDecode(startResp.body) as Map<String, dynamic>;
-      if (sj['ok'] == true && sj['session'] != null) {
-        sessionId = (sj['session']['id'] ?? '').toString();
-        modalMsg = (sj['session']['message'] ?? modalMsg).toString();
-        connectedDone = sj['session']['connected'] == true;
-      } else {
-        modalMsg = (sj['error'] ?? 'No se pudo abrir la ventana').toString();
-      }
-    } catch (e) {
-      modalMsg = 'Error: $e';
-    }
-    if (!mounted) return;
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) {
-          Future<void> pullFrameAndState() async {
-            if (sessionId.isEmpty) return;
-            try {
-              final stR = await http.get(Uri.parse('$_apiBase/api/connect/$sessionId'), headers: _headers());
-              final frR = await http.get(Uri.parse('$_apiBase/api/connect/$sessionId/frame'), headers: _headers());
-              if (!ctx.mounted) return;
-              final stJ = jsonDecode(stR.body) as Map<String, dynamic>;
-              final sess = stJ['session'] as Map<String, dynamic>?;
-              setS(() {
-                if (frR.statusCode == 200 && frR.bodyBytes.isNotEmpty) frameBytes = frR.bodyBytes;
-                if (sess != null) {
-                  modalMsg = (sess['message'] ?? modalMsg).toString();
-                  if (sess['connected'] == true && !connectedDone) {
-                    connectedDone = true;
-                    modalTimer?.cancel();
-                    _refreshSession();
-                    Future.delayed(const Duration(milliseconds: 900), () {
-                      if (ctx.mounted) Navigator.pop(ctx);
-                    });
-                  }
-                }
-              });
-            } catch (_) {}
-          }
-
-          modalTimer ??= Timer.periodic(const Duration(milliseconds: 950), (_) => pullFrameAndState());
-
-          return Dialog(
-            insetPadding: const EdgeInsets.all(12),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Conectar ${platform == 'instagram' ? 'Instagram' : 'Facebook / Meta'}',
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
-                          ),
-                        ),
-                        IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
-                      ],
-                    ),
-                    Text(modalMsg, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: connectedDone ? Colors.green : const Color(0xFFEC4899))),
-                    const SizedBox(height: 8),
-                    TextField(controller: userCtrl, decoration: const InputDecoration(labelText: 'Usuario / Correo', isDense: true)),
-                    TextField(controller: passCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Contraseña (se recordará)', isDense: true)),
-                    const SizedBox(height: 6),
-                    FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEC4899)),
-                      onPressed: sessionId.isEmpty
-                          ? null
-                          : () async {
-                              if (platform == 'instagram') {
-                                _igUserCtrl.text = userCtrl.text.trim();
-                                _igPassCtrl.text = passCtrl.text;
-                                _igViaMeta = false;
-                              } else {
-                                _fbEmailCtrl.text = userCtrl.text.trim();
-                                _fbPassCtrl.text = passCtrl.text;
-                              }
-                              await _saveLocalRememberedCreds();
-                              await http.post(
-                                Uri.parse('$_apiBase/api/connect/$sessionId/autofill'),
-                                headers: _headers(),
-                                body: jsonEncode({'username': userCtrl.text.trim(), 'password': passCtrl.text, 'pageName': _fbPageCtrl.text.trim()}),
-                              );
-                              await pullFrameAndState();
-                            },
-                      child: const Text('Entrar y Recordar'),
-                    ),
-                    const SizedBox(height: 8),
-                    Container(
-                      height: 300,
-                      decoration: BoxDecoration(color: const Color(0xFF111827), borderRadius: BorderRadius.circular(12)),
-                      clipBehavior: Clip.antiAlias,
-                      child: frameBytes == null
-                          ? const Center(child: CircularProgressIndicator())
-                          : LayoutBuilder(
-                              builder: (c2, box) => GestureDetector(
-                                onTapUp: (d) async {
-                                  if (sessionId.isEmpty || box.maxWidth <= 0 || box.maxHeight <= 0) return;
-                                  final xNorm = (d.localPosition.dx / box.maxWidth).clamp(0.01, 0.99);
-                                  final yNorm = (d.localPosition.dy / box.maxHeight).clamp(0.01, 0.99);
-                                  await http.post(
-                                    Uri.parse('$_apiBase/api/connect/$sessionId/click'),
-                                    headers: _headers(),
-                                    body: jsonEncode({'xNorm': xNorm, 'yNorm': yNorm}),
-                                  );
-                                  await pullFrameAndState();
-                                },
-                                child: Image.memory(frameBytes!, fit: BoxFit.fill, width: box.maxWidth, height: box.maxHeight, gaplessPlayback: true),
-                              ),
-                            ),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Expanded(child: TextField(controller: typeCtrl, decoration: const InputDecoration(hintText: 'Texto o código 2FA...', isDense: true))),
-                        TextButton(
-                          onPressed: () async {
-                            final txt = typeCtrl.text;
-                            if (sessionId.isEmpty || txt.isEmpty) return;
-                            typeCtrl.clear();
-                            await http.post(Uri.parse('$_apiBase/api/connect/$sessionId/type'), headers: _headers(), body: jsonEncode({'text': txt}));
-                            await pullFrameAndState();
-                          },
-                          child: const Text('Enviar'),
-                        ),
-                        TextButton(
-                          onPressed: () async {
-                            if (sessionId.isEmpty) return;
-                            await http.post(Uri.parse('$_apiBase/api/connect/$sessionId/type'), headers: _headers(), body: jsonEncode({'key': 'Enter'}));
-                            await pullFrameAndState();
-                          },
-                          child: const Text('Enter'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-
-    modalTimer?.cancel();
-    if (sessionId.isNotEmpty) {
-      unawaited(http.delete(Uri.parse('$_apiBase/api/connect/$sessionId'), headers: _headers()));
-    }
   }
 
   Future<void> _launchBatch(String mode) async {
@@ -842,7 +670,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
         setState(() {
           _busy = false;
           _statusMsg = (j['error'] ?? 'Activa tu suscripción para continuar').toString();
-          if (j['recommendedPlan'] != null) _tabIndex = 1;
+          if (j['recommendedPlan'] != null) _tabIndex = 2;
         });
       }
     } catch (e) {
@@ -1026,6 +854,372 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     );
   }
 
+  Widget _buildDeepProfileCard() {
+    final brand = _activeBrand();
+    final dp = brand?['deepProfile'] as Map<String, dynamic>?;
+    if (dp == null) return const SizedBox.shrink();
+    final recCat = (dp['recommendedCategory'] ?? 'energeticos').toString();
+    final tone = (dp['tone'] ?? 'Moderno').toString();
+    final summary = (dp['summary'] ?? '').toString();
+    final postsCount = dp['postsAnalyzed'] ?? 0;
+    final keywords = ((dp['keywords'] as List<dynamic>?) ?? []).take(6).map((e) => e.toString()).toList();
+    final offers = ((dp['offers'] as List<dynamic>?) ?? []).take(3).map((e) => e.toString()).toList();
+
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF1F8),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFEC4899)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text('🧠 Análisis Profundo del Perfil', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900)),
+              ),
+              Chip(label: Text('$postsCount posts', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800))),
+            ],
+          ),
+          if (summary.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(summary, style: const TextStyle(fontSize: 11.5, color: Colors.black87)),
+          ],
+          const SizedBox(height: 6),
+          Text('Tono detectado: $tone', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+          Text('Categoría recomendada: ${recCat.toUpperCase()}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFFBE185D))),
+          if (offers.isNotEmpty || keywords.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 5,
+              runSpacing: 4,
+              children: [
+                for (final o in offers)
+                  Chip(label: Text('🏷️ $o', style: const TextStyle(fontSize: 10)), visualDensity: VisualDensity.compact),
+                for (final k in keywords)
+                  Chip(label: Text('#$k', style: const TextStyle(fontSize: 10)), visualDensity: VisualDensity.compact),
+              ],
+            ),
+          ],
+          const SizedBox(height: 6),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFF18181B), visualDensity: VisualDensity.compact),
+            onPressed: () {
+              setState(() {
+                _tplCategory = recCat;
+                _tabIndex = 1;
+              });
+            },
+            child: Text('Explorar modelos de ${recCat.toUpperCase()} →', style: const TextStyle(fontSize: 12)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMiniTemplateVisual(Map<String, dynamic> tpl, bool isStory) {
+    final c = (tpl['colors'] as Map<String, dynamic>?) ?? {};
+    final bg = _parseHexColor(c['bg'], const Color(0xFF111827));
+    final bg2 = _parseHexColor(c['bg2'], bg);
+    final accent = _parseHexColor(c['accent'], const Color(0xFFEC4899));
+    final accent2 = _parseHexColor(c['accent2'], accent);
+    final ink = _parseHexColor(c['ink'], Colors.white);
+    final dark = tpl['dark'] == true;
+    final surface = dark ? Colors.white.withValues(alpha: 0.1) : Colors.white.withValues(alpha: 0.92);
+    final arch = (tpl['archetype'] ?? 'bento_saas').toString();
+
+    return AspectRatio(
+      aspectRatio: isStory ? 9 / 14 : 4 / 4.6,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          gradient: LinearGradient(colors: [bg, bg2], begin: Alignment.topLeft, end: Alignment.bottomRight),
+          border: Border.all(color: arch == 'brutalist_pop' ? Colors.black : accent.withValues(alpha: 0.5), width: arch == 'brutalist_pop' ? 2.2 : 1.2),
+        ),
+        padding: const EdgeInsets.all(10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Container(
+                  width: 34,
+                  height: 7,
+                  decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(99)),
+                ),
+                Container(
+                  width: 14,
+                  height: 14,
+                  decoration: BoxDecoration(color: accent2.withValues(alpha: 0.8), shape: BoxShape.circle),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Container(width: 96, height: 10, decoration: BoxDecoration(color: ink, borderRadius: BorderRadius.circular(3))),
+            const SizedBox(height: 4),
+            Container(width: 72, height: 9, decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(3))),
+            const SizedBox(height: 10),
+            Expanded(
+              child: arch == 'luxury_arch'
+                  ? Container(
+                      width: double.infinity,
+                      decoration: BoxDecoration(
+                        color: surface,
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(60), bottom: Radius.circular(8)),
+                        border: Border.all(color: accent),
+                      ),
+                    )
+                  : arch == 'kpi_executive'
+                      ? Row(
+                          children: [
+                            for (int i = 0; i < 3; i++)
+                              Expanded(
+                                child: Container(
+                                  margin: EdgeInsets.only(right: i < 2 ? 4 : 0),
+                                  decoration: BoxDecoration(color: surface, borderRadius: BorderRadius.circular(7)),
+                                ),
+                              ),
+                          ],
+                        )
+                      : Column(
+                          children: [
+                            Expanded(
+                              child: Container(
+                                width: double.infinity,
+                                decoration: BoxDecoration(
+                                  color: surface,
+                                  borderRadius: BorderRadius.circular(arch == 'brutalist_pop' ? 4 : 9),
+                                  border: arch == 'brutalist_pop' ? Border.all(color: Colors.black, width: 1.5) : null,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            Expanded(
+                              child: Container(
+                                width: double.infinity,
+                                decoration: BoxDecoration(
+                                  color: accent.withValues(alpha: 0.2),
+                                  borderRadius: BorderRadius.circular(arch == 'brutalist_pop' ? 4 : 9),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              height: 14,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(colors: [accent, accent2]),
+                borderRadius: BorderRadius.circular(arch == 'brutalist_pop' ? 4 : 99),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTemplatesTab() {
+    final brand = _activeBrand();
+    final storyId = (brand?['storyTemplateId'] ?? 'energetic-trimix-3d').toString();
+    final feedId = (brand?['feedTemplateId'] ?? 'energetic-trimix-3d').toString();
+    final recCat = (brand?['deepProfile']?['recommendedCategory'] ?? brand?['templateCategory'] ?? '').toString();
+
+    final q = _tplQuery.trim().toLowerCase();
+    final filtered = _templates.where((raw) {
+      final t = raw as Map<String, dynamic>;
+      if (_tplCategory != 'all' && (t['category'] ?? '').toString() != _tplCategory) return false;
+      if (q.isNotEmpty) {
+        final hay = '${t['name']} ${t['category']} ${t['badge']} ${t['tagline']} ${t['archetype']}'.toLowerCase();
+        if (!hay.contains(q)) return false;
+      }
+      return true;
+    }).toList();
+
+    String resolveLabel(String id) {
+      if (id.startsWith('mix:')) return 'Mix Variado (${id.substring(4)})';
+      final found = _templates.cast<Map<String, dynamic>?>().firstWhere((x) => x?['id'] == id, orElse: () => null);
+      return (found?['name'] ?? id).toString();
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text('Galería de Modelos (${_templates.length})', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+            ),
+            TextButton.icon(
+              onPressed: () {
+                final mixVal = 'mix:$_tplCategory';
+                _saveBrandTemplates({
+                  'templateCategory': _tplCategory == 'all' ? 'energeticos' : _tplCategory,
+                  'storyTemplateId': mixVal,
+                  'feedTemplateId': mixVal,
+                });
+              },
+              icon: const Icon(Icons.shuffle, size: 16),
+              label: const Text('Mix', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+            ),
+          ],
+        ),
+        Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF0F7),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFEC4899)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('📱 Historias (9:16): ${resolveLabel(storyId)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 2),
+              Text('🖼️ Feed (4:5): ${resolveLabel(feedId)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            ChoiceChip(
+              label: const Text('📱 Historias 9:16'),
+              selected: _tplFormat == 'story',
+              onSelected: (_) => setState(() => _tplFormat = 'story'),
+            ),
+            const SizedBox(width: 8),
+            ChoiceChip(
+              label: const Text('🖼️ Feed 4:5'),
+              selected: _tplFormat == 'feed',
+              onSelected: (_) => setState(() => _tplFormat = 'feed'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _tplSearchCtrl,
+          onChanged: (v) => setState(() => _tplQuery = v),
+          decoration: const InputDecoration(
+            hintText: 'Buscar modelo: startup, sport, lujo, oferta...',
+            prefixIcon: Icon(Icons.search, size: 18),
+            isDense: true,
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 38,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ChoiceChip(
+                  label: Text('Todas (${_templates.length})', style: const TextStyle(fontSize: 11.5)),
+                  selected: _tplCategory == 'all',
+                  onSelected: (_) => setState(() => _tplCategory = 'all'),
+                ),
+              ),
+              for (final rawCat in _templateCategories)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(
+                      '${rawCat['icon']} ${rawCat['name']}${recCat == rawCat['id'] ? ' ★' : ''}',
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
+                    selected: _tplCategory == rawCat['id'],
+                    onSelected: (_) => setState(() => _tplCategory = rawCat['id'].toString()),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (_templates.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+              childAspectRatio: 0.57,
+            ),
+            itemCount: filtered.length,
+            itemBuilder: (ctx, idx) {
+              final t = filtered[idx] as Map<String, dynamic>;
+              final id = t['id'].toString();
+              final isStorySel = storyId == id;
+              final isFeedSel = feedId == id;
+              return Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: (isStorySel || isFeedSel) ? const Color(0xFFEC4899) : const Color(0x2218181B),
+                    width: (isStorySel || isFeedSel) ? 2 : 1,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildMiniTemplateVisual(t, _tplFormat == 'story'),
+                    const SizedBox(height: 6),
+                    Text((t['name'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
+                    Text((t['tagline'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: Colors.black54)),
+                    const Spacer(),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: isStorySel ? const Color(0xFFEC4899) : const Color(0xFFFCE7F3),
+                              foregroundColor: isStorySel ? Colors.white : const Color(0xFFBE185D),
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                              minimumSize: const Size(0, 28),
+                            ),
+                            onPressed: () => _saveBrandTemplates({'storyTemplateId': id}),
+                            child: Text(isStorySel ? '✓ Hist.' : 'Hist.', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800)),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: isFeedSel ? const Color(0xFF111827) : const Color(0xFFF1F5F9),
+                              foregroundColor: isFeedSel ? Colors.white : const Color(0xFF111827),
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                              minimumSize: const Size(0, 28),
+                            ),
+                            onPressed: () => _saveBrandTemplates({'feedTemplateId': id}),
+                            child: Text(isFeedSel ? '✓ Feed' : 'Feed', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
   Widget _buildFacebookStyleDrawer() {
     final isUnlimited = _plan?['isUnlimited'] == true;
     final userName = (_user?['name'] ?? 'Visitante').toString();
@@ -1062,15 +1256,23 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
             ),
             ListTile(
               leading: const Icon(Icons.link),
-              title: const Text('Paso 1 · Conectar Meta y Requisitos', style: TextStyle(fontWeight: FontWeight.w700)),
+              title: const Text('Paso 1 · Conectar Meta y Analizar', style: TextStyle(fontWeight: FontWeight.w700)),
               onTap: () {
                 Navigator.pop(context);
-                setState(() => _tabIndex = 2);
+                setState(() => _tabIndex = 3);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.grid_view_rounded),
+              title: const Text('Paso 2 · Elegir Modelo (60 Diseños)', style: TextStyle(fontWeight: FontWeight.w700)),
+              onTap: () {
+                Navigator.pop(context);
+                setState(() => _tabIndex = 1);
               },
             ),
             ListTile(
               leading: const Icon(Icons.auto_awesome),
-              title: const Text('Paso 2 · Crear y Subir (3 Historias + 1 Reel)', style: TextStyle(fontWeight: FontWeight.w700)),
+              title: const Text('Paso 3 · Crear y Subir (3 Historias + 1 Reel)', style: TextStyle(fontWeight: FontWeight.w700)),
               onTap: () {
                 Navigator.pop(context);
                 setState(() => _tabIndex = 0);
@@ -1081,7 +1283,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
               title: const Text('Planes Meta', style: TextStyle(fontWeight: FontWeight.w700)),
               onTap: () {
                 Navigator.pop(context);
-                setState(() => _tabIndex = 1);
+                setState(() => _tabIndex = 2);
               },
             ),
             const Divider(),
@@ -1122,6 +1324,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
         onDestinationSelected: (i) => setState(() => _tabIndex = i),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.auto_awesome), label: 'Estudio 3+1'),
+          NavigationDestination(icon: Icon(Icons.grid_view_rounded), label: 'Modelos'),
           NavigationDestination(icon: Icon(Icons.workspace_premium), label: 'Planes'),
           NavigationDestination(icon: Icon(Icons.link), label: 'Conectar'),
         ],
@@ -1188,7 +1391,9 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                 ],
               )
             : _tabIndex == 1
-                ? ListView(
+                ? _buildTemplatesTab()
+                : _tabIndex == 2
+                    ? ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
                       const Text('Suscripción Mercado Pago', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
@@ -1247,21 +1452,38 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                 : ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
-                      const Text('1. Analiza tu Página Automáticamente', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                      const Text('1. Análisis Profundo de tu Perfil y Contenido', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                      const SizedBox(height: 4),
+                      const Text('Lee automáticamente tu Página Meta conectada (posts, bio, categoría y ofertas) + web opcional.', style: TextStyle(fontSize: 12, color: Colors.black54)),
                       const SizedBox(height: 8),
-                      TextField(controller: _anSourceCtrl, decoration: const InputDecoration(labelText: '@usuario o link de tu Instagram / Facebook / Web')),
-                      TextField(controller: _anNameCtrl, decoration: const InputDecoration(labelText: 'Nombre de tu marca')),
-                      TextField(controller: _anNicheCtrl, decoration: const InputDecoration(labelText: 'Rubro o servicio principal')),
+                      TextField(controller: _anSourceCtrl, decoration: const InputDecoration(labelText: '@usuario o link web adicional (opcional)')),
+                      TextField(controller: _anNameCtrl, decoration: const InputDecoration(labelText: 'Nombre de tu marca (opcional)')),
+                      TextField(controller: _anNicheCtrl, decoration: const InputDecoration(labelText: 'Rubro o servicio principal (opcional)')),
                       const SizedBox(height: 10),
                       FilledButton(
                         style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEC4899)),
                         onPressed: _busy ? null : _analyzeBrand,
-                        child: const Text('Analizar Página y Diseñar'),
+                        child: const Text('🧠 Analizar Perfil y Contenido Profundo'),
                       ),
+                      _buildDeepProfileCard(),
                       const Divider(height: 32),
-                      const Text('2. Conecta tus Redes Meta en 1 Clic', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-                      const SizedBox(height: 6),
-                      const Text('Autoriza por OAuth oficial (Meta/IG) o abre acceso directo con usuario y clave. Trimix recuerda tus sesiones.', style: TextStyle(fontSize: 12, color: Colors.black54)),
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text('2. Conecta tu cuenta Meta (Solo OAuth)', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                          ),
+                          IconButton(
+                            tooltip: 'Actualizar estado',
+                            onPressed: _refreshSession,
+                            icon: const Icon(Icons.refresh),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Autoriza oficialmente con Meta OAuth sin ingresar contraseñas. Detectaremos tus Páginas de Facebook y te mostraremos cuáles sirven.',
+                        style: TextStyle(fontSize: 12, color: Colors.black54),
+                      ),
                       const SizedBox(height: 10),
                       Wrap(
                         spacing: 8,
@@ -1271,24 +1493,17 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                             style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEC4899)),
                             onPressed: () => _connectPlatformSmart('instagram'),
                             icon: const Icon(Icons.camera_alt_outlined, size: 18),
-                            label: const Text('Conectar Instagram'),
+                            label: const Text('Conectar Instagram (OAuth)'),
                           ),
                           FilledButton.icon(
                             style: FilledButton.styleFrom(backgroundColor: const Color(0xFF18181B)),
                             onPressed: () => _connectPlatformSmart('facebook'),
                             icon: const Icon(Icons.facebook, size: 18),
-                            label: const Text('Conectar Facebook'),
+                            label: const Text('Conectar Facebook (OAuth)'),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 4,
-                        children: [
-                          TextButton(onPressed: () => _openDirectConnectModal('instagram'), child: const Text('Clave IG directa', style: TextStyle(fontSize: 11.5))),
-                          TextButton(onPressed: () => _openDirectConnectModal('facebook'), child: const Text('Clave FB directa', style: TextStyle(fontSize: 11.5))),
-                        ],
-                      ),
+                      const SizedBox(height: 8),
                       _buildOAuthBadgesAndSwitcher(),
                       _buildCompatibilityAndRequirementsCard(),
                       const SizedBox(height: 10),
@@ -1298,47 +1513,14 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                           FilterChip(
                             label: const Text('Instagram'),
                             selected: _chkIg,
-                            onSelected: (v) => setState(() {
-                              _chkIg = v;
-                              if (v && !_chkFb) _igViaMeta = false;
-                            }),
+                            onSelected: (v) => setState(() => _chkIg = v),
                           ),
                           FilterChip(
                             label: const Text('Facebook / Meta'),
                             selected: _chkFb,
-                            onSelected: (v) => setState(() {
-                              _chkFb = v;
-                              if (!v && _chkIg) _igViaMeta = false;
-                            }),
+                            onSelected: (v) => setState(() => _chkFb = v),
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 8),
-                      if (_chkFb) ...[
-                        TextField(controller: _fbEmailCtrl, autofillHints: const [AutofillHints.username], decoration: const InputDecoration(labelText: 'Correo o teléfono Facebook / Meta')),
-                        TextField(controller: _fbPassCtrl, obscureText: true, autofillHints: const [AutofillHints.password], decoration: const InputDecoration(labelText: 'Contraseña Facebook (se recordará)')),
-                        TextField(controller: _fbPageCtrl, decoration: const InputDecoration(labelText: 'Nombre de Página (vacío = perfil personal)')),
-                        const SizedBox(height: 8),
-                      ],
-                      if (_chkIg) ...[
-                        if (_chkFb)
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Publicar Instagram usando Meta Suite'),
-                            value: _igViaMeta,
-                            onChanged: (v) => setState(() => _igViaMeta = v),
-                          ),
-                        TextField(controller: _igUserCtrl, autofillHints: const [AutofillHints.username], decoration: const InputDecoration(labelText: 'Usuario Instagram (@tu_cuenta)')),
-                        if (!_chkFb || !_igViaMeta)
-                          TextField(controller: _igPassCtrl, obscureText: true, autofillHints: const [AutofillHints.password], decoration: const InputDecoration(labelText: 'Contraseña Instagram (se recordará)')),
-                        const SizedBox(height: 8),
-                      ],
-                      const SizedBox(height: 8),
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFF111827)),
-                        onPressed: _busy ? null : _saveConnections,
-                        icon: const Icon(Icons.lock_outline),
-                        label: const Text('Guardar Claves y Probar Acceso'),
                       ),
                       if (_statusMsg.isNotEmpty)
                         Padding(
