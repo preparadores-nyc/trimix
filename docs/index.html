@@ -23,11 +23,11 @@
           <img src="/assets/trimix-wordmark.png" alt="Trimix" />
         </a>
         <nav class="nav-group desktop-only-nav" style="margin-left:10px;">
-          <a href="#estudio" class="gh-nav-link" data-step-tab="conectar">Conectar Meta</a>
-          <a href="#estudio" class="gh-nav-link" data-step-tab="modelos">Modelos (60)</a>
+          <a href="#estudio" class="gh-nav-link" data-step-tab="conectar">Páginas y Productos</a>
+          <a href="#estudio" class="gh-nav-link" data-step-tab="contenido">¿De qué hablar?</a>
+          <a href="#estudio" class="gh-nav-link" data-step-tab="modelos">Modelos &amp; Mis Templates</a>
           <a href="#estudio" class="gh-nav-link" data-step-tab="generar">Historias + Reel</a>
           <a href="#planes" class="gh-nav-link">Planes</a>
-          <a href="#android-app" class="gh-nav-link">App Android</a>
         </nav>
       </div>
 
@@ -55,10 +55,11 @@
 
     <div class="drawer-section-lbl">Paso a Paso · Trimix Meta</div>
     <a href="#" class="drawer-link" data-drawer-close><span class="d-ico">🏠</span><span>Inicio</span></a>
-    <a href="#estudio" class="drawer-link" data-step-tab="conectar" data-drawer-close><span class="d-ico">1️⃣</span><span>Paso 1 · Conectar Meta y Analizar</span></a>
-    <a href="#estudio" class="drawer-link" data-step-tab="modelos" data-drawer-close><span class="d-ico">🧩</span><span>Paso 2 · Elegir Modelo (60 Diseños)</span></a>
-    <a href="#estudio" class="drawer-link" data-step-tab="generar" data-drawer-close><span class="d-ico">3️⃣</span><span>Paso 3 · Subir Historias + 1 Reel</span></a>
-    <a href="#estudio" class="drawer-link" data-step-tab="marca" data-drawer-close><span class="d-ico">🎨</span><span>Paso 4 · Personalizar Marca y Logo</span></a>
+    <a href="#estudio" class="drawer-link" data-step-tab="conectar" data-drawer-close><span class="d-ico">1️⃣</span><span>Paso 1 · Páginas Meta y Productos</span></a>
+    <a href="#estudio" class="drawer-link" data-step-tab="contenido" data-drawer-close><span class="d-ico">2️⃣</span><span>Paso 2 · ¿De qué hablar?</span></a>
+    <a href="#estudio" class="drawer-link" data-step-tab="modelos" data-drawer-close><span class="d-ico">🧩</span><span>Paso 3 · Modelos y Mis Templates</span></a>
+    <a href="#estudio" class="drawer-link" data-step-tab="generar" data-drawer-close><span class="d-ico">🚀</span><span>Paso 4 · Subir Historias + 1 Reel</span></a>
+    <a href="#estudio" class="drawer-link" data-step-tab="marca" data-drawer-close><span class="d-ico">🎨</span><span>Paso 5 · Personalizar Marca y Logo</span></a>
 
     <div class="drawer-section-lbl">Cuenta y Plataforma</div>
     <a href="#planes" class="drawer-link" data-drawer-close><span class="d-ico">💎</span><span>Planes y Suscripción</span></a>
@@ -159,15 +160,30 @@
       </div>
 
       <div class="studio-tabs">
-        <button class="stab active" data-stab="conectar">1. Conectar y Analizar Profundo</button>
-        <button class="stab" data-stab="modelos">2. Modelos de Flyers (60)</button>
-        <button class="stab" data-stab="generar">3. Vista Previa y Publicar (3+1)</button>
-        <button class="stab" data-stab="marca">4. Personalizar Marca</button>
+        <button class="stab active" data-stab="conectar">1. Páginas y Productos</button>
+        <button class="stab" data-stab="contenido">2. ¿De qué hablar?</button>
+        <button class="stab" data-stab="modelos">3. Modelos y Mis Templates</button>
+        <button class="stab" data-stab="generar">4. Vista Previa y Publicar (3+1)</button>
+        <button class="stab" data-stab="marca">5. Personalizar Marca</button>
       </div>
 
       <div class="studio-body">
-        <!-- PASO 1: CONECTAR REDES + ANALIZADOR AUTOMÁTICO -->
+        <!-- PASO 1: MÚLTIPLES PÁGINAS CONECTADAS + ANALIZADOR PROFUNDO DE PRODUCTOS -->
         <div id="spanel-conectar" class="spanel active">
+          <div class="multi-pages-panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+              <div>
+                <strong style="font-size:14.5px;">📂 Tus Páginas Conectadas y Ordenadas</strong>
+                <div style="font-size:12px;color:var(--muted);">Conecta múltiples páginas y elige template, enfoque de contenido y rotación de productos independiente para cada una.</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" id="btnSyncAllMetaPages" class="pill-nav" style="display:none;font-size:12px;">🔄 Separar Páginas Meta en espacios propios</button>
+                <button type="button" id="btnAddPageWorkspace" class="pill-nav pink" style="font-size:12px;">➕ Conectar / Agregar Página</button>
+              </div>
+            </div>
+            <div id="multiPagesGrid" class="multi-pages-grid"></div>
+          </div>
+
           <div class="two-col">
             <div class="wb-col">
               <strong class="wb-col-title">Paso A · Conecta tu cuenta Meta por OAuth oficial</strong>
@@ -250,20 +266,84 @@
               </div>
 
               <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;">
-                <button id="btnAnalyze" class="btn-pill pink-grad">🧠 Analizar Perfil y Contenido Profundo</button>
-                <button type="button" class="btn-pill outline" data-step-tab="modelos">🧩 Ver 60 Modelos →</button>
+                <button id="btnAnalyze" class="btn-pill pink-grad">🧠 Investigar Perfil, Web y Productos</button>
+                <button type="button" class="btn-pill outline" data-step-tab="contenido">2. ¿De qué hablar? →</button>
               </div>
               <div id="analyzeResult" style="margin-top:12px;font-size:13px;font-weight:700;color:#27272a;"></div>
               <div id="deepProfileBox" class="deep-profile-box" style="display:none;"></div>
+              <div id="detectedProductsBox" class="detected-products-box" style="display:none;"></div>
             </div>
           </div>
         </div>
 
-        <!-- PASO 2: GALERÍA DE 60 MODELOS PROFESIONALES POR CATEGORÍA -->
+        <!-- PASO 2: ¿DE QUÉ QUIERES QUE HABLE EL CONTENIDO? (SELECCIÓN MÚLTIPLE + ROTACIÓN DIARIA) -->
+        <div id="spanel-contenido" class="spanel">
+          <div class="two-col">
+            <div class="wb-col">
+              <strong class="wb-col-title">¿De qué quieres que hable el contenido?</strong>
+              <p class="wb-col-desc">Marca una o varias opciones (selección múltiple). Trimix generará las 3 Historias diarias, el Flyer de Feed y la descripción animada con emoticonos siguiendo tus enfoques.</p>
+              <div id="contentAnglesGrid" class="angles-grid"></div>
+
+              <div class="field" style="margin-top:16px;">
+                <label>Instrucción adicional opcional (ej: "menciona que revisan vista previa gratis antes de pagar")</label>
+                <textarea id="contentCustomPrompt" rows="2" placeholder="Opcional: detalles clave o diferenciales que quieras reforzar en cada flyer..."></textarea>
+              </div>
+
+              <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;">
+                <button type="button" id="btnSaveContentStrategy" class="btn-pill pink-grad">💾 Guardar Enfoque de Contenido</button>
+                <button type="button" class="btn-pill outline" data-step-tab="modelos">Siguiente: Elegir Template →</button>
+              </div>
+              <div id="contentStrategyMsg" style="margin-top:10px;font-size:13px;font-weight:700;color:var(--pink);"></div>
+            </div>
+
+            <div class="wb-col">
+              <strong class="wb-col-title">🔄 Rotación Automática Diaria de Productos</strong>
+              <p class="wb-col-desc">Cada día se destaca automáticamente un <strong>producto distinto</strong> de los que ofrece tu página/web.</p>
+              <div id="dailyRotationBox" style="margin-top:14px;"></div>
+
+              <div class="flat-rule-row" style="margin-top:16px;">
+                <strong style="font-size:13px;display:block;margin-bottom:8px;">➕ Agregar un producto/servicio manualmente</strong>
+                <div class="form-grid" style="margin-top:6px;">
+                  <div class="field"><label>Nombre del producto</label><input id="newProdName" type="text" placeholder="Ej: Carpeta Tributaria SII" /></div>
+                  <div class="field"><label>Precio / Promo (opcional)</label><input id="newProdPrice" type="text" placeholder="Ej: $10.000 · Vista previa gratis" /></div>
+                </div>
+                <div class="field" style="margin-top:8px;">
+                  <label>Descripción detallada (qué incluye y beneficios)</label>
+                  <input id="newProdDesc" type="text" placeholder="Ej: Documento listo en menos de 2 minutos, revisas antes de pagar..." />
+                </div>
+                <button type="button" id="btnAddProductManual" class="pill-nav" style="margin-top:10px;">➕ Agregar a la rotación diaria</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PASO 3: GALERÍA DE 60 MODELOS + SUBIR IMAGEN DE REFERENCIA ("MIS TEMPLATES") -->
         <div id="spanel-modelos" class="spanel">
+          <div class="custom-tpl-creator">
+            <div>
+              <strong style="font-size:15px;">✨ Sube una imagen de cómo quieres tu Flyer y guárdalo en "Mis Templates"</strong>
+              <div style="font-size:12.5px;color:var(--muted);margin-top:2px;">Analizamos la paleta exacta, iluminación y estilo de tu imagen de referencia para generar tus flyers en base a ella.</div>
+            </div>
+            <div class="custom-tpl-form">
+              <input id="customTplName" type="text" placeholder="Nombre del template (ej: Mi Flyer Neón Corporativo)" />
+              <select id="customTplStyleMode" aria-label="Estilo base">
+                <option value="custom_reference">✨ Fiel a mi imagen (Paleta + atmósfera)</option>
+                <option value="bento_saas">🚀 Bento Modular Moderno</option>
+                <option value="editorial_swiss">🏛️ Editorial Suizo / Corporativo</option>
+                <option value="kinetic_sport">🏋️ Dinámico Sport / Energético</option>
+                <option value="luxury_arch">✨ Editorial Elegante / Arco</option>
+                <option value="brutalist_pop">⚡ Alto Impacto / Pop</option>
+                <option value="glass_neon">🌌 Vidrio Neón Dark</option>
+              </select>
+              <input id="customTplFile" type="file" accept="image/png,image/jpeg,image/webp" />
+              <button type="button" id="btnCreateCustomTpl" class="btn-pill pink-grad" style="padding:9px 14px;font-size:12.5px;">🎨 Crear Mi Template</button>
+            </div>
+            <div id="customTplMsg" style="margin-top:8px;font-size:12.5px;font-weight:700;color:var(--pink);"></div>
+          </div>
+
           <div class="tpl-summary-bar">
-            <div style="font-size:13px;line-height:1.45;">
-              <strong>Selección activa para tu marca:</strong>
+            <div style="font-size:13px;line-height:1.5;">
+              <strong>Página activa:</strong> <span id="tplActiveBrandLabel" class="badge warn">Tu Marca</span>
               <span id="activeStoryTplLabel" class="badge ok" style="margin-left:6px;">📱 Historias: Trimix Viral 3D Pink</span>
               <span id="activeFeedTplLabel" class="badge" style="margin-left:6px;background:#0d1117;color:#fff;">🖼️ Feed: Trimix Viral 3D Pink</span>
             </div>
@@ -278,7 +358,7 @@
               <button type="button" class="tpl-fmt-btn active" data-tpl-format="story">📱 Historias (9:16)</button>
               <button type="button" class="tpl-fmt-btn" data-tpl-format="feed">🖼️ Feed (4:5)</button>
             </div>
-            <input id="tplSearchInput" type="search" class="tpl-search-input" placeholder="Buscar modelo (ej: startup, sport, lujo, brutalist, bento, oferta...)" />
+            <input id="tplSearchInput" type="search" class="tpl-search-input" placeholder="Buscar modelo (ej: mis templates, startup, sport, lujo, bento...)" />
             <span id="tplCountBadge" style="font-size:12px;font-weight:700;color:var(--muted);">60 modelos profesionales</span>
           </div>
 
@@ -286,12 +366,21 @@
           <div id="tplGalleryGrid" class="tpl-grid"></div>
         </div>
 
-        <!-- PASO 2: VISTA PREVIA Y PUBLICACIÓN (3 HISTORIAS + 1 REEL) -->
+        <!-- PASO 4: VISTA PREVIA Y PUBLICACIÓN (3 HISTORIAS + 1 REEL + DESCRIPCIÓN ANIMADA) -->
         <div id="spanel-generar" class="spanel">
           <div class="two-col">
             <div class="wb-col">
               <strong class="wb-col-title">Tu Lote Diario: 3 Historias + 1 Video Reel / Feed</strong>
-              <p class="wb-col-desc">Según tu plan contratado, genera una vista previa gratuita o publica automáticamente en tus redes conectadas.</p>
+              <p class="wb-col-desc">Cada día Trimix elige automáticamente un producto/servicio nuevo de tu catálogo y genera 3 Historias detalladas + 1 Flyer Feed + 1 Video Reel + descripción animada con emoticonos.</p>
+              <div id="dailyProductBanner" class="flat-rule-row" style="margin-top:10px;background:#fdf2f8;padding:10px 12px;border-radius:8px;border:1px solid rgba(236,72,153,0.35);">
+                <div style="font-size:12.5px;font-weight:800;color:var(--ink);" id="dailyProductSummary">🔄 Rotación diaria activa: 1 producto nuevo cada día</div>
+                <div class="field" style="margin-top:8px;">
+                  <label>Producto a destacar en este lote</label>
+                  <select id="productFocusSelect">
+                    <option value="auto">🔄 Automático (rotación diaria — 1 producto nuevo cada día)</option>
+                  </select>
+                </div>
+              </div>
               <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;">
                 <button id="btnPreview" class="btn-pill outline">🎨 Generar Vista Previa Gratis</button>
                 <button id="btnPublish" class="btn-pill pink-grad">🚀 Publicar 3 Historias + 1 Reel</button>
@@ -302,7 +391,7 @@
 
             <div class="wb-col">
               <strong class="wb-col-title">Piloto Automático Diario</strong>
-              <p class="wb-col-desc">Disponible desde <strong>Plan Pro Viral</strong> y <strong>Full 360°</strong>. Sube tus 3 Historias + 1 Reel cada día a la hora elegida.</p>
+              <p class="wb-col-desc">Disponible desde <strong>Plan Pro Viral</strong> y <strong>Full 360°</strong>. Sube tus 3 Historias + 1 Reel cada día a la hora elegida hablando de un producto nuevo cada día.</p>
               <div class="form-grid">
                 <div class="field">
                   <label>Publicación diaria</label>
@@ -318,6 +407,17 @@
               </div>
               <div id="schedMsg" style="margin-top:10px;font-size:13px;font-weight:700;"></div>
             </div>
+          </div>
+
+          <div id="captionPreviewWrap" class="caption-preview-box" style="display:none;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+              <div>
+                <strong style="font-size:14px;">🔥 Descripción Animada con Emoticonos (acorde al producto de hoy)</strong>
+                <span id="captionProductBadge" class="badge ok" style="margin-left:8px;"></span>
+              </div>
+              <button type="button" id="btnCopyCaption" class="pill-nav" style="font-size:12px;">📋 Copiar descripción</button>
+            </div>
+            <pre id="captionPreviewText" class="caption-pre"></pre>
           </div>
 
           <div class="preview-grid" id="previewGrid"></div>

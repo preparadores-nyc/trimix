@@ -1,9 +1,24 @@
 'use strict';
 
+const fs = require('node:fs');
+const path = require('node:path');
+
 /**
  * Renderizadores HTML/CSS de alta fidelidad (1080x1920 Story/Reel y 1080x1350 Feed)
- * para los 11 arquetipos estructurales modernos del catálogo de 60 plantillas Trimix.
+ * para los arquetipos estructurales modernos del catálogo de plantillas Trimix + custom_reference.
+ * (El arquetipo `social_proof_3d` usa el motor clásico v2.5 en trimixRenderer.js).
  */
+
+function resolveRefImageDataUri(refPath) {
+  if (!refPath || !fs.existsSync(refPath)) return '';
+  try {
+    const ext = path.extname(refPath).toLowerCase();
+    const mime = ext === '.png' ? 'image/png' : (ext === '.webp' ? 'image/webp' : 'image/jpeg');
+    return `data:${mime};base64,${fs.readFileSync(refPath).toString('base64')}`;
+  } catch {
+    return '';
+  }
+}
 
 function esc(s) {
   return String(s || '')
@@ -78,6 +93,9 @@ function buildBarcodeSvg(color) {
   return `<svg width="260" height="68" viewBox="0 0 ${x} 68" xmlns="http://www.w3.org/2000/svg">${rects}</svg>`;
 }
 
+/**
+ * Construye el HTML completo para cualquier arquetipo estructural moderno.
+ */
 function buildArchetypeHtml({ brand, topic, tpl, format = 'feed', logoDataUri = '', scenePhase = 0 }) {
   const isStory = format === 'story' || format === 'reel';
   const W = 1080;
@@ -95,7 +113,7 @@ function buildArchetypeHtml({ brand, topic, tpl, format = 'feed', logoDataUri = 
   const ctaLabel = topic.ctaLabel || 'DESCUBRIR AHORA';
   const headline = topic.headline || brand.name || 'Impulsa tu marca';
   const accentText = topic.accent || 'todos los días';
-  const subDesc = brand.deepProfile?.tagline || topic.cards?.[0]?.desc || brand.pillWin || 'Calidad, velocidad y resultados reales para tus clientes.';
+  const subDesc = topic.detailDescription || brand.deepProfile?.tagline || topic.cards?.[0]?.desc || brand.pillWin || 'Calidad, velocidad y resultados reales para tus clientes.';
   const tagText = topic.tag || tpl.badge || 'DESTACADO';
   const darkOnAccent = ['#a3e635', '#facc15', '#fef08a', '#38bdf8', '#ffffff', '#f59e0b', '#eab308'].includes(String(c.accent).toLowerCase());
   const ctaTextColor = darkOnAccent ? '#09090b' : '#ffffff';
@@ -133,6 +151,9 @@ function buildArchetypeHtml({ brand, topic, tpl, format = 'feed', logoDataUri = 
   let innerHtml = '';
 
   switch (tpl.archetype) {
+    // -----------------------------------------------------------------------
+    // 1. BENTO SAAS (Linear / Apple / Modern Tech)
+    // -----------------------------------------------------------------------
     case 'bento_saas': {
       extraCss = `
         .top-bar { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
@@ -194,6 +215,9 @@ function buildArchetypeHtml({ brand, topic, tpl, format = 'feed', logoDataUri = 
       break;
     }
 
+    // -----------------------------------------------------------------------
+    // 2. KINETIC SPORT (High-velocity diagonal athletic layout)
+    // -----------------------------------------------------------------------
     case 'kinetic_sport': {
       extraCss = `
         .top-bar { display: flex; justify-content: space-between; align-items: center; }
@@ -240,6 +264,9 @@ function buildArchetypeHtml({ brand, topic, tpl, format = 'feed', logoDataUri = 
       break;
     }
 
+    // -----------------------------------------------------------------------
+    // 3. LUXURY ARCH (Beauty, Real Estate, Gourmet, Minimal Gallery)
+    // -----------------------------------------------------------------------
     case 'luxury_arch': {
       extraCss = `
         .arch-frame {
@@ -297,6 +324,9 @@ function buildArchetypeHtml({ brand, topic, tpl, format = 'feed', logoDataUri = 
       break;
     }
 
+    // -----------------------------------------------------------------------
+    // 4. BRUTALIST POP (High-CTR Energetic / Food / Streetwear / Festival)
+    // -----------------------------------------------------------------------
     case 'brutalist_pop': {
       extraCss = `
         .brut-box { background: ${c.surface}; border: 5px solid ${c.border}; border-radius: 20px; box-shadow: 12px 12px 0 ${c.border}; padding: ${isStory ? 34 : 26}px; }
@@ -339,6 +369,9 @@ function buildArchetypeHtml({ brand, topic, tpl, format = 'feed', logoDataUri = 
       break;
     }
 
+    // -----------------------------------------------------------------------
+    // 5. GLASS NEON (Dark cyber / AI / Nightclub / Velvet)
+    // -----------------------------------------------------------------------
     case 'glass_neon': {
       extraCss = `
         .neon-pill { padding: 10px 22px; border-radius: 999px; background: linear-gradient(100deg,${c.accent},${c.accent2}); color: #ffffff; font-size: 17px; font-weight: 900; letter-spacing: 1.2px; text-transform: uppercase; box-shadow: 0 0 28px ${c.accent}77; }
@@ -381,6 +414,9 @@ function buildArchetypeHtml({ brand, topic, tpl, format = 'feed', logoDataUri = 
       break;
     }
 
+    // -----------------------------------------------------------------------
+    // 6. EDITORIAL SWISS (Corporate Navy, Blueprint, Bauhaus, Coffee)
+    // -----------------------------------------------------------------------
     case 'editorial_swiss': {
       extraCss = `
         .sw-top { display: flex; justify-content: space-between; align-items: center; padding-bottom: 22px; border-bottom: 2px solid ${c.border}; }
@@ -428,6 +464,9 @@ function buildArchetypeHtml({ brand, topic, tpl, format = 'feed', logoDataUri = 
       break;
     }
 
+    // -----------------------------------------------------------------------
+    // 7. TICKET VIP (Promo Pass / Webinar / Combo / Cyber Sale)
+    // -----------------------------------------------------------------------
     case 'ticket_vip': {
       extraCss = `
         .ticket {
@@ -490,6 +529,9 @@ function buildArchetypeHtml({ brand, topic, tpl, format = 'feed', logoDataUri = 
       break;
     }
 
+    // -----------------------------------------------------------------------
+    // 8. MAGAZINE COVER (Editorial / Lookbook / Keynote / Forbes)
+    // -----------------------------------------------------------------------
     case 'magazine_cover': {
       extraCss = `
         .masthead { border-top: 6px solid ${c.ink}; border-bottom: 3px solid ${c.accent}; padding: 18px 0; display: flex; justify-content: space-between; align-items: baseline; }
@@ -531,6 +573,9 @@ function buildArchetypeHtml({ brand, topic, tpl, format = 'feed', logoDataUri = 
       break;
     }
 
+    // -----------------------------------------------------------------------
+    // 9. SPLIT SHOWCASE (Two-tone architectural band + crisp value panel)
+    // -----------------------------------------------------------------------
     case 'split_showcase': {
       extraCss = `
         .canvas { padding: 0 !important; background: ${c.bg} !important; }
@@ -583,6 +628,9 @@ function buildArchetypeHtml({ brand, topic, tpl, format = 'feed', logoDataUri = 
       break;
     }
 
+    // -----------------------------------------------------------------------
+    // 10. KPI EXECUTIVE (Data / Metrics / Growth / Consulting / Real Estate ROI)
+    // -----------------------------------------------------------------------
     case 'kpi_executive': {
       extraCss = `
         .kpi-h1 { font-size: ${isStory ? 80 : 64}px; line-height: 1.0; letter-spacing: -2px; color: ${c.ink}; }
@@ -631,6 +679,71 @@ function buildArchetypeHtml({ brand, topic, tpl, format = 'feed', logoDataUri = 
       break;
     }
 
+    // -----------------------------------------------------------------------
+    // 12. CUSTOM REFERENCE (Basado en la imagen de referencia subida por el usuario)
+    // -----------------------------------------------------------------------
+    case 'custom_reference': {
+      const refDataUri = resolveRefImageDataUri(tpl.referenceImagePath);
+      const scrim = tpl.dark
+        ? `linear-gradient(165deg, ${c.bg}d8 0%, ${c.bg2}c4 52%, ${c.bg}ee 100%)`
+        : `linear-gradient(165deg, ${c.bg}e0 0%, ${c.bg2}d0 52%, ${c.bg}f2 100%)`;
+      extraCss = `
+        .ref-bg {
+          position: absolute; inset: -32px; z-index: 0; pointer-events: none;
+          ${refDataUri ? `background-image: url('${refDataUri}'); background-size: cover; background-position: center; filter: blur(18px) saturate(1.22); opacity: ${tpl.dark ? 0.34 : 0.22};` : ''}
+        }
+        .ref-scrim { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: ${scrim}; }
+        .ref-pill { padding: 10px 22px; border-radius: 999px; background: ${c.accent}; color: ${ctaTextColor}; font-size: 17px; font-weight: 900; letter-spacing: 1px; text-transform: uppercase; box-shadow: 0 10px 24px ${c.accent}44; }
+        .ref-h1 { font-size: ${isStory ? 84 : 68}px; line-height: 0.98; letter-spacing: -2.2px; color: ${c.ink}; }
+        .ref-h1 span { display: block; color: ${c.accent}; margin-top: 8px; }
+        .ref-desc { margin-top: 20px; padding-left: 20px; border-left: 5px solid ${c.accent}; font-size: ${isStory ? 28 : 23}px; line-height: 1.38; color: ${tpl.dark ? '#e2e8f0' : '#27272a'}; font-weight: 600; }
+        .ref-cards { display: flex; flex-direction: column; gap: ${isStory ? 18 : 13}px; margin: ${isStory ? 24 : 16}px 0; }
+        .ref-card {
+          background: ${c.surface}; border: 1.8px solid ${c.border}; border-radius: 24px;
+          padding: ${isStory ? '24px 28px' : '18px 22px'}; display: flex; align-items: center; gap: 20px;
+          backdrop-filter: blur(16px); box-shadow: 0 16px 38px rgba(0,0,0,${tpl.dark ? 0.36 : 0.1});
+        }
+        .ref-ico { width: 58px; height: 58px; border-radius: 16px; background: linear-gradient(135deg, ${c.accent}, ${c.accent2}); color: ${ctaTextColor}; display: flex; align-items: center; justify-content: center; font-size: 28px; flex-shrink: 0; }
+        .ref-cta { background: linear-gradient(105deg, ${c.accent}, ${c.accent2}); color: ${ctaTextColor}; border-radius: 22px; padding: ${isStory ? 28 : 22}px 32px; display: flex; justify-content: space-between; align-items: center; font-size: 26px; font-weight: 900; letter-spacing: 0.8px; text-transform: uppercase; box-shadow: 0 20px 44px ${c.accent}48; }
+      `;
+      innerHtml = `
+        <div class="ref-bg"></div>
+        <div class="ref-scrim"></div>
+        <div class="z2" style="display:flex;justify-content:space-between;align-items:center;gap:14px;">
+          ${brandHeaderHtml(brand, logoDataUri, tpl)}
+          <div class="ref-pill">${esc(tagText)}</div>
+        </div>
+        <div class="z2">
+          ${phaseRibbon(scenePhase, c.accent, ctaTextColor)}
+          <h1 class="disp ref-h1">${esc(headline)}<span>${esc(accentText)}</span></h1>
+          <p class="ref-desc">${esc(subDesc)}</p>
+        </div>
+        <div class="z2 ref-cards">
+          ${cards.map((card, i) => `
+            <div class="ref-card ${scenePhase === i + 1 ? 'phase-hi' : ''}">
+              <div class="ref-ico">${card.icon || '✨'}</div>
+              <div style="flex:1;min-width:0;">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                  <span style="font-size:${isStory ? 26 : 22}px;font-weight:900;color:${c.ink};">${esc(card.title)}</span>
+                  <span style="font-size:13px;font-weight:900;padding:4px 10px;border-radius:999px;background:${c.accent}24;color:${c.accent};">${esc(card.tag || 'DETALLE')}</span>
+                </div>
+                <div style="font-size:${isStory ? 21 : 18}px;color:${c.muted};margin-top:4px;line-height:1.32;">${esc(card.desc)}</div>
+              </div>
+              <span style="font-size:18px;font-weight:900;color:${c.accent2};white-space:nowrap;">${esc(card.time || '')}</span>
+            </div>
+          `).join('')}
+        </div>
+        <div class="z2">
+          <div class="ref-cta"><span>${esc(ctaLabel)}</span><span>→</span></div>
+          <div class="foot-meta"><span class="foot-domain">🌐 ${esc(domain)}</span><span>${esc(wa || brand.shortBadge || '')}</span></div>
+        </div>
+      `;
+      break;
+    }
+
+    // -----------------------------------------------------------------------
+    // 11. MINIMAL CLEAN (Apple / Notion / Stripe / Clinical Clean)
+    // -----------------------------------------------------------------------
     default: {
       extraCss = `
         .min-h1 { font-size: ${isStory ? 88 : 72}px; line-height: 1.0; letter-spacing: -2.8px; color: ${c.ink}; }
