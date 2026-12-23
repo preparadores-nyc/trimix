@@ -23,19 +23,36 @@ const STOPWORDS = new Set([
   'ahora', 'siempre', 'the', 'and', 'for', 'with', 'your', 'from', 'that', 'this', 'http', 'https', 'www'
 ]);
 
-function stripTags(html) {
-  return String(html || '')
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
+const HTML_ENTITIES = {
+  nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'",
+  iquest: '¿', iexcl: '¡', mdash: '—', ndash: '–', bull: '•', middot: '·',
+  aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', ntilde: 'ñ', uuml: 'ü',
+  Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', Ntilde: 'Ñ', Uuml: 'Ü'
+};
+
+function decodeHtmlEntities(str) {
+  return String(str || '')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&([a-zA-Z]+);/g, (full, name) => (HTML_ENTITIES[name] !== undefined ? HTML_ENTITIES[name] : ' '))
+    .replace(/&;/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function stripTags(html) {
+  return decodeHtmlEntities(
+    String(html || '')
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+  );
 }
 
 function matchMeta(html, attrName, attrVal) {
   const re1 = new RegExp(`<meta[^>]+${attrName}=["']${attrVal}["'][^>]+content=["']([^"']+)["']`, 'i');
   const re2 = new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+${attrName}=["']${attrVal}["']`, 'i');
-  return (html.match(re1)?.[1] || html.match(re2)?.[1] || '').trim();
+  return decodeHtmlEntities((html.match(re1)?.[1] || html.match(re2)?.[1] || '').trim());
 }
 
 function extractHeadings(html) {
@@ -217,8 +234,8 @@ function extractDeepInsights({ name, bioText, posts = [], headings = [], fullTex
     .slice(0, 8)
     .map(([tag]) => tag);
 
-  // Precios / Promociones reales detectadas
-  const priceMatches = corpus.match(/(?:\$\s?\d{1,3}(?:[.,]\d{3})+|\d{1,2}%\s*(?:dcto|descuento|off)|2x1|gratis|\d+\s*días\s*gratis)/gi) || [];
+  // Precios / Promociones reales detectadas (frases completas, nunca "gratis" suelto)
+  const priceMatches = corpus.match(/(?:\$\s?\d{1,3}(?:[.,]\d{3})+|\d{1,2}%\s*(?:dcto|descuento|off)|2x1|(?:vista\s+previa|env[ií]o|prueba|evaluaci[oó]n|primera\s+clase|\d+\s*d[ií]as)\s+gratis)/gi) || [];
   const offers = [...new Set(priceMatches.map((x) => x.replace(/\s+/g, ' ').trim()))].slice(0, 6);
 
   // Teléfonos / WhatsApp detectados en textos
@@ -242,16 +259,16 @@ function extractDeepInsights({ name, bioText, posts = [], headings = [], fullTex
     .slice(0, 10)
     .map(([w]) => w);
 
-  // Frases / servicios destacados extraídos de headings y posts reales
+  // Frases / servicios destacados extraídos priorizando posts reales de Meta sobre headings genéricos
   const candidateLines = [
-    ...headings,
     ...posts
       .slice()
       .sort((a, b) => ((b.likes || 0) + (b.comments || 0) * 2) - ((a.likes || 0) + (a.comments || 0) * 2))
-      .flatMap((p) => String(p.text || '').split(/\n|[.!?]+/))
+      .flatMap((p) => String(p.text || '').split(/\n|[.!?]+/)),
+    ...headings.filter((h) => !/pa[ií]s\s+nos\s+visitas|cookies|iniciar\s+sesi[oó]n|men[uú]/i.test(h))
   ]
-    .map((l) => l.replace(/https?:\/\/\S+/g, '').replace(/#[\wáéíóúñ]+/gi, '').replace(/\s+/g, ' ').trim())
-    .filter((l) => l.length >= 12 && l.length <= 120);
+    .map((l) => decodeHtmlEntities(l).replace(/https?:\/\/\S+/g, '').replace(/#[\wáéíóúñ]+/gi, '').replace(/\s+/g, ' ').trim())
+    .filter((l) => l.length >= 14 && l.length <= 120);
 
   const uniqueHighlights = [];
   const seen = new Set();
@@ -298,12 +315,16 @@ function buildSmartTopics({ resolvedName, domainDisplay, summaryDesc, shortNiche
   const kw2 = insights.keywords[1] ? insights.keywords[1].toUpperCase() : 'PREMIUM';
   const offerTag = insights.offers[0] || 'HOY';
 
+  const offerHeadlineAccent = insights.offers[0]
+    ? (/^\$/.test(insights.offers[0]) ? `desde ${insights.offers[0]}` : `con ${insights.offers[0]}`)
+    : 'al siguiente nivel';
+
   return [
     {
       slug: 'propuesta-principal',
       tag: `${shortNiche} · ${kw1}`,
       headline: truncateWords(resolvedName, 26),
-      accent: insights.offers[0] ? `con ${insights.offers[0]}` : 'al siguiente nivel',
+      accent: offerHeadlineAccent,
       painUser: '@cliente_actual',
       painMsg: 'Busco opciones confiables pero tardan horas en responder.',
       painPill: 'Procesos lentos y poca claridad',
