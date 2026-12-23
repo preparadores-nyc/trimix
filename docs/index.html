@@ -24,6 +24,7 @@
         </a>
         <nav class="nav-group desktop-only-nav" style="margin-left:10px;">
           <a href="#estudio" class="gh-nav-link" data-step-tab="conectar">Conectar Meta</a>
+          <a href="#estudio" class="gh-nav-link" data-step-tab="modelos">Modelos (60)</a>
           <a href="#estudio" class="gh-nav-link" data-step-tab="generar">Historias + Reel</a>
           <a href="#planes" class="gh-nav-link">Planes</a>
           <a href="#android-app" class="gh-nav-link">App Android</a>
@@ -54,8 +55,8 @@
 
     <div class="drawer-section-lbl">Paso a Paso · Trimix Meta</div>
     <a href="#" class="drawer-link" data-drawer-close><span class="d-ico">🏠</span><span>Inicio</span></a>
-    <a href="#estudio" class="drawer-link" data-step-tab="conectar" data-drawer-close><span class="d-ico">1️⃣</span><span>Paso 1 · Conectar Meta y Requisitos</span></a>
-    <a href="#estudio" class="drawer-link" data-step-tab="conectar" data-focus-analyze="1" data-drawer-close><span class="d-ico">2️⃣</span><span>Paso 2 · Analizar tu Negocio</span></a>
+    <a href="#estudio" class="drawer-link" data-step-tab="conectar" data-drawer-close><span class="d-ico">1️⃣</span><span>Paso 1 · Conectar Meta y Analizar</span></a>
+    <a href="#estudio" class="drawer-link" data-step-tab="modelos" data-drawer-close><span class="d-ico">🧩</span><span>Paso 2 · Elegir Modelo (60 Diseños)</span></a>
     <a href="#estudio" class="drawer-link" data-step-tab="generar" data-drawer-close><span class="d-ico">3️⃣</span><span>Paso 3 · Subir Historias + 1 Reel</span></a>
     <a href="#estudio" class="drawer-link" data-step-tab="marca" data-drawer-close><span class="d-ico">🎨</span><span>Paso 4 · Personalizar Marca y Logo</span></a>
 
@@ -158,9 +159,10 @@
       </div>
 
       <div class="studio-tabs">
-        <button class="stab active" data-stab="conectar">1. Conectar Redes y Analizar</button>
-        <button class="stab" data-stab="generar">2. Vista Previa y Publicar (3+1)</button>
-        <button class="stab" data-stab="marca">3. Personalizar Marca</button>
+        <button class="stab active" data-stab="conectar">1. Conectar y Analizar Profundo</button>
+        <button class="stab" data-stab="modelos">2. Modelos de Flyers (60)</button>
+        <button class="stab" data-stab="generar">3. Vista Previa y Publicar (3+1)</button>
+        <button class="stab" data-stab="marca">4. Personalizar Marca</button>
       </div>
 
       <div class="studio-body">
@@ -229,30 +231,59 @@
             </div>
 
             <div class="wb-col">
-              <strong class="wb-col-title">Paso B · Analiza tu página automáticamente</strong>
-              <p class="wb-col-desc">Pega el enlace o @usuario de la página que conectaste. Trimix analiza tu rubro, extrae tu identidad y redacta tus flyers.</p>
+              <strong class="wb-col-title">Paso B · Análisis profundo de perfil y contenido</strong>
+              <p class="wb-col-desc">Leemos automáticamente tu Página de Facebook / Instagram conectada por OAuth (bio, categoría, publicaciones y ofertas) y tu sitio web para adaptar el estilo y los textos.</p>
 
               <div class="form-grid">
                 <div class="field">
-                  <label>Red o Sitio a Analizar</label>
+                  <label>Fuente adicional (opcional si ya conectaste Meta)</label>
                   <select id="anPlatform">
                     <option value="instagram">Instagram (@usuario o URL)</option>
                     <option value="facebook">Facebook (URL o nombre)</option>
                     <option value="web">Sitio Web de tu empresa</option>
                   </select>
                 </div>
-                <div class="field"><label>@Usuario o Enlace de tu Página</label><input id="anSource" type="text" placeholder="Ej: @mitienda.cl o https://mitienda.cl" /></div>
-                <div class="field"><label>Nombre de tu Marca</label><input id="anName" type="text" placeholder="Ej: Studio Glow" /></div>
-                <div class="field"><label>Rubro / Qué vendes</label><input id="anNiche" type="text" placeholder="Ej: Estética, Ropa, Asesorías..." /></div>
+                <div class="field"><label>@Usuario o Enlace Web (opcional)</label><input id="anSource" type="text" placeholder="Ej: @mitienda.cl o https://mitienda.cl" /></div>
+                <div class="field"><label>Nombre de tu Marca (opcional)</label><input id="anName" type="text" placeholder="Auto-detectado desde tu página" /></div>
+                <div class="field"><label>Rubro / Qué vendes (opcional)</label><input id="anNiche" type="text" placeholder="Ej: Startup SaaS, Gym, Estética..." /></div>
                 <div class="field"><label>WhatsApp de contacto</label><input id="anWa" type="text" placeholder="+56 9 1234 5678" /></div>
               </div>
 
-              <div style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap;">
-                <button id="btnAnalyze" class="btn-pill pink-grad">✨ Analizar Página y Crear Diseño</button>
+              <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap;">
+                <button id="btnAnalyze" class="btn-pill pink-grad">🧠 Analizar Perfil y Contenido Profundo</button>
+                <button type="button" class="btn-pill outline" data-step-tab="modelos">🧩 Ver 60 Modelos →</button>
               </div>
-              <div id="analyzeResult" style="margin-top:14px;font-size:13.5px;font-weight:600;color:#27272a;"></div>
+              <div id="analyzeResult" style="margin-top:12px;font-size:13px;font-weight:700;color:#27272a;"></div>
+              <div id="deepProfileBox" class="deep-profile-box" style="display:none;"></div>
             </div>
           </div>
+        </div>
+
+        <!-- PASO 2: GALERÍA DE 60 MODELOS PROFESIONALES POR CATEGORÍA -->
+        <div id="spanel-modelos" class="spanel">
+          <div class="tpl-summary-bar">
+            <div style="font-size:13px;line-height:1.45;">
+              <strong>Selección activa para tu marca:</strong>
+              <span id="activeStoryTplLabel" class="badge ok" style="margin-left:6px;">📱 Historias: Trimix Viral 3D Pink</span>
+              <span id="activeFeedTplLabel" class="badge" style="margin-left:6px;background:#0d1117;color:#fff;">🖼️ Feed: Trimix Viral 3D Pink</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="btnMixCategory" type="button" class="pill-nav">🎲 Mix variado en esta categoría</button>
+              <button type="button" class="btn-pill pink-grad" data-step-tab="generar" style="padding:7px 14px;font-size:12.5px;">Generar con estos modelos →</button>
+            </div>
+          </div>
+
+          <div class="tpl-controls-bar">
+            <div class="tpl-format-switch" role="tablist" aria-label="Formato de vista">
+              <button type="button" class="tpl-fmt-btn active" data-tpl-format="story">📱 Historias (9:16)</button>
+              <button type="button" class="tpl-fmt-btn" data-tpl-format="feed">🖼️ Feed (4:5)</button>
+            </div>
+            <input id="tplSearchInput" type="search" class="tpl-search-input" placeholder="Buscar modelo (ej: startup, sport, lujo, brutalist, bento, oferta...)" />
+            <span id="tplCountBadge" style="font-size:12px;font-weight:700;color:var(--muted);">60 modelos profesionales</span>
+          </div>
+
+          <div id="tplCategoryBar" class="tpl-cat-bar"></div>
+          <div id="tplGalleryGrid" class="tpl-grid"></div>
         </div>
 
         <!-- PASO 2: VISTA PREVIA Y PUBLICACIÓN (3 HISTORIAS + 1 REEL) -->
@@ -515,6 +546,34 @@
         <button id="btnPayOnce" type="button" class="btn-pill black" style="justify-content:center;width:100%;">🧾 Pago Único por 1 Mes →</button>
       </div>
       <div id="checkoutMsg" style="margin-top:10px;font-size:12.5px;font-weight:700;color:var(--pink);"></div>
+    </div>
+  </div>
+
+  <!-- MODAL VISTA PREVIA EN VIVO DEL MODELO CON TU MARCA -->
+  <div id="tplPreviewModal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:520px;width:95%;max-height:94vh;overflow-y:auto;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--border);">
+        <div>
+          <strong id="tplPreviewTitle" style="font-size:16px;font-weight:800;">Vista Previa en Vivo</strong>
+          <div id="tplPreviewMeta" style="font-size:12px;color:var(--muted);">Con los datos reales de tu marca</div>
+        </div>
+        <button id="btnCloseTplPreview" type="button" class="pill-nav" style="padding:3px 10px;">✕</button>
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;justify-content:space-between;align-items:center;">
+        <div class="tpl-format-switch">
+          <button type="button" class="tpl-fmt-btn active" id="btnPrevFmtStory">📱 Historia 9:16</button>
+          <button type="button" class="tpl-fmt-btn" id="btnPrevFmtFeed">🖼️ Feed 4:5</button>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button type="button" id="btnPrevUseStory" class="btn-pill pink-grad" style="padding:6px 12px;font-size:12px;">Usar en Historias</button>
+          <button type="button" id="btnPrevUseFeed" class="btn-pill black" style="padding:6px 12px;font-size:12px;">Usar en Feed</button>
+        </div>
+      </div>
+      <div class="live-preview-stage">
+        <div id="liveIframeShell" class="live-iframe-shell">
+          <iframe id="livePreviewIframe" title="Vista previa real de flyer"></iframe>
+        </div>
+      </div>
     </div>
   </div>
 

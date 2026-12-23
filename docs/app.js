@@ -11,6 +11,13 @@ let activeBrandId = '';
 let selectedCheckoutPlanId = 'pro';
 let currentJobId = null;
 let pollTimer = null;
+let templateCatalog = [];
+let templateCategories = [];
+let activeTplCategory = 'all';
+let activeTplFormat = 'story';
+let activeTplQuery = '';
+let previewModalTplId = '';
+let previewModalFormat = 'story';
 
 const $ = (id) => document.getElementById(id);
 function escHtml(v) {
@@ -116,11 +123,239 @@ async function refreshRecommendedPlan() {
 
 ['chkIg', 'chkFb'].forEach((id) => $(id)?.addEventListener('change', refreshRecommendedPlan));
 
+async function loadTemplateCatalog() {
+  if (templateCatalog.length) return;
+  try {
+    const res = await api('/api/templates');
+    templateCatalog = res.templates || [];
+    templateCategories = res.categories || [];
+  } catch {}
+}
+
+function getActiveBrandObj() {
+  return brands.find((x) => x.id === activeBrandId) || brands[0] || null;
+}
+
+function renderDeepProfileBox(b) {
+  const box = $('deepProfileBox');
+  if (!box) return;
+  const dp = b?.deepProfile;
+  if (!dp) {
+    box.style.display = 'none';
+    return;
+  }
+  const catObj = templateCategories.find((x) => x.id === dp.recommendedCategory);
+  const catLabel = catObj ? `${catObj.icon} ${catObj.name}` : (dp.recommendedCategory || 'Personalizada');
+  const sourcesTxt = (dp.sources || []).length ? dp.sources.join(' + ') : 'Perfil ingresado';
+  const kws = (dp.keywords || []).slice(0, 7).map((k) => `<span class="deep-chip">#${escHtml(k)}</span>`).join('');
+  const offs = (dp.offers || []).slice(0, 4).map((o) => `<span class="deep-chip pink">🏷️ ${escHtml(o)}</span>`).join('');
+  box.style.display = 'block';
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <strong>🧠 Análisis Profundo Completado</strong>
+      <span class="badge ok">${escHtml(sourcesTxt)} · ${Number(dp.postsAnalyzed || 0)} posts leídos</span>
+    </div>
+    <div style="margin-top:6px;color:var(--muted);">${escHtml(dp.summary || '')}</div>
+    <div style="margin-top:8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;">
+      <div><strong>Tono detectado:</strong><br/><span>${escHtml(dp.tone || 'Moderno')}</span></div>
+      <div><strong>Categoría recomendada:</strong><br/><span style="color:var(--pink);font-weight:800;">${escHtml(catLabel)}</span></div>
+    </div>
+    ${(kws || offs) ? `<div class="deep-tags-row">${offs}${kws}</div>` : ''}
+    <div style="margin-top:10px;">
+      <button type="button" id="btnJumpRecommendedTpls" class="pill-nav pink" style="font-size:12px;">Ver modelos de ${escHtml(catLabel)} →</button>
+    </div>
+  `;
+  $('btnJumpRecommendedTpls')?.addEventListener('click', () => {
+    activeTplCategory = dp.recommendedCategory || 'all';
+    renderTemplateGallery();
+    document.querySelector('.stab[data-stab="modelos"]')?.click();
+  });
+}
+
+async function saveBrandTemplateSelection(patch) {
+  if (!activeBrandId) return;
+  try {
+    await api('/api/brands', {
+      method: 'POST',
+      body: JSON.stringify({ id: activeBrandId, ...patch })
+    });
+    await refreshSessionAndBrands();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+function openLiveTemplatePreview(tplId, fmt = activeTplFormat) {
+  const tpl = templateCatalog.find((t) => t.id === tplId);
+  if (!tpl || !$('tplPreviewModal')) return;
+  previewModalTplId = tplId;
+  previewModalFormat = fmt;
+  $('tplPreviewTitle').textContent = `${tpl.name} (${tpl.badge})`;
+  $('tplPreviewMeta').textContent = `${tpl.tagline} · Render real con tu marca`;
+  $('btnPrevFmtStory')?.classList.toggle('active', fmt === 'story');
+  $('btnPrevFmtFeed')?.classList.toggle('active', fmt === 'feed');
+
+  const isStory = fmt !== 'feed';
+  const targetW = isStory ? 310 : 340;
+  const srcW = 1080;
+  const srcH = isStory ? 1920 : 1350;
+  const scale = targetW / srcW;
+  const targetH = Math.round(srcH * scale);
+
+  const shell = $('liveIframeShell');
+  const frame = $('livePreviewIframe');
+  shell.style.width = `${targetW}px`;
+  shell.style.height = `${targetH}px`;
+  frame.style.width = `${srcW}px`;
+  frame.style.height = `${srcH}px`;
+  frame.style.transform = `scale(${scale})`;
+  const tokQ = authToken ? `&token=${encodeURIComponent(authToken)}` : '';
+  frame.src = `${API_BASE}/api/templates/${encodeURIComponent(tplId)}/preview?format=${fmt}&brandId=${encodeURIComponent(activeBrandId)}${tokQ}&t=${Date.now()}`;
+  $('tplPreviewModal').classList.add('open');
+}
+
+function renderTemplateGallery() {
+  const catBar = $('tplCategoryBar');
+  const grid = $('tplGalleryGrid');
+  if (!catBar || !grid || !templateCatalog.length) return;
+
+  const b = getActiveBrandObj();
+  const storyId = b?.storyTemplateId || 'energetic-trimix-3d';
+  const feedId = b?.feedTemplateId || 'energetic-trimix-3d';
+  const recCat = b?.deepProfile?.recommendedCategory || b?.templateCategory || '';
+
+  const findName = (id) => {
+    if (String(id).startsWith('mix:')) {
+      const cat = id.slice(4);
+      const co = templateCategories.find((x) => x.id === cat);
+      return `Mix Variado (${co ? co.name : 'Todas'})`;
+    }
+    return templateCatalog.find((t) => t.id === id)?.name || id;
+  };
+  if ($('activeStoryTplLabel')) $('activeStoryTplLabel').textContent = `📱 Historias: ${findName(storyId)}`;
+  if ($('activeFeedTplLabel')) $('activeFeedTplLabel').textContent = `🖼️ Feed: ${findName(feedId)}`;
+
+  catBar.innerHTML = [
+    `<button type="button" class="tpl-cat-chip ${activeTplCategory === 'all' ? 'active' : ''}" data-cat="all">🌐 Todas (${templateCatalog.length})</button>`,
+    ...templateCategories.map((cat) => {
+      const isRec = recCat && cat.id === recCat;
+      return `<button type="button" class="tpl-cat-chip ${activeTplCategory === cat.id ? 'active' : ''} ${isRec ? 'recommended' : ''}" data-cat="${escHtml(cat.id)}">${cat.icon} ${escHtml(cat.name)} (${cat.count})${isRec ? ' ★' : ''}</button>`;
+    })
+  ].join('');
+
+  catBar.querySelectorAll('.tpl-cat-chip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeTplCategory = btn.dataset.cat || 'all';
+      renderTemplateGallery();
+    });
+  });
+
+  const q = activeTplQuery.toLowerCase().trim();
+  const filtered = templateCatalog.filter((t) => {
+    if (activeTplCategory !== 'all' && t.category !== activeTplCategory) return false;
+    if (q) {
+      const hay = `${t.id} ${t.name} ${t.category} ${t.archetype} ${t.badge} ${t.tagline}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if ($('tplCountBadge')) $('tplCountBadge').textContent = `${filtered.length} de ${templateCatalog.length} modelos`;
+
+  if (!filtered.length) {
+    grid.innerHTML = `<div style="grid-column:1 / -1;padding:24px;text-align:center;color:var(--muted);">No se encontraron modelos para "${escHtml(activeTplQuery)}". Prueba otra categoría o limpia el buscador.</div>`;
+    return;
+  }
+
+  grid.innerHTML = filtered.map((t) => {
+    const isStorySel = storyId === t.id;
+    const isFeedSel = feedId === t.id;
+    const thumbUrl = `${API_BASE}/api/templates/${encodeURIComponent(t.id)}/thumb.svg?format=${activeTplFormat}`;
+    const c = t.colors || {};
+    return `
+      <article class="tpl-card ${isStorySel ? 'sel-story' : ''} ${isFeedSel ? 'sel-feed' : ''}">
+        <div class="tpl-thumb-wrap" data-prev-tpl="${escHtml(t.id)}">
+          <div class="tpl-selected-tags">
+            ${isStorySel ? '<span class="tpl-sel-pill">✓ Historias</span>' : ''}
+            ${isFeedSel ? '<span class="tpl-sel-pill feed">✓ Feed</span>' : ''}
+          </div>
+          <img src="${thumbUrl}" alt="${escHtml(t.name)}" loading="lazy" />
+        </div>
+        <div class="tpl-body">
+          <div class="tpl-title-row">
+            <strong>${escHtml(t.name)}</strong>
+            <span class="tpl-badge">${escHtml(t.badge)}</span>
+          </div>
+          <div class="tpl-desc">${escHtml(t.tagline)}</div>
+          <div class="tpl-swatches">
+            <span class="tpl-swatch" style="background:${escHtml(c.bg || '#fff')}"></span>
+            <span class="tpl-swatch" style="background:${escHtml(c.accent || '#ec4899')}"></span>
+            <span class="tpl-swatch" style="background:${escHtml(c.accent2 || '#8b5cf6')}"></span>
+            <span style="font-size:10.5px;color:var(--muted);margin-left:auto;">${escHtml(t.category)}</span>
+          </div>
+          <div class="tpl-actions">
+            <button type="button" class="tpl-preview-btn" data-prev-tpl="${escHtml(t.id)}">👁️ Vista previa con mi marca</button>
+            <button type="button" class="tpl-act-btn ${isStorySel ? 'active' : ''}" data-use-story="${escHtml(t.id)}">${isStorySel ? '✓ Historias' : 'Usar Historias'}</button>
+            <button type="button" class="tpl-act-btn ${isFeedSel ? 'active-feed' : ''}" data-use-feed="${escHtml(t.id)}">${isFeedSel ? '✓ Feed' : 'Usar Feed'}</button>
+          </div>
+        </div>
+      </article>
+    `;
+  }).join('');
+
+  grid.querySelectorAll('[data-prev-tpl]').forEach((el) => {
+    el.addEventListener('click', () => openLiveTemplatePreview(el.dataset.prevTpl, activeTplFormat));
+  });
+  grid.querySelectorAll('[data-use-story]').forEach((btn) => {
+    btn.addEventListener('click', () => saveBrandTemplateSelection({ storyTemplateId: btn.dataset.useStory }));
+  });
+  grid.querySelectorAll('[data-use-feed]').forEach((btn) => {
+    btn.addEventListener('click', () => saveBrandTemplateSelection({ feedTemplateId: btn.dataset.useFeed }));
+  });
+}
+
+document.querySelectorAll('.tpl-fmt-btn[data-tpl-format]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    activeTplFormat = btn.dataset.tplFormat || 'story';
+    document.querySelectorAll('.tpl-fmt-btn[data-tpl-format]').forEach((b) => b.classList.toggle('active', b === btn));
+    renderTemplateGallery();
+  });
+});
+
+$('tplSearchInput')?.addEventListener('input', (e) => {
+  activeTplQuery = e.target.value || '';
+  renderTemplateGallery();
+});
+
+$('btnMixCategory')?.addEventListener('click', async () => {
+  const mixVal = `mix:${activeTplCategory}`;
+  await saveBrandTemplateSelection({
+    templateCategory: activeTplCategory === 'all' ? 'energeticos' : activeTplCategory,
+    storyTemplateId: mixVal,
+    feedTemplateId: mixVal
+  });
+});
+
+$('btnCloseTplPreview')?.addEventListener('click', () => $('tplPreviewModal')?.classList.remove('open'));
+$('btnPrevFmtStory')?.addEventListener('click', () => openLiveTemplatePreview(previewModalTplId, 'story'));
+$('btnPrevFmtFeed')?.addEventListener('click', () => openLiveTemplatePreview(previewModalTplId, 'feed'));
+$('btnPrevUseStory')?.addEventListener('click', async () => {
+  if (!previewModalTplId) return;
+  await saveBrandTemplateSelection({ storyTemplateId: previewModalTplId });
+  $('tplPreviewModal')?.classList.remove('open');
+});
+$('btnPrevUseFeed')?.addEventListener('click', async () => {
+  if (!previewModalTplId) return;
+  await saveBrandTemplateSelection({ feedTemplateId: previewModalTplId });
+  $('tplPreviewModal')?.classList.remove('open');
+});
+
 async function refreshSessionAndBrands() {
   const [cfgRes, plansRes, me] = await Promise.all([
     api('/api/auth/config').catch(() => ({})),
     api('/api/plans').catch(() => ({ plans: [] })),
-    api('/api/auth/me')
+    api('/api/auth/me'),
+    loadTemplateCatalog()
   ]);
   authConfig = cfgRes || {};
   plansList = plansRes.plans || [];
@@ -266,6 +501,8 @@ async function refreshSessionAndBrands() {
         $('metaPageSelectWrap').style.display = 'none';
       }
     }
+    renderDeepProfileBox(b);
+    renderTemplateGallery();
   }
 }
 
@@ -506,7 +743,7 @@ document.querySelectorAll('.btn-direct-connect').forEach((btn) => {
 
 $('btnAnalyze').addEventListener('click', async () => {
   $('btnAnalyze').disabled = true;
-  $('analyzeResult').textContent = '🔍 Analizando tu página y diseñando tus 3 Historias + Video Reel...';
+  $('analyzeResult').textContent = '🧠 Leyendo en profundidad tu perfil, publicaciones y contenido...';
   try {
     const res = await api('/api/analyzer', {
       method: 'POST',
@@ -520,9 +757,10 @@ $('btnAnalyze').addEventListener('click', async () => {
         whatsapp: $('anWa').value.trim()
       })
     });
-    $('analyzeResult').innerHTML = `✅ <strong>${res.analyzed.name}</strong> analizada con éxito. Se generaron 3 temas personalizados listos.`;
+    const recCat = res.analyzed?.templateCategory || 'all';
+    $('analyzeResult').innerHTML = `✅ <strong>${escHtml(res.analyzed.name)}</strong> analizada en profundidad (${Number(res.analyzed?.deepProfile?.postsAnalyzed || 0)} posts leídos). Categoría recomendada: <strong>${escHtml(recCat)}</strong>.`;
+    activeTplCategory = recCat;
     await refreshSessionAndBrands();
-    document.querySelector('[data-stab="generar"]').click();
   } catch (err) {
     $('analyzeResult').textContent = `❌ ${err.message}`;
   } finally {
