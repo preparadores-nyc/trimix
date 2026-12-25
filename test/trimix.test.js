@@ -315,9 +315,33 @@ test('Official OAuth Vault stores tokens securely, selects pages, and builds sta
   assert.equal(cleared.compatibility.overallStatus, 'pending');
 });
 
-test('18 HTML Pro templates converted from reference flyers + Mis Templates (100% free engine)', async () => {
-  assert.equal(TEMPLATE_CATEGORIES.length, 5);
-  assert.equal(TEMPLATES.length, 18);
+test('22 HTML+Canvas 3D Pro templates converted 1-to-1 from reference flyers + Mis Templates (100% free engine)', async () => {
+  assert.equal(TEMPLATE_CATEGORIES.length, 6);
+  assert.equal(TEMPLATES.length, 22);
+
+  const { buildHtmlFlyer } = require('../src/creative/htmlTemplates');
+  // Verificar que todas las 22 plantillas renderizan HTML válido y eliminan emojis no solicitados
+  for (const tpl of TEMPLATES) {
+    const html = buildHtmlFlyer({
+      brand: { name: 'Demo Pro', website: 'demo.cl', whatsapp: '+56 9 1111 2222' },
+      topic: { headline: '🔥 Oferta Pro 🚀', accent: '💎 Solo hoy', detailDescription: 'Servicio rápido sin demoras ✨' },
+      template: tpl,
+      format: 'story',
+      slideIndex: 0
+    });
+    assert.match(html, /<!DOCTYPE html>/i);
+    assert.equal(html.includes('🔥'), false, `Template ${tpl.id} must not leak raw emojis`);
+    assert.equal(html.includes('🚀'), false, `Template ${tpl.id} must not leak raw emojis`);
+  }
+
+  // Verificar que Mis Templates NO hace trampa con fondo desenfocado de la referencia
+  const customHtml = buildHtmlFlyer({
+    brand: { name: 'Demo Pro', website: 'demo.cl' },
+    topic: { headline: 'Servicio Pro', accent: 'Calidad real' },
+    template: { id: 'custom_1', isCustom: true, name: 'Propio', referenceImageDataUri: 'data:image/png;base64,AAA', colors: { bg: '#101018', bg2: '#201038', accent: '#ec4899', accent2: '#8b5cf6', ink: '#ffffff' } },
+    format: 'feed'
+  });
+  assert.equal(customHtml.includes('data:image/png;base64,AAA'), false);
 
   const svg = buildTemplateThumbnailSvg(TEMPLATES[0], 'story');
   assert.match(svg, /^<svg /);
@@ -337,13 +361,16 @@ test('18 HTML Pro templates converted from reference flyers + Mis Templates (100
     const port = server.address().port;
     const catRes = await fetch(`http://127.0.0.1:${port}/api/templates`).then((r) => r.json());
     assert.equal(catRes.ok, true);
-    assert.equal(catRes.categories.length, 5);
-    assert.ok(catRes.templates.length >= 18);
+    assert.equal(catRes.categories.length, 6);
+    assert.ok(catRes.templates.length >= 22);
     assert.equal(catRes.aiEngine.provider, 'html_playwright_free');
     assert.equal(catRes.aiEngine.enabled, true);
 
     const glassRes = await fetch(`http://127.0.0.1:${port}/api/templates?category=glassmorphism`).then((r) => r.json());
     assert.equal(glassRes.templates.length, 7);
+
+    const saasRes = await fetch(`http://127.0.0.1:${port}/api/templates?category=saas-comercial`).then((r) => r.json());
+    assert.equal(saasRes.templates.length, 4);
 
     const angRes = await fetch(`http://127.0.0.1:${port}/api/content-angles`).then((r) => r.json());
     assert.equal(angRes.ok, true);
@@ -352,7 +379,7 @@ test('18 HTML Pro templates converted from reference flyers + Mis Templates (100
 
     const livePrev = await fetch(`http://127.0.0.1:${port}/api/templates/glass-pink/preview?format=feed`);
     assert.equal(livePrev.status, 200);
-    assert.match(await livePrev.text(), /glass-card/i);
+    assert.match(await livePrev.text(), /glass-panel/i);
 
     const samplePng = path.join(__dirname, '..', 'docs', 'assets', 'trimix-symbol.png');
     if (fs.existsSync(samplePng)) {
@@ -367,7 +394,9 @@ test('18 HTML Pro templates converted from reference flyers + Mis Templates (100
 
       const customPrev = await fetch(`http://127.0.0.1:${port}/api/templates/${customRes.template.id}/preview?format=story`);
       assert.equal(customPrev.status, 200);
-      assert.match(await customPrev.text(), /bg-img/i);
+      const customPrevHtml = await customPrev.text();
+      assert.match(customPrevHtml, /hero-big/i);
+      assert.equal(/bg-img/i.test(customPrevHtml), false);
 
       const delCustom = await fetch(`http://127.0.0.1:${port}/api/templates/custom/${customRes.template.id}`, { method: 'DELETE' }).then((r) => r.json());
       assert.equal(delCustom.ok, true);

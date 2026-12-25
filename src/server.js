@@ -173,8 +173,8 @@ app.get('/assets/trimix-fb-cover-1640x624.png', async (_req, res) => {
   }
 });
 
-// Miniaturas JPG reales de las 18 plantillas HTML Pro (usa docs/assets/templates o renderiza y cachea en disco)
-const TEMPLATE_THUMBS_CACHE_DIR = path.join(DATA_DIR, 'template-thumbs');
+// Miniaturas JPG reales de las 22 plantillas 1-a-1 (v2 con cache-busting limpio)
+const TEMPLATE_THUMBS_CACHE_DIR = path.join(DATA_DIR, 'template-thumbs-v2');
 app.get('/assets/templates/:file', async (req, res) => {
   try {
     const safeFile = path.basename(String(req.params.file || ''));
@@ -216,8 +216,8 @@ app.get('/api/auth/config', (_req, res) => {
     aiEngine: {
       provider: 'html_playwright_free',
       enabled: true,
-      primaryModel: 'Trimix HTML Pro (100% Gratis)',
-      templatesCount: 18
+      primaryModel: 'Trimix HTML Pro 3D (100% Gratis)',
+      templatesCount: 22
     },
     oauth: socialOAuth.getPublicOAuthConfig(PUBLIC_BASE_URL)
   });
@@ -482,7 +482,7 @@ app.get('/api/content-angles', (_req, res) => {
   res.json({ ok: true, options: CONTENT_ANGLE_OPTIONS });
 });
 
-// Catálogo de 18 Plantillas HTML Pro (100% Gratis vía Playwright) + Mis Templates
+// Catálogo de 22 Plantillas HTML+Canvas 3D Pro (100% Gratis vía Playwright) + Mis Templates
 app.get('/api/templates', (req, res) => {
   const actor = resolveActor(req);
   const category = String(req.query.category || '').trim();
@@ -494,8 +494,8 @@ app.get('/api/templates', (req, res) => {
     aiEngine: {
       provider: 'html_playwright_free',
       enabled: true,
-      primaryModel: 'Trimix HTML Pro (100% Gratis)',
-      templatesCount: 18
+      primaryModel: 'Trimix HTML Pro 3D (100% Gratis)',
+      templatesCount: 22
     },
     categories: listCategories(actor.ownerId),
     templates

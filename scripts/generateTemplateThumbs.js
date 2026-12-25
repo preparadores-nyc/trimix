@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * Genera vistas previas JPG reales (432x540) de las 18 plantillas HTML+CSS+SVG
- * dentro de docs/assets/templates/<id>.jpg para la galería instantánea de Trimix.
+ * Genera vistas previas JPG reales (518x648) de las 22 plantillas 1-a-1 Trimix
+ * dentro de docs/assets/templates/<id>.jpg para la galería instantánea.
  */
 
 const fs = require('node:fs');
@@ -10,7 +10,7 @@ const path = require('node:path');
 const { chromium } = require('playwright-core');
 const { TEMPLATES } = require('../src/creative/templateCatalog');
 const { buildHtmlFlyer } = require('../src/creative/htmlTemplates');
-const { detectChromiumExecutable, resolveLogoDataUri } = require('../src/creative/trimixRenderer');
+const { detectChromiumExecutable, resolveLogoDataUri, buildSampleTopicForTemplate } = require('../src/creative/trimixRenderer');
 
 const OUT_DIR = path.join(__dirname, '..', 'docs', 'assets', 'templates');
 
@@ -33,24 +33,11 @@ const OUT_DIR = path.join(__dirname, '..', 'docs', 'assets', 'templates');
   try {
     const page = await browser.newPage({
       viewport: { width: 1080, height: 1350 },
-      deviceScaleFactor: 0.42
+      deviceScaleFactor: 0.48
     });
 
     for (const tpl of TEMPLATES) {
-      const sampleTopic = {
-        tag: tpl.badge || 'DESTACADO HOY',
-        headline: tpl.name.split(' ').slice(0, 2).join(' '),
-        accent: 'Promo especial',
-        productPrice: '$19.990',
-        detailDescription: 'Diseño profesional listo para Instagram y Facebook con tu marca y tus productos.',
-        ctaLabel: 'SOLICITAR AHORA',
-        cards: [
-          { title: 'Listo en segundos', desc: 'Adaptado a tu negocio automáticamente' },
-          { title: 'Alta conversión', desc: 'Textos claros y diseño editorial' },
-          { title: '3 Historias + Reel', desc: 'Publicación directa en redes' }
-        ]
-      };
-
+      const sampleTopic = buildSampleTopicForTemplate(tpl);
       const html = buildHtmlFlyer({
         brand: sampleBrand,
         topic: sampleTopic,
@@ -60,15 +47,28 @@ const OUT_DIR = path.join(__dirname, '..', 'docs', 'assets', 'templates');
         logoDataUri
       });
 
-      await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 25000 });
+      await page.setContent(html, { waitUntil: 'networkidle', timeout: 25000 }).catch(async () => {
+        await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 25000 });
+      });
+
       await page.evaluate(async () => {
-        try {
-          await Promise.race([document.fonts?.ready, new Promise((r) => setTimeout(r, 1500))]);
-        } catch {}
+        const wait3d = new Promise((resolve) => {
+          if (window.__TRIMIX_3D_READY__) return resolve();
+          const t0 = Date.now();
+          const iv = setInterval(() => {
+            if (window.__TRIMIX_3D_READY__ || Date.now() - t0 > 3000) {
+              clearInterval(iv);
+              resolve();
+            }
+          }, 25);
+        });
+        const waitFonts = document.fonts ? document.fonts.ready.catch(() => {}) : Promise.resolve();
+        await Promise.race([Promise.all([wait3d, waitFonts]), new Promise((r) => setTimeout(r, 3000))]);
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       });
 
       const outPath = path.join(OUT_DIR, `${tpl.id}.jpg`);
-      await page.screenshot({ path: outPath, type: 'jpeg', quality: 86 });
+      await page.screenshot({ path: outPath, type: 'jpeg', quality: 90 });
       console.log(`OK ${tpl.id}.jpg`);
     }
   } finally {
