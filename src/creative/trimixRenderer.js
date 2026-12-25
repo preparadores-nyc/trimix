@@ -15,9 +15,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { chromium } = require('playwright-core');
+const { DATA_DIR } = require('../vault/cryptoVault');
 const { resolveTemplateForSlot } = require('./templateCatalog');
 const { buildDailyBatchForBrand } = require('../analyzer/contentStrategy');
 const { buildHtmlFlyer } = require('./htmlTemplates');
+
+const DOCS_ASSETS_DIR = path.join(__dirname, '..', '..', 'docs', 'assets');
+const LOGOS_DISK_DIR = path.join(DATA_DIR, 'logos');
 
 const PALETTES = {
   trimixPink: { name: 'Rosado Energético 3D', a: '#ec4899', b: '#8b5cf6', dot: '#f472b6', soft: '#fdf2f8', text: '#db2777', badgeBg: '#fce7f3', badgeText: '#be185d' },
@@ -72,23 +76,40 @@ async function resolveLogoDataUri(logoUrlOrData) {
   if (!src) return '';
   if (src.startsWith('data:image/')) return src;
   if (logoCache.has(src)) return logoCache.get(src);
-  if (fs.existsSync(src)) {
-    const ext = path.extname(src).toLowerCase() === '.png' ? 'png' : 'jpeg';
-    const dataUri = `data:image/${ext};base64,${fs.readFileSync(src).toString('base64')}`;
+
+  let localPath = '';
+  if (src.startsWith('/api/logos/')) {
+    const fileName = path.basename(src.split('?')[0]);
+    const cand = path.join(LOGOS_DISK_DIR, fileName);
+    if (fs.existsSync(cand)) localPath = cand;
+  } else if (src.startsWith('/assets/')) {
+    const fileName = path.basename(src.split('?')[0]);
+    const cand = path.join(DOCS_ASSETS_DIR, fileName);
+    if (fs.existsSync(cand)) localPath = cand;
+  } else if (fs.existsSync(src)) {
+    localPath = src;
+  }
+
+  if (localPath) {
+    const extRaw = path.extname(localPath).toLowerCase();
+    const mime = extRaw === '.png' ? 'image/png' : extRaw === '.webp' ? 'image/webp' : extRaw === '.svg' ? 'image/svg+xml' : 'image/jpeg';
+    const dataUri = `data:${mime};base64,${fs.readFileSync(localPath).toString('base64')}`;
     logoCache.set(src, dataUri);
     return dataUri;
   }
-  try {
-    const r = await fetch(src, { signal: AbortSignal.timeout(8000) });
-    if (r.ok) {
-      const ct = r.headers.get('content-type') || 'image/png';
-      const buf = Buffer.from(await r.arrayBuffer());
-      const dataUri = `data:${ct};base64,${buf.toString('base64')}`;
-      if (logoCache.size > 20) logoCache.clear();
-      logoCache.set(src, dataUri);
-      return dataUri;
-    }
-  } catch {}
+  if (/^https?:\/\//i.test(src)) {
+    try {
+      const r = await fetch(src, { signal: AbortSignal.timeout(8000) });
+      if (r.ok) {
+        const ct = r.headers.get('content-type') || 'image/png';
+        const buf = Buffer.from(await r.arrayBuffer());
+        const dataUri = `data:${ct};base64,${buf.toString('base64')}`;
+        if (logoCache.size > 24) logoCache.clear();
+        logoCache.set(src, dataUri);
+        return dataUri;
+      }
+    } catch {}
+  }
   return '';
 }
 
@@ -235,12 +256,12 @@ function selectBatchTopics(brand, dayOffset = 0, productIndex = null, customTopi
     }
   }
 
-  // Prioridad 1: Catálogo real de productos con rotación diaria + ángulos elegidos por el usuario
+  // Prioridad 1: Catálogo real de productos con rotación diaria + orden personalizado + ángulos elegidos por el usuario
   if (Array.isArray(brand.products) && brand.products.length) {
-    const effectiveOffset = (productIndex !== null && productIndex !== undefined && Number.isFinite(Number(productIndex)))
-      ? (Math.abs(Math.floor(Number(productIndex))) - (Math.floor(Date.now() / 86400000) % brand.products.length) + brand.products.length)
-      : Number(dayOffset || 0);
-    const daily = buildDailyBatchForBrand(brand, effectiveOffset, '');
+    const explicitIdx = (productIndex !== null && productIndex !== undefined && Number.isFinite(Number(productIndex)))
+      ? Number(productIndex)
+      : null;
+    const daily = buildDailyBatchForBrand(brand, Number(dayOffset || 0), '', explicitIdx);
     if (daily && daily.storyTopics?.length) {
       const featuredProduct = {
         index: daily.productIndex,
