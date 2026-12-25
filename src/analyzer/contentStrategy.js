@@ -68,12 +68,66 @@ function truncateClean(txt, maxLen = 110) {
   return `${(sp > 20 ? cut.slice(0, sp) : cut).trim()}…`;
 }
 
-function shortProductName(name, maxLen = 28) {
+function shortProductName(name, maxLen = 44) {
   const s = String(name || 'Nuestro Servicio').replace(/\s+/g, ' ').trim();
   if (s.length <= maxLen) return s;
   const cut = s.slice(0, maxLen);
   const sp = cut.lastIndexOf(' ');
-  return (sp > 10 ? cut.slice(0, sp) : cut).trim();
+  return (sp > 14 ? cut.slice(0, sp) : cut).trim();
+}
+
+/**
+ * Construye un producto/tema enfocado cuando el cliente escribe manualmente
+ * el tema exacto sobre el que quiere que hable el flyer.
+ */
+function buildCustomTopicProduct(brand, customTopic) {
+  const cleanTopic = String(customTopic || '').replace(/\s+/g, ' ').trim();
+  if (!cleanTopic) return null;
+  const brandName = String(brand?.name || 'Tu Marca').trim();
+  const domain = String(brand?.website || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  const wa = String(brand?.whatsapp || '').trim();
+  const customNote = String(brand?.contentCustomPrompt || '').trim();
+  const priceMatch = cleanTopic.match(/(?:\$\s?\d[\d.,]*|\d+%\s*(?:off|dct[oó]|descuento)|2x1|gratis)/i);
+  const detectedPrice = priceMatch ? priceMatch[0].trim() : '';
+
+  // Si coincide con algún producto real del catálogo, heredamos su precio, URL y features
+  const products = Array.isArray(brand?.products) ? brand.products : [];
+  const lower = cleanTopic.toLowerCase();
+  const matched = products.find((p) => {
+    const pn = String(p?.name || '').toLowerCase();
+    return pn.length >= 4 && (lower.includes(pn) || pn.includes(lower));
+  }) || null;
+
+  return {
+    id: `tema-cliente-${Date.now()}`,
+    name: cleanTopic,
+    summary: customNote || matched?.summary || `${cleanTopic} — disponible hoy en ${brandName}.`,
+    description: customNote || matched?.description || `Destacamos: ${cleanTopic}. Atención rápida, clara y profesional con ${brandName}.`,
+    price: detectedPrice || matched?.price || '',
+    features: matched?.features?.length
+      ? matched.features
+      : [
+          `Tema principal de hoy: ${cleanTopic}`,
+          `Calidad profesional y respaldo directo de ${brandName}`,
+          domain ? `Disponible online en ${domain}${wa ? ` y WhatsApp ${wa}` : ''}` : 'Atención rápida y personalizada'
+        ],
+    howToOrder: matched?.howToOrder?.length
+      ? matched.howToOrder
+      : [
+          `Escríbenos${wa ? ` al ${wa}` : ''}${domain ? ` o entra a ${domain}` : ''} mencionando "${shortProductName(cleanTopic, 34)}"`,
+          'Cuéntanos los detalles de lo que necesitas en minutos',
+          'Recibe atención inmediata y confirmación de tu pedido'
+        ],
+    benefits: matched?.benefits?.length
+      ? matched.benefits
+      : [
+          `Soluciones claras para ${shortProductName(cleanTopic, 34)}`,
+          'Proceso simple, rápido y sin vueltas',
+          `Garantía y atención directa de ${brandName}`
+        ],
+    ctaUrl: matched?.ctaUrl || domain,
+    source: 'client_custom_topic'
+  };
 }
 
 /**
@@ -97,7 +151,7 @@ function pickProductForDay(brand, dayOffset = 0) {
 function buildTopicForAngle({ brand, product, angleId, customInstruction = '', slotIndex = 0 }) {
   const brandName = String(brand?.name || 'Tu Marca').trim();
   const prodName = String(product?.name || brandName).trim();
-  const prodShort = shortProductName(prodName, 26);
+  const prodShort = shortProductName(prodName, 40);
   const domain = String(product?.ctaUrl || brand?.website || 'trimix-production.up.railway.app')
     .replace(/^https?:\/\//i, '')
     .replace(/\/+$/, '');
@@ -305,13 +359,35 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
 }
 
 /**
- * Construye los 3 temas de Historias + 1 tema Feed completo para el producto del día
- * respetando exactamente los ángulos seleccionados por el usuario.
+ * Construye los 3 temas de Historias + 1 tema Feed completo para el tema elegido por el cliente
+ * o el producto del día, respetando exactamente los ángulos seleccionados por el usuario.
  */
-function buildDailyBatchForBrand(brand, dayOffset = 0) {
-  const picked = pickProductForDay(brand, dayOffset);
+function buildDailyBatchForBrand(brand, dayOffset = 0, customTopicOverride = '') {
   const angles = sanitizeContentAngles(brand?.contentAngles);
   const customInstruction = String(brand?.contentCustomPrompt || '').trim();
+  const explicitTopic = String(customTopicOverride || brand?.customTopic || '').trim();
+
+  if (explicitTopic) {
+    const customProd = buildCustomTopicProduct(brand, explicitTopic);
+    const storyAngles = [angles[0], angles[1 % angles.length], angles[2 % angles.length]];
+    const storyTopics = storyAngles.map((angleId, i) =>
+      buildTopicForAngle({ brand, product: customProd, angleId, customInstruction, slotIndex: i })
+    );
+    const primaryAngle = angles.includes('detallar_pedido') ? 'detallar_pedido' : angles[0];
+    const feedBase = buildTopicForAngle({ brand, product: customProd, angleId: primaryAngle, customInstruction, slotIndex: 99 });
+    return {
+      product: customProd,
+      productIndex: 0,
+      totalProducts: Math.max(1, Array.isArray(brand?.products) ? brand.products.length : 1),
+      nextProduct: Array.isArray(brand?.products) && brand.products[0] ? brand.products[0] : customProd,
+      isCustomTopic: true,
+      angles,
+      storyTopics,
+      feedTopic: feedBase
+    };
+  }
+
+  const picked = pickProductForDay(brand, dayOffset);
 
   if (!picked) {
     return null;
@@ -360,6 +436,7 @@ module.exports = {
   DEFAULT_CONTENT_ANGLES,
   sanitizeContentAngles,
   pickProductForDay,
+  buildCustomTopicProduct,
   buildTopicForAngle,
   buildDailyBatchForBrand
 };

@@ -1,6 +1,9 @@
 'use strict';
 
-const DEFAULT_ADMIN_EMAILS = ['msepulvedavargass@gmail.com'];
+const DEFAULT_ADMIN_EMAILS = [
+  'msepulvedavargass@gmail.com',
+  'josselinesepulveda947@gmail.com'
+];
 
 function isUnlimitedAdminEmail(email) {
   const clean = String(email || '').trim().toLowerCase();

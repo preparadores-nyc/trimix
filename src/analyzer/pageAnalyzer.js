@@ -288,10 +288,15 @@ function discoverProductLinksFromHtml(html, baseUrl, contextHint = '') {
     if (/login|signin|register|privacidad|privacy|terminos|terms|cookie|cart|carrito|checkout|wp-admin|wp-json|contact|blog\/tag/i.test(lowPath)) continue;
 
     let score = 0;
+    const isChileBrand = /chile|\+56|\.cl\b/.test(lowCtx);
+    const isOtherCountry = /^\/?(?:colombia|mexico|peru|argentina|espana)(?:\/|$)/i.test(lowPath);
+    if (isChileBrand && isOtherCountry && !lowCtx.includes(lowPath.replace(/^\/+|\/.*$/g, ''))) {
+      continue;
+    }
     // Priorizar sub-catálogo regional que coincida con el país de la marca (ej: /chile/ si la marca menciona Chile o +56)
-    if (/^\/?(?:chile|cl)\/?$/i.test(lowPath) && (/chile|\+56|\.cl\b/.test(lowCtx) || !/colombia|mexico|peru/.test(lowCtx))) {
+    if (/^\/?(?:chile|cl)\/?$/i.test(lowPath) && (isChileBrand || !/colombia|mexico|peru/.test(lowCtx))) {
       score += 10;
-    } else if (/^\/?(?:colombia|mexico|peru|argentina|espana)\/?$/i.test(lowPath) && lowCtx.includes(lowPath.replace(/\//g, ''))) {
+    } else if (isOtherCountry && lowCtx.includes(lowPath.replace(/^\/+|\/.*$/g, ''))) {
       score += 10;
     }
     if (/servici|product|catalog|tienda|shop|plan|precio|tarifa|curso|tratamiento|menu|carta|paquete|solucion|documento|liquidaci|carpeta|certificad|edita|hoja|boleta/i.test(`${lowPath} ${anchor}`)) {
@@ -463,7 +468,6 @@ async function fetchConnectedMetaDeepData(brandId) {
         avatarUrl: d.picture?.data?.url || '',
         coverUrl: d.cover?.source || ''
       };
-      if (d.cover?.source) result.recentImages.push(d.cover.source);
     }
 
     let rawPosts = Array.isArray(postsRes.data?.data) ? postsRes.data.data : [];

@@ -11,14 +11,9 @@ let activeBrandId = '';
 let selectedCheckoutPlanId = 'pro';
 let currentJobId = null;
 let pollTimer = null;
-let templateCatalog = [];
-let templateCategories = [];
+let myTemplates = [];
 let contentAngleOptions = [];
-let activeTplCategory = 'all';
-let activeTplFormat = 'story';
-let activeTplQuery = '';
-let previewModalTplId = '';
-let previewModalFormat = 'story';
+let aiEngineStatus = { enabled: false, primaryModel: 'gemini-3.1-flash-image-preview' };
 
 const $ = (id) => document.getElementById(id);
 function escHtml(v) {
@@ -61,7 +56,7 @@ if (wrap3d && stage3d) {
   });
 }
 
-// Menú lateral estilo Facebook (3 líneas) y navegación paso a paso
+// Menú lateral limpio (3 pasos)
 function closeSideDrawer() {
   $('sideDrawer')?.classList.remove('open');
   $('drawerBackdrop')?.classList.remove('open');
@@ -83,19 +78,19 @@ document.querySelectorAll('[data-step-tab]').forEach((el) => {
   el.addEventListener('click', () => {
     const tabBtn = document.querySelector(`.stab[data-stab="${el.dataset.stepTab}"]`);
     if (tabBtn) tabBtn.click();
-    if (el.dataset.focusAnalyze) {
-      setTimeout(() => $('anSource')?.focus(), 220);
-    }
   });
 });
 
-// Tabs del Estudio
+// Tabs del Estudio (3 pasos limpios)
 document.querySelectorAll('.stab').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.stab').forEach((b) => b.classList.remove('active'));
     document.querySelectorAll('.spanel').forEach((p) => p.classList.remove('active'));
     btn.classList.add('active');
-    $(`spanel-${btn.dataset.stab}`).classList.add('active');
+    $(`spanel-${btn.dataset.stab}`)?.classList.add('active');
+    if (btn.dataset.stab === 'generar') {
+      updateLaunchSummary();
+    }
   });
 });
 
@@ -103,50 +98,79 @@ function selectedChannels() {
   const arr = [];
   if ($('chkIg')?.checked) arr.push('instagram');
   if ($('chkFb')?.checked) arr.push('facebook');
-  return arr;
+  return arr.length ? arr : ['instagram'];
 }
 
-async function refreshRecommendedPlan() {
-  ['Ig', 'Fb'].forEach((k) => {
-    const chk = $(`chk${k}`);
-    const tile = $(`tile-${k.toLowerCase()}`);
-    if (tile && chk) tile.classList.toggle('on', chk.checked);
-  });
-  try {
-    const channels = selectedChannels();
-    const { recommended } = await api('/api/plans/recommend', {
-      method: 'POST',
-      body: JSON.stringify({ channels, wantVideoReels: true, wantDailyAuto: true })
+['chkIg', 'chkFb'].forEach((id) => {
+  $(id)?.addEventListener('change', () => {
+    ['Ig', 'Fb'].forEach((k) => {
+      const chk = $(`chk${k}`);
+      const tile = $(`tile-${k.toLowerCase()}`);
+      if (tile && chk) tile.classList.toggle('on', chk.checked);
     });
-    $('planRecommenderBox').innerHTML = `Plan sugerido para tus redes (${channels.length || 1}): <span style="color:var(--pink);">${recommended.name} (${recommended.billingLabel})</span>`;
-  } catch {}
+  });
+});
+
+function getActiveBrandObj() {
+  return brands.find((x) => x.id === activeBrandId) || brands[0] || null;
 }
 
-['chkIg', 'chkFb'].forEach((id) => $(id)?.addEventListener('change', refreshRecommendedPlan));
-
-async function loadTemplateCatalog(force = false) {
-  if (templateCatalog.length && !force) return;
+async function loadMyTemplatesAndAngles(force = false) {
+  if (!force && contentAngleOptions.length && myTemplates) return;
   try {
     const [res, angRes] = await Promise.all([
       api('/api/templates'),
       contentAngleOptions.length ? Promise.resolve({ options: contentAngleOptions }) : api('/api/content-angles').catch(() => ({ options: [] }))
     ]);
-    templateCatalog = res.templates || [];
-    templateCategories = res.categories || [];
+    myTemplates = Array.isArray(res.templates) ? res.templates : [];
+    if (res.aiEngine) aiEngineStatus = res.aiEngine;
     if (Array.isArray(angRes?.options) && angRes.options.length) {
       contentAngleOptions = angRes.options;
     }
   } catch {}
 }
 
-function resolveTemplateName(id) {
-  if (!id) return 'Trimix Viral 3D Pink';
-  if (String(id).startsWith('mix:')) {
-    const cat = id.slice(4);
-    const co = templateCategories.find((x) => x.id === cat);
-    return `Mix (${co ? co.name : 'Todas'})`;
+function resolveStyleName(brand) {
+  const sid = brand?.storyTemplateId || 'ai-auto';
+  if (sid && String(sid).startsWith('custom_')) {
+    const found = myTemplates.find((t) => t.id === sid);
+    if (found) return `⭐ ${found.name}`;
   }
-  return templateCatalog.find((t) => t.id === id)?.name || id;
+  return '✨ IA Nano Banana Libre';
+}
+
+function updateAiEngineUi() {
+  const enabled = Boolean(aiEngineStatus?.enabled || authConfig?.aiEngine?.enabled);
+  const badge = $('aiEngineBadge');
+  if (badge) {
+    badge.textContent = enabled ? '✨ Nano Banana IA Activo' : '⚠️ Falta GEMINI_API_KEY';
+    badge.className = enabled ? 'badge ok' : 'badge warn';
+  }
+  if ($('aiKeyWarningBox')) {
+    $('aiKeyWarningBox').style.display = enabled ? 'none' : 'block';
+  }
+}
+
+function updateLaunchSummary() {
+  const b = getActiveBrandObj();
+  if (!b) return;
+  if ($('sumBrandName')) $('sumBrandName').textContent = b.name || 'Tu Marca';
+  if ($('sumStyleName')) $('sumStyleName').textContent = resolveStyleName(b);
+
+  const customTopicVal = ($('customTopicInput')?.value || b.customTopic || '').trim();
+  const focusVal = $('productFocusSelect')?.value || 'auto';
+  const prods = Array.isArray(b.products) ? b.products : [];
+  let topicLabel = '🔄 Rotación diaria automática';
+  if (customTopicVal) {
+    topicLabel = `🎯 "${customTopicVal}"`;
+  } else if (focusVal !== 'auto' && prods[Number(focusVal)]) {
+    topicLabel = `📦 ${prods[Number(focusVal)].name}`;
+  } else if (prods.length) {
+    const daySeed = Math.floor(Date.now() / 86400000);
+    const todayP = prods[Math.abs(daySeed) % prods.length];
+    topicLabel = `🔄 Hoy: ${todayP.name} (1 nuevo cada día)`;
+  }
+  if ($('sumTopicName')) $('sumTopicName').textContent = topicLabel;
 }
 
 function renderMultiPagesPanel() {
@@ -169,8 +193,7 @@ function renderMultiPagesPanel() {
         ? '<span class="badge warn">⚠️ Solo FB</span>'
         : '<span class="badge">⏳ Sin OAuth</span>';
     const prodsCount = Array.isArray(b.products) ? b.products.length : 0;
-    const storyTpl = resolveTemplateName(b.storyTemplateId);
-    const feedTpl = resolveTemplateName(b.feedTemplateId);
+    const styleName = resolveStyleName(b);
     return `
       <div class="mp-card ${isAct ? 'active' : ''}">
         <div class="mp-card-head">
@@ -181,13 +204,11 @@ function renderMultiPagesPanel() {
           ${statusBadge}
         </div>
         <div class="mp-card-meta">
-          <div>📦 <strong>${prodsCount}</strong> productos · 🎨 Hist: <strong>${escHtml(storyTpl)}</strong></div>
-          <div>🖼️ Feed: <strong>${escHtml(feedTpl)}</strong></div>
+          <div>📦 <strong>${prodsCount}</strong> productos · ${escHtml(styleName)}</div>
         </div>
         <div class="mp-card-actions">
-          <button type="button" class="pill-nav" style="font-size:11.5px;padding:4px 9px;" data-mp-select="${escHtml(b.id)}">${isAct ? '✓ Activa' : 'Seleccionar'}</button>
-          <button type="button" class="pill-nav pink" style="font-size:11.5px;padding:4px 9px;" data-mp-tpl="${escHtml(b.id)}">🧩 Elegir Template</button>
-          <button type="button" class="pill-nav" style="font-size:11.5px;padding:4px 9px;" data-mp-content="${escHtml(b.id)}">💬 Contenido</button>
+          <button type="button" class="pill-nav" style="font-size:11.5px;padding:4px 9px;" data-mp-select="${escHtml(b.id)}">${isAct ? '✓ Activa' : 'Usar'}</button>
+          <button type="button" class="pill-nav pink" style="font-size:11.5px;padding:4px 9px;" data-mp-style="${escHtml(b.id)}">✨ Tema y Estilo</button>
         </div>
       </div>
     `;
@@ -199,45 +220,91 @@ function renderMultiPagesPanel() {
       refreshSessionAndBrands();
     });
   });
-  grid.querySelectorAll('[data-mp-tpl]').forEach((btn) => {
+  grid.querySelectorAll('[data-mp-style]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      activeBrandId = btn.dataset.mpTpl;
+      activeBrandId = btn.dataset.mpStyle;
       await refreshSessionAndBrands();
-      document.querySelector('.stab[data-stab="modelos"]')?.click();
-    });
-  });
-  grid.querySelectorAll('[data-mp-content]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      activeBrandId = btn.dataset.mpContent;
-      await refreshSessionAndBrands();
-      document.querySelector('.stab[data-stab="contenido"]')?.click();
+      document.querySelector('.stab[data-stab="estilo"]')?.click();
     });
   });
 }
 
-function renderContentStrategyTab(b) {
+function renderDeepProfileBox(b) {
+  const box = $('deepProfileBox');
+  const prodBox = $('detectedProductsBox');
+  if (!box) return;
+  const dp = b?.deepProfile;
+  const prods = Array.isArray(b?.products) ? b.products : [];
+
+  if (!dp && !prods.length) {
+    box.style.display = 'none';
+    if (prodBox) prodBox.style.display = 'none';
+    return;
+  }
+
+  if (dp) {
+    const sourcesTxt = (dp.sources || []).length ? dp.sources.join(' + ') : 'Perfil analizado';
+    box.style.display = 'block';
+    box.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <strong>🧠 Perfil analizado</strong>
+        <span class="badge ok">${escHtml(sourcesTxt)} · ${prods.length} productos</span>
+      </div>
+      <div style="margin-top:5px;color:var(--muted);font-size:12px;">${escHtml(dp.summary || '')}</div>
+    `;
+  } else {
+    box.style.display = 'none';
+  }
+
+  if (prodBox) {
+    if (prods.length) {
+      const daySeed = Math.floor(Date.now() / 86400000);
+      const todayIdx = Math.abs(daySeed) % prods.length;
+      prodBox.style.display = 'block';
+      prodBox.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <strong style="font-size:12.5px;">📦 Productos detectados (${prods.length})</strong>
+          <button type="button" class="pill-nav" style="font-size:11px;" data-jump-estilo="1">Elegir tema / estilo →</button>
+        </div>
+        <div class="deep-tags-row">
+          ${prods.slice(0, 10).map((p, i) => `<span class="deep-chip ${i === todayIdx ? 'pink' : ''}">${i === todayIdx ? '🔥 ' : ''}${escHtml(p.name)}${p.price ? ` · ${escHtml(p.price)}` : ''}</span>`).join('')}
+          ${prods.length > 10 ? `<span class="deep-chip">+${prods.length - 10} más</span>` : ''}
+        </div>
+      `;
+      prodBox.querySelector('[data-jump-estilo]')?.addEventListener('click', () => {
+        document.querySelector('.stab[data-stab="estilo"]')?.click();
+      });
+    } else {
+      prodBox.style.display = 'none';
+    }
+  }
+}
+
+function renderContentAndTopicTab(b) {
+  if (!b) return;
   const grid = $('contentAnglesGrid');
   const rotBox = $('dailyRotationBox');
-  const prodBox = $('detectedProductsBox');
-  if (!b) return;
+  const sel = $('productFocusSelect');
+
+  if ($('customTopicInput')) {
+    $('customTopicInput').value = b.customTopic || '';
+  }
+  if ($('contentCustomPrompt')) {
+    $('contentCustomPrompt').value = b.contentCustomPrompt || '';
+  }
 
   const selected = new Set(Array.isArray(b.contentAngles) && b.contentAngles.length
     ? b.contentAngles
     : ['detallar_pedido', 'como_solicitar', 'beneficios_diferenciales']);
 
-  if ($('contentCustomPrompt')) {
-    $('contentCustomPrompt').value = b.contentCustomPrompt || '';
-  }
-
   if (grid && contentAngleOptions.length) {
     grid.innerHTML = contentAngleOptions.map((opt) => {
       const checked = selected.has(opt.id);
       return `
-        <label class="angle-card ${checked ? 'selected' : ''}" data-angle-id="${escHtml(opt.id)}">
+        <label class="angle-card compact ${checked ? 'selected' : ''}" data-angle-id="${escHtml(opt.id)}">
           <input type="checkbox" value="${escHtml(opt.id)}" ${checked ? 'checked' : ''} />
           <div>
             <strong>${opt.icon || '✨'} ${escHtml(opt.label)}</strong>
-            <span>${escHtml(opt.desc)}</span>
           </div>
         </label>
       `;
@@ -254,9 +321,19 @@ function renderContentStrategyTab(b) {
   const todayIdx = prods.length ? Math.abs(daySeed) % prods.length : 0;
   const nextIdx = prods.length > 1 ? (todayIdx + 1) % prods.length : 0;
 
+  if (sel) {
+    const prevVal = sel.value || 'auto';
+    const todayP = prods[todayIdx];
+    sel.innerHTML = [
+      `<option value="auto">🔄 Automático — Hoy: ${escHtml(todayP?.name || 'Rotación diaria')} (1 nuevo cada día)</option>`,
+      ...prods.map((p, i) => `<option value="${i}">${i + 1}. ${escHtml(p.name)}${p.price ? ` (${escHtml(p.price)})` : ''}</option>`)
+    ].join('');
+    if ([...sel.options].some((o) => o.value === prevVal)) sel.value = prevVal;
+  }
+
   if (rotBox) {
     if (!prods.length) {
-      rotBox.innerHTML = `<div style="padding:12px;border-radius:8px;background:#f8fafc;border:1px solid var(--border);font-size:12.5px;color:var(--muted);">Aún no hemos investigado los productos de <strong>${escHtml(b.name)}</strong>. Ve al Paso 1 y presiona <strong>🧠 Investigar Perfil, Web y Productos</strong> o agrega uno manualmente abajo.</div>`;
+      rotBox.innerHTML = `<div style="font-size:12px;color:var(--muted);">Aún no hay productos detectados. Analiza tu página en el Paso 1 o agrega uno abajo.</div>`;
     } else {
       rotBox.innerHTML = prods.map((p, i) => {
         const isToday = i === todayIdx;
@@ -264,11 +341,10 @@ function renderContentStrategyTab(b) {
         return `
           <div class="prod-item-row ${isToday ? 'today' : ''}">
             <div style="flex:1;min-width:0;">
-              <strong style="font-size:13px;">${i + 1}. ${escHtml(p.name)} ${p.price ? `<span style="color:var(--pink);">(${escHtml(p.price)})</span>` : ''}</strong>
-              <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${escHtml(p.summary || p.description || '')}</div>
+              <strong style="font-size:12.5px;">${i + 1}. ${escHtml(p.name)} ${p.price ? `<span style="color:var(--pink);">(${escHtml(p.price)})</span>` : ''}</strong>
             </div>
-            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0;">
-              ${isToday ? '<span class="badge ok">🔥 HOY</span>' : isNext ? '<span class="badge warn">📅 MAÑANA</span>' : `<span class="badge">Día ${i + 1}</span>`}
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+              ${isToday ? '<span class="badge ok">🔥 HOY</span>' : isNext ? '<span class="badge warn">MAÑANA</span>' : ''}
               <button type="button" class="pill-nav" style="font-size:10.5px;padding:2px 7px;" data-del-prod="${i}">✕</button>
             </div>
           </div>
@@ -284,126 +360,18 @@ function renderContentStrategyTab(b) {
       });
     }
   }
-
-  if (prodBox) {
-    if (prods.length) {
-      prodBox.style.display = 'block';
-      prodBox.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-          <strong>📦 Productos detectados (${prods.length}) — Rotación 1 por día</strong>
-          <button type="button" class="pill-nav" style="font-size:11.5px;" data-jump-content="1">Editar enfoque →</button>
-        </div>
-        ${prods.slice(0, 5).map((p, i) => `
-          <div class="prod-item-row ${i === todayIdx ? 'today' : ''}">
-            <div>
-              <strong>${escHtml(p.name)}</strong> ${p.price ? `<span class="badge warn">${escHtml(p.price)}</span>` : ''}
-              <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${escHtml((p.summary || '').slice(0, 110))}</div>
-            </div>
-            ${i === todayIdx ? '<span class="badge ok">HOY</span>' : ''}
-          </div>
-        `).join('')}
-      `;
-      prodBox.querySelector('[data-jump-content]')?.addEventListener('click', () => {
-        document.querySelector('.stab[data-stab="contenido"]')?.click();
-      });
-    } else {
-      prodBox.style.display = 'none';
-    }
-  }
 }
 
-function getActiveBrandObj() {
-  return brands.find((x) => x.id === activeBrandId) || brands[0] || null;
-}
-
-function renderDeepProfileBox(b) {
-  const box = $('deepProfileBox');
-  if (!box) return;
-  const dp = b?.deepProfile;
-  if (!dp) {
-    box.style.display = 'none';
-    return;
-  }
-  const catObj = templateCategories.find((x) => x.id === dp.recommendedCategory);
-  const catLabel = catObj ? `${catObj.icon} ${catObj.name}` : (dp.recommendedCategory || 'Personalizada');
-  const sourcesTxt = (dp.sources || []).length ? dp.sources.join(' + ') : 'Perfil ingresado';
-  const kws = (dp.keywords || []).slice(0, 6).map((k) => `<span class="deep-chip">#${escHtml(k)}</span>`).join('');
-  const offs = (dp.offers || []).slice(0, 4).map((o) => `<span class="deep-chip pink">🏷️ ${escHtml(o)}</span>`).join('');
-  const prods = Array.isArray(dp.products) && dp.products.length ? dp.products : (Array.isArray(b?.products) ? b.products : []);
-  const prodChips = prods.slice(0, 12).map((p) => `<span class="deep-chip">📦 ${escHtml(p.name)}${p.price ? ` · ${escHtml(p.price)}` : ''}</span>`).join('');
-  const extraProds = prods.length > 12 ? `<span class="deep-chip pink">+${prods.length - 12} más</span>` : '';
-  const crawledCount = (dp.websitesCrawled || []).length;
-  const webTxt = dp.discoveredWebsite
-    ? `🌐 Web investigada: <strong>${escHtml(dp.discoveredWebsite.replace(/^https?:\/\//i, ''))}</strong> (${crawledCount} pág.)`
-    : '';
-  const daySeed = Math.floor(Date.now() / 86400000);
-  const topicsArr = Array.isArray(b?.topics) ? b.topics : [];
-  const todayTopic = topicsArr.length ? topicsArr[Math.abs(daySeed) % topicsArr.length] : null;
-  const nextTopic = topicsArr.length > 1 ? topicsArr[(Math.abs(daySeed) + 1) % topicsArr.length] : null;
-  const rotationHtml = todayTopic
-    ? `<div style="margin-top:8px;padding:8px 10px;border-radius:6px;background:#fff;border:1px solid var(--border);font-size:12px;">
-         🔄 <strong>Rotación diaria automática (${topicsArr.length} productos):</strong>
-         Hoy toca <strong style="color:var(--pink);">${escHtml(todayTopic.productName || todayTopic.headline)}</strong>${todayTopic.productPrice ? ` (${escHtml(todayTopic.productPrice)})` : ''}${nextTopic ? ` · Mañana: <strong>${escHtml(nextTopic.productName || nextTopic.headline)}</strong>` : ''}
-       </div>`
-    : '';
-
-  box.style.display = 'block';
-  box.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-      <strong>🧠 Análisis Profundo Completado</strong>
-      <span class="badge ok">${escHtml(sourcesTxt)} · ${Number(dp.postsAnalyzed || 0)} posts · ${prods.length} productos</span>
-    </div>
-    ${webTxt ? `<div style="margin-top:5px;font-size:12px;color:var(--ink);">${webTxt}</div>` : ''}
-    <div style="margin-top:6px;color:var(--muted);">${escHtml(dp.summary || '')}</div>
-    <div style="margin-top:8px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;">
-      <div><strong>Tono detectado:</strong><br/><span>${escHtml(dp.tone || 'Moderno')}</span></div>
-      <div><strong>Categoría recomendada:</strong><br/><span style="color:var(--pink);font-weight:800;">${escHtml(catLabel)}</span></div>
-    </div>
-    ${prods.length ? `<div style="margin-top:10px;"><strong style="font-size:12px;">🛍️ Productos / Servicios identificados (${prods.length}):</strong><div class="deep-tags-row">${prodChips}${extraProds}</div></div>` : ''}
-    ${rotationHtml}
-    ${(kws || offs) ? `<div class="deep-tags-row">${offs}${kws}</div>` : ''}
-    <div style="margin-top:10px;">
-      <button type="button" id="btnJumpRecommendedTpls" class="pill-nav pink" style="font-size:12px;">Ver modelos de ${escHtml(catLabel)} →</button>
-    </div>
-  `;
-  $('btnJumpRecommendedTpls')?.addEventListener('click', () => {
-    activeTplCategory = dp.recommendedCategory || 'all';
-    renderTemplateGallery();
-    document.querySelector('.stab[data-stab="modelos"]')?.click();
-  });
-}
-
-function renderDailyProductControls(b) {
-  const sel = $('productFocusSelect');
-  const sum = $('dailyProductSummary');
-  if (!sel || !sum) return;
-  const items = (Array.isArray(b?.products) && b.products.length)
-    ? b.products.map((p) => ({ name: p.name, price: p.price || '' }))
-    : (Array.isArray(b?.topics) ? b.topics.map((t) => ({ name: t.productName || t.headline, price: t.productPrice || '' })) : []);
-  const daySeed = Math.floor(Date.now() / 86400000);
-  const todayIdx = items.length ? Math.abs(daySeed) % items.length : 0;
-  const nextIdx = items.length > 1 ? (todayIdx + 1) % items.length : 0;
-  const todayT = items[todayIdx];
-  const nextT = items[nextIdx];
-  if (todayT) {
-    sum.innerHTML = `🔄 Rotación diaria (${items.length} productos): Hoy → <span style="color:var(--pink);">${escHtml(todayT.name)}</span>${todayT.price ? ` (${escHtml(todayT.price)})` : ''}${nextT && nextT !== todayT ? ` · Mañana → ${escHtml(nextT.name)}` : ''}`;
-  } else {
-    sum.textContent = '🔄 Analiza tu página en el Paso 1 para identificar todos tus productos.';
-  }
-  const prevVal = sel.value || 'auto';
-  sel.innerHTML = [
-    `<option value="auto">🔄 Automático — Hoy: ${escHtml(todayT?.name || 'Producto del día')} (1 nuevo cada día)</option>`,
-    ...items.map((t, i) => `<option value="${i}">Día ${i + 1} · ${escHtml(t.name)}${t.price ? ` (${escHtml(t.price)})` : ''}</option>`)
-  ].join('');
-  if ([...sel.options].some((o) => o.value === prevVal)) sel.value = prevVal;
-}
-
-async function saveBrandTemplateSelection(patch) {
+async function saveBrandStyleSelection(templateId) {
   if (!activeBrandId) return;
   try {
     await api('/api/brands', {
       method: 'POST',
-      body: JSON.stringify({ id: activeBrandId, ...patch })
+      body: JSON.stringify({
+        id: activeBrandId,
+        storyTemplateId: templateId,
+        feedTemplateId: templateId
+      })
     });
     await refreshSessionAndBrands();
   } catch (err) {
@@ -411,194 +379,101 @@ async function saveBrandTemplateSelection(patch) {
   }
 }
 
-function openLiveTemplatePreview(tplId, fmt = activeTplFormat) {
-  const tpl = templateCatalog.find((t) => t.id === tplId);
-  if (!tpl || !$('tplPreviewModal')) return;
-  previewModalTplId = tplId;
-  previewModalFormat = fmt;
-  $('tplPreviewTitle').textContent = `${tpl.name} (${tpl.badge})`;
-  $('tplPreviewMeta').textContent = `${tpl.tagline} · Render real con tu marca`;
-  $('btnPrevFmtStory')?.classList.toggle('active', fmt === 'story');
-  $('btnPrevFmtFeed')?.classList.toggle('active', fmt === 'feed');
-
-  const isStory = fmt !== 'feed';
-  const targetW = isStory ? 310 : 340;
-  const srcW = 1080;
-  const srcH = isStory ? 1920 : 1350;
-  const scale = targetW / srcW;
-  const targetH = Math.round(srcH * scale);
-
-  const shell = $('liveIframeShell');
-  const frame = $('livePreviewIframe');
-  shell.style.width = `${targetW}px`;
-  shell.style.height = `${targetH}px`;
-  frame.style.width = `${srcW}px`;
-  frame.style.height = `${srcH}px`;
-  frame.style.transform = `scale(${scale})`;
-  const tokQ = authToken ? `&token=${encodeURIComponent(authToken)}` : '';
-  frame.src = `${API_BASE}/api/templates/${encodeURIComponent(tplId)}/preview?format=${fmt}&brandId=${encodeURIComponent(activeBrandId)}${tokQ}&t=${Date.now()}`;
-  $('tplPreviewModal').classList.add('open');
-}
-
-function renderTemplateGallery() {
-  const catBar = $('tplCategoryBar');
+function renderMyTemplatesGallery() {
   const grid = $('tplGalleryGrid');
-  if (!catBar || !grid || !templateCatalog.length) return;
+  if (!grid) return;
 
   const b = getActiveBrandObj();
-  const storyId = b?.storyTemplateId || 'energetic-trimix-3d';
-  const feedId = b?.feedTemplateId || 'energetic-trimix-3d';
-  const recCat = b?.deepProfile?.recommendedCategory || b?.templateCategory || '';
+  const activeTplId = (b?.storyTemplateId && String(b.storyTemplateId).startsWith('custom_')) ? b.storyTemplateId : 'ai-auto';
+  const isAiAuto = activeTplId === 'ai-auto';
 
-  const findName = (id) => {
-    if (String(id).startsWith('mix:')) {
-      const cat = id.slice(4);
-      const co = templateCategories.find((x) => x.id === cat);
-      return `Mix Variado (${co ? co.name : 'Todas'})`;
-    }
-    return templateCatalog.find((t) => t.id === id)?.name || id;
-  };
-  if ($('tplActiveBrandLabel')) $('tplActiveBrandLabel').textContent = b?.name || 'Tu Marca';
-  if ($('activeStoryTplLabel')) $('activeStoryTplLabel').textContent = `📱 Historias: ${resolveTemplateName(storyId)}`;
-  if ($('activeFeedTplLabel')) $('activeFeedTplLabel').textContent = `🖼️ Feed: ${resolveTemplateName(feedId)}`;
+  if ($('tplActiveStyleBadge')) {
+    $('tplActiveStyleBadge').textContent = resolveStyleName(b);
+  }
+  if ($('aiAutoStyleCard')) {
+    $('aiAutoStyleCard').classList.toggle('active', isAiAuto);
+  }
+  if ($('btnUseAiAuto')) {
+    $('btnUseAiAuto').textContent = isAiAuto ? '✓ Usando IA Libre' : 'Usar IA Libre';
+  }
+  if ($('tplCountBadge')) {
+    $('tplCountBadge').textContent = `${myTemplates.length} template${myTemplates.length === 1 ? '' : 's'}`;
+  }
 
-  catBar.innerHTML = [
-    `<button type="button" class="tpl-cat-chip ${activeTplCategory === 'all' ? 'active' : ''}" data-cat="all">🌐 Todas (${templateCatalog.length})</button>`,
-    ...templateCategories.map((cat) => {
-      const isRec = recCat && cat.id === recCat;
-      return `<button type="button" class="tpl-cat-chip ${activeTplCategory === cat.id ? 'active' : ''} ${isRec ? 'recommended' : ''}" data-cat="${escHtml(cat.id)}">${cat.icon} ${escHtml(cat.name)} (${cat.count})${isRec ? ' ★' : ''}</button>`;
-    })
-  ].join('');
-
-  catBar.querySelectorAll('.tpl-cat-chip').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      activeTplCategory = btn.dataset.cat || 'all';
-      renderTemplateGallery();
-    });
-  });
-
-  const q = activeTplQuery.toLowerCase().trim();
-  const filtered = templateCatalog.filter((t) => {
-    if (activeTplCategory !== 'all' && t.category !== activeTplCategory) return false;
-    if (q) {
-      const hay = `${t.id} ${t.name} ${t.category} ${t.archetype} ${t.badge} ${t.tagline}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
-
-  if ($('tplCountBadge')) $('tplCountBadge').textContent = `${filtered.length} de ${templateCatalog.length} modelos`;
-
-  if (!filtered.length) {
-    grid.innerHTML = `<div style="grid-column:1 / -1;padding:24px;text-align:center;color:var(--muted);">No se encontraron modelos para "${escHtml(activeTplQuery)}". Prueba otra categoría o limpia el buscador.</div>`;
+  if (!myTemplates.length) {
+    grid.innerHTML = `
+      <div class="empty-my-tpls">
+        <strong>Aún no subes templates propios</strong>
+        <p>Puedes generar ya mismo con <strong>✨ IA Nano Banana Libre</strong>, o subir arriba una imagen de flyer cuyo estilo quieras que la IA imite reemplazando lo publicitado ahí por tu tema/producto.</p>
+      </div>
+    `;
     return;
   }
 
-  grid.innerHTML = filtered.map((t) => {
-    const isStorySel = storyId === t.id;
-    const isFeedSel = feedId === t.id;
-    const tokQ = authToken ? `&token=${encodeURIComponent(authToken)}` : '';
-    const thumbUrl = `${API_BASE}/api/templates/${encodeURIComponent(t.id)}/thumb.svg?format=${activeTplFormat}${tokQ}`;
-    const c = t.colors || {};
+  grid.innerHTML = myTemplates.map((t) => {
+    const isSel = activeTplId === t.id;
+    const imgSrc = t.referenceImageUrl ? `${API_BASE}${t.referenceImageUrl}` : `${API_BASE}/api/templates/${encodeURIComponent(t.id)}/thumb.svg`;
+    const subj = t.aiStyleGuide?.originalSubject || '';
     return `
-      <article class="tpl-card ${isStorySel ? 'sel-story' : ''} ${isFeedSel ? 'sel-feed' : ''}">
-        <div class="tpl-thumb-wrap" data-prev-tpl="${escHtml(t.id)}">
+      <article class="tpl-card ${isSel ? 'sel-story' : ''}">
+        <div class="tpl-thumb-wrap ref-img-wrap">
           <div class="tpl-selected-tags">
-            ${t.isCustom ? '<span class="tpl-sel-pill" style="background:#7c3aed;">⭐ Mi Template</span>' : ''}
-            ${isStorySel ? '<span class="tpl-sel-pill">✓ Historias</span>' : ''}
-            ${isFeedSel ? '<span class="tpl-sel-pill feed">✓ Feed</span>' : ''}
+            ${isSel ? '<span class="tpl-sel-pill">✓ Estilo Activo</span>' : '<span class="tpl-sel-pill" style="background:#0d1117;">⭐ Mi Template</span>'}
           </div>
-          <img src="${thumbUrl}" alt="${escHtml(t.name)}" loading="lazy" />
+          <img src="${imgSrc}" alt="${escHtml(t.name)}" loading="lazy" />
         </div>
         <div class="tpl-body">
           <div class="tpl-title-row">
             <strong>${escHtml(t.name)}</strong>
-            <span class="tpl-badge">${escHtml(t.badge)}</span>
+            <button type="button" class="pill-nav" style="padding:2px 7px;font-size:10.5px;color:#dc2626;border-color:#fca5a5;" data-del-custom="${escHtml(t.id)}">🗑️</button>
           </div>
-          <div class="tpl-desc">${escHtml(t.tagline)}</div>
-          <div class="tpl-swatches">
-            <span class="tpl-swatch" style="background:${escHtml(c.bg || '#fff')}"></span>
-            <span class="tpl-swatch" style="background:${escHtml(c.accent || '#ec4899')}"></span>
-            <span class="tpl-swatch" style="background:${escHtml(c.accent2 || '#8b5cf6')}"></span>
-            ${t.isCustom ? `<button type="button" class="pill-nav" style="margin-left:auto;padding:2px 7px;font-size:10.5px;color:#dc2626;border-color:#fca5a5;" data-del-custom="${escHtml(t.id)}">🗑️ Borrar</button>` : `<span style="font-size:10.5px;color:var(--muted);margin-left:auto;">${escHtml(t.category)}</span>`}
-          </div>
-          <div class="tpl-actions">
-            <button type="button" class="tpl-preview-btn" data-prev-tpl="${escHtml(t.id)}">👁️ Vista previa con mi marca</button>
-            <button type="button" class="tpl-act-btn ${isStorySel ? 'active' : ''}" data-use-story="${escHtml(t.id)}">${isStorySel ? '✓ Historias' : 'Usar Historias'}</button>
-            <button type="button" class="tpl-act-btn ${isFeedSel ? 'active-feed' : ''}" data-use-feed="${escHtml(t.id)}">${isFeedSel ? '✓ Feed' : 'Usar Feed'}</button>
+          <div class="tpl-desc">${subj ? `Se reemplazará: ${escHtml(subj)}` : escHtml(t.tagline || 'Nano Banana recrea este estilo con tu tema.')}</div>
+          <div style="margin-top:8px;">
+            <button type="button" class="tpl-act-btn ${isSel ? 'active' : ''}" style="width:100%;" data-use-tpl="${escHtml(t.id)}">
+              ${isSel ? '✓ Activo para Historias y Feed' : '✨ Usar este estilo IA'}
+            </button>
           </div>
         </div>
       </article>
     `;
   }).join('');
 
-  grid.querySelectorAll('[data-prev-tpl]').forEach((el) => {
-    el.addEventListener('click', () => openLiveTemplatePreview(el.dataset.prevTpl, activeTplFormat));
-  });
-  grid.querySelectorAll('[data-use-story]').forEach((btn) => {
-    btn.addEventListener('click', () => saveBrandTemplateSelection({ storyTemplateId: btn.dataset.useStory }));
-  });
-  grid.querySelectorAll('[data-use-feed]').forEach((btn) => {
-    btn.addEventListener('click', () => saveBrandTemplateSelection({ feedTemplateId: btn.dataset.useFeed }));
+  grid.querySelectorAll('[data-use-tpl]').forEach((btn) => {
+    btn.addEventListener('click', () => saveBrandStyleSelection(btn.dataset.useTpl));
   });
   grid.querySelectorAll('[data-del-custom]').forEach((btn) => {
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
       if (!confirm('¿Eliminar este template de Mis Templates?')) return;
       await api(`/api/templates/custom/${encodeURIComponent(btn.dataset.delCustom)}`, { method: 'DELETE' });
-      await loadTemplateCatalog(true);
-      renderTemplateGallery();
+      if (activeTplId === btn.dataset.delCustom) {
+        await saveBrandStyleSelection('ai-auto');
+      }
+      await loadMyTemplatesAndAngles(true);
+      renderMyTemplatesGallery();
+      updateLaunchSummary();
     });
   });
 }
 
-document.querySelectorAll('.tpl-fmt-btn[data-tpl-format]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    activeTplFormat = btn.dataset.tplFormat || 'story';
-    document.querySelectorAll('.tpl-fmt-btn[data-tpl-format]').forEach((b) => b.classList.toggle('active', b === btn));
-    renderTemplateGallery();
-  });
-});
-
-$('tplSearchInput')?.addEventListener('input', (e) => {
-  activeTplQuery = e.target.value || '';
-  renderTemplateGallery();
-});
-
-$('btnMixCategory')?.addEventListener('click', async () => {
-  const mixVal = `mix:${activeTplCategory}`;
-  await saveBrandTemplateSelection({
-    templateCategory: activeTplCategory === 'all' ? 'energeticos' : activeTplCategory,
-    storyTemplateId: mixVal,
-    feedTemplateId: mixVal
-  });
-});
-
-$('btnCloseTplPreview')?.addEventListener('click', () => $('tplPreviewModal')?.classList.remove('open'));
-$('btnPrevFmtStory')?.addEventListener('click', () => openLiveTemplatePreview(previewModalTplId, 'story'));
-$('btnPrevFmtFeed')?.addEventListener('click', () => openLiveTemplatePreview(previewModalTplId, 'feed'));
-$('btnPrevUseStory')?.addEventListener('click', async () => {
-  if (!previewModalTplId) return;
-  await saveBrandTemplateSelection({ storyTemplateId: previewModalTplId });
-  $('tplPreviewModal')?.classList.remove('open');
-});
-$('btnPrevUseFeed')?.addEventListener('click', async () => {
-  if (!previewModalTplId) return;
-  await saveBrandTemplateSelection({ feedTemplateId: previewModalTplId });
-  $('tplPreviewModal')?.classList.remove('open');
-});
+$('btnUseAiAuto')?.addEventListener('click', () => saveBrandStyleSelection('ai-auto'));
+$('customTopicInput')?.addEventListener('input', updateLaunchSummary);
+$('productFocusSelect')?.addEventListener('change', updateLaunchSummary);
 
 async function refreshSessionAndBrands() {
   const [cfgRes, plansRes, me] = await Promise.all([
     api('/api/auth/config').catch(() => ({})),
     api('/api/plans').catch(() => ({ plans: [] })),
     api('/api/auth/me'),
-    loadTemplateCatalog()
+    loadMyTemplatesAndAngles(true)
   ]);
   authConfig = cfgRes || {};
+  if (cfgRes?.aiEngine) aiEngineStatus = cfgRes.aiEngine;
   plansList = plansRes.plans || [];
   currentUser = me.user;
   currentPlan = me.plan;
+
+  updateAiEngineUi();
 
   const planLabel = `${currentPlan.name}${currentUser && !me.isGuest ? ` · ${currentUser.name}` : ''}`;
   $('navPlanBadge').textContent = currentPlan.isUnlimited ? 'Admin ∞' : currentPlan.name;
@@ -609,7 +484,7 @@ async function refreshSessionAndBrands() {
   if ($('drawerUserName')) $('drawerUserName').textContent = me.isGuest ? 'Visitante' : currentUser.name;
   if ($('drawerUserEmail')) $('drawerUserEmail').textContent = me.isGuest ? 'Inicia sesión para guardar tu marca' : currentUser.email;
   if ($('drawerPlanBadge')) {
-    $('drawerPlanBadge').textContent = currentPlan.isUnlimited ? '👑 Admin Ilimitado (Sin Cobro)' : currentPlan.name;
+    $('drawerPlanBadge').textContent = currentPlan.isUnlimited ? '👑 Admin Ilimitado' : currentPlan.name;
     $('drawerPlanBadge').className = currentPlan.isUnlimited ? 'badge ok' : 'badge warn';
   }
 
@@ -646,24 +521,25 @@ async function refreshSessionAndBrands() {
   brands = res.brands || [];
   if (!brands.some((b) => b.id === activeBrandId) && brands[0]) activeBrandId = brands[0].id;
   $('brandSelect').innerHTML = brands
-    .map((b) => `<option value="${b.id}" ${b.id === activeBrandId ? 'selected' : ''}>${b.name}</option>`)
+    .map((b) => `<option value="${b.id}" ${b.id === activeBrandId ? 'selected' : ''}>${escHtml(b.name)}</option>`)
     .join('');
 
-  const b = brands.find((x) => x.id === activeBrandId) || brands[0];
+  const b = getActiveBrandObj();
   if (b) {
-    $('mName').value = b.name || '';
-    $('mBadge').value = b.uniqueBadge || '';
-    $('mWeb').value = b.website || '';
-    $('mWa').value = b.whatsapp || '';
-    $('mPalette').value = b.palette || 'trimixPink';
-    $('schedEnabled').value = String(Boolean(b.schedule?.enabled));
-    $('schedTime').value = b.schedule?.time || '11:00';
+    if ($('mName')) $('mName').value = b.name || '';
+    if ($('mBadge')) $('mBadge').value = b.uniqueBadge || '';
+    if ($('mWeb')) $('mWeb').value = b.website || '';
+    if ($('mWa')) $('mWa').value = b.whatsapp || '';
+    if ($('anWa') && !$('anWa').value) $('anWa').value = b.whatsapp || '';
+    if ($('schedEnabled')) $('schedEnabled').value = String(Boolean(b.schedule?.enabled));
+    if ($('schedTime')) $('schedTime').value = b.schedule?.time || '11:00';
+
     const c = b.credentials || {};
     if ($('connBadgesRow')) {
       const fbLabel = c.facebook?.oauthConnected
         ? `OAuth · ${c.facebook.oauthPageName || c.facebook.oauthUserName || 'Conectada'}`
         : c.facebook?.oauthUserConnected
-          ? `Sin Páginas (${c.facebook.oauthUserName || 'Cuenta personal'})`
+          ? `Sin Páginas (${c.facebook.oauthUserName || 'Personal'})`
           : 'Sin conectar';
       const igLabel = c.instagram?.oauthConnected
         ? `OAuth · ${c.instagram.oauthUsername || 'Conectada'}`
@@ -673,6 +549,7 @@ async function refreshSessionAndBrands() {
         <span class="badge ${c.instagram?.oauthConnected ? 'ok' : ''}">📸 IG: ${escHtml(igLabel)}</span>
       `;
     }
+
     const compat = c.compatibility;
     if (compat && $('compatStatusBox')) {
       $('compatStatusBox').className = `compat-box ${compat.overallStatus || 'pending'}`;
@@ -682,6 +559,7 @@ async function refreshSessionAndBrands() {
         .map((ck) => `<div>${ck.ok ? '✅' : ck.level === 'error' ? '❌' : ck.level === 'warn' ? '⚠️' : '⏳'} <strong>${escHtml(ck.label)}:</strong> ${escHtml(ck.note)}</div>`)
         .join('');
     }
+
     if ($('metaPageSelectWrap')) {
       const pages = c.facebook?.oauthPages || [];
       const hasAnyOAuth = c.facebook?.oauthUserConnected || c.facebook?.oauthConnected || c.instagram?.oauthConnected;
@@ -689,34 +567,29 @@ async function refreshSessionAndBrands() {
         $('metaPageSelectWrap').style.display = 'block';
         if ($('metaPagesHeader')) {
           $('metaPagesHeader').textContent = pages.length
-            ? `Páginas encontradas en Facebook (${pages.length}) · Elige cuál conectar:`
-            : `Cuenta Facebook conectada (${c.facebook?.oauthUserName || 'Usuario'}) · 0 Páginas encontradas`;
+            ? `Páginas detectadas (${pages.length}) · Elige cuál usar:`
+            : `Facebook conectado (${c.facebook?.oauthUserName || 'Usuario'}) · 0 Páginas`;
         }
         if ($('metaPagesList')) {
           if (!pages.length) {
             $('metaPagesList').innerHTML = `
-              <div style="padding:10px 12px;border-radius:6px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:12.5px;line-height:1.45;">
-                <strong>❌ Esta cuenta no tiene ninguna Página de Facebook.</strong><br/>
-                Las cuentas personales sin Página <strong>no sirven</strong> para publicar automático en Meta. Crea una Página de negocio en Facebook y vuelve a presionar <strong>Conectar Facebook (OAuth)</strong>.
-                <div style="margin-top:8px;">
-                  <a href="https://www.facebook.com/pages/create" target="_blank" rel="noopener" class="pill-nav" style="font-size:11.5px;background:#fff;">Crear Página en Facebook ↗</a>
-                </div>
+              <div style="padding:10px;border-radius:6px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:12px;">
+                <strong>❌ Sin Página de Facebook.</strong> Crea una Página de negocio para publicar automáticamente.
               </div>
             `;
           } else {
             $('metaPagesList').innerHTML = pages.map((p) => {
               const selected = p.id === c.facebook?.oauthPageId;
               const badge = p.statusCode === 'ready_both'
-                ? '<span class="badge ok">✅ Sirve (FB + IG)</span>'
+                ? '<span class="badge ok">✅ FB + IG</span>'
                 : p.statusCode === 'fb_only'
-                  ? '<span class="badge warn">⚠️ Sirve solo FB (sin IG)</span>'
-                  : '<span class="badge" style="background:#fee2e2;color:#991b1b;">❌ No sirve (sin permiso)</span>';
-              const igTxt = p.igUsername ? `Instagram: ${escHtml(p.igUsername)}` : 'Sin Instagram Profesional vinculado';
+                  ? '<span class="badge warn">⚠️ Solo FB</span>'
+                  : '<span class="badge err">❌ Sin permiso</span>';
               return `
-                <button type="button" class="meta-page-choice" data-page-id="${escHtml(p.id)}" style="text-align:left;padding:10px 12px;border-radius:8px;border:1.5px solid ${selected ? 'var(--pink)' : 'var(--border)'};background:${selected ? '#fff1f8' : '#fff'};cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                <button type="button" class="meta-page-choice" data-page-id="${escHtml(p.id)}" style="text-align:left;padding:9px 11px;border-radius:8px;border:1.5px solid ${selected ? 'var(--pink)' : 'var(--border)'};background:${selected ? '#fff1f8' : '#fff'};cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                   <div>
                     <strong style="font-size:13px;color:var(--ink);">${selected ? '● ' : ''}${escHtml(p.name)}</strong>
-                    <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${igTxt} · ${escHtml(p.statusReason || '')}</div>
+                    <div style="font-size:11.5px;color:var(--muted);">${p.igUsername ? escHtml(p.igUsername) : 'Sin Instagram vinculado'}</div>
                   </div>
                   ${badge}
                 </button>
@@ -732,29 +605,27 @@ async function refreshSessionAndBrands() {
             });
           }
         }
-        if ($('metaPageSelect')) {
-          $('metaPageSelect').innerHTML = pages.map((p) => `<option value="${escHtml(p.id)}" ${p.id === c.facebook?.oauthPageId ? 'selected' : ''}>${escHtml(p.name)}</option>`).join('');
-        }
       } else {
         $('metaPageSelectWrap').style.display = 'none';
       }
     }
+
     renderMultiPagesPanel();
     renderDeepProfileBox(b);
-    renderContentStrategyTab(b);
-    renderDailyProductControls(b);
-    renderTemplateGallery();
+    renderContentAndTopicTab(b);
+    renderMyTemplatesGallery();
+    updateLaunchSummary();
   }
 }
 
 $('btnAddPageWorkspace')?.addEventListener('click', async () => {
-  const name = prompt('Nombre de la nueva página / negocio que vas a conectar:');
+  const name = prompt('Nombre de la nueva página / negocio:');
   if (!name) return;
   try {
     const res = await api('/api/brands', { method: 'POST', body: JSON.stringify({ name }) });
     activeBrandId = res.brand.id;
     await refreshSessionAndBrands();
-    $('credsMsg').textContent = `✅ Espacio "${res.brand.name}" creado. Ahora conecta su cuenta Meta (OAuth) arriba.`;
+    $('credsMsg').textContent = `✅ Espacio "${res.brand.name}" creado. Ahora conecta su Facebook / Instagram arriba.`;
   } catch (err) {
     alert(err.message);
   }
@@ -765,7 +636,7 @@ $('btnSyncAllMetaPages')?.addEventListener('click', async () => {
   $('btnSyncAllMetaPages').disabled = true;
   try {
     const res = await api(`/api/brands/${activeBrandId}/oauth/sync-pages`, { method: 'POST' });
-    $('credsMsg').textContent = `✅ ${res.synced?.length || 0} páginas separadas y organizadas con su propio espacio y templates.`;
+    $('credsMsg').textContent = `✅ ${res.synced?.length || 0} páginas separadas en espacios propios.`;
     await refreshSessionAndBrands();
   } catch (err) {
     alert(err.message);
@@ -778,19 +649,23 @@ $('btnSaveContentStrategy')?.addEventListener('click', async () => {
   if (!activeBrandId) return;
   const checked = [...document.querySelectorAll('#contentAnglesGrid input[type="checkbox"]:checked')].map((i) => i.value);
   if (!checked.length) {
-    $('contentStrategyMsg').textContent = '⚠️ Selecciona al menos una opción de contenido.';
+    $('contentStrategyMsg').textContent = '⚠️ Selecciona al menos un enfoque.';
     return;
   }
+  const customTopic = $('customTopicInput')?.value?.trim() || '';
   try {
     await api('/api/brands', {
       method: 'POST',
       body: JSON.stringify({
         id: activeBrandId,
+        customTopic,
         contentAngles: checked,
         contentCustomPrompt: $('contentCustomPrompt')?.value?.trim() || ''
       })
     });
-    $('contentStrategyMsg').textContent = `✅ Enfoque guardado (${checked.length} opciones seleccionadas). Tus próximos flyers y descripciones lo aplicarán automáticamente.`;
+    $('contentStrategyMsg').textContent = customTopic
+      ? `✅ Guardado. Los flyers hablarán de: "${customTopic}".`
+      : '✅ Guardado. Rotaremos 1 producto distinto cada día con tus enfoques.';
     await refreshSessionAndBrands();
   } catch (err) {
     $('contentStrategyMsg').textContent = `❌ ${err.message}`;
@@ -815,7 +690,7 @@ $('btnAddProductManual')?.addEventListener('click', async () => {
       name,
       price,
       summary: desc || `${name} disponible en ${b.name}`,
-      description: desc || `${name} con atención directa y rápida en ${b.name}`,
+      description: desc || `${name} con atención directa en ${b.name}`,
       features: desc ? [desc] : [`Servicio profesional de ${name}`],
       howToOrder: [
         `Ingresa a ${b.website || 'nuestra web'}${b.whatsapp ? ` o escríbenos al ${b.whatsapp}` : ''}`,
@@ -841,19 +716,18 @@ $('btnCreateCustomTpl')?.addEventListener('click', async () => {
     return;
   }
   $('btnCreateCustomTpl').disabled = true;
-  $('customTplMsg').textContent = '🎨 Analizando paleta y estilo de tu imagen de referencia...';
+  $('customTplMsg').textContent = '✨ Analizando estilo de tu imagen con IA para Mis Templates...';
   try {
     const fd = new FormData();
     fd.append('image', file);
     fd.append('name', $('customTplName')?.value?.trim() || file.name.replace(/\.[^.]+$/, ''));
-    fd.append('styleMode', $('customTplStyleMode')?.value || 'custom_reference');
     const res = await api('/api/templates/custom', { method: 'POST', body: fd });
-    await loadTemplateCatalog(true);
-    activeTplCategory = 'mis-templates';
+    await loadMyTemplatesAndAngles(true);
+    // Activarlo automáticamente para la página actual
+    await saveBrandStyleSelection(res.template.id);
     if ($('customTplName')) $('customTplName').value = '';
     if ($('customTplFile')) $('customTplFile').value = '';
-    $('customTplMsg').textContent = `✅ "${res.template.name}" creado y guardado en ⭐ Mis Templates. Ya puedes aplicarlo a Historias o Feed.`;
-    renderTemplateGallery();
+    $('customTplMsg').textContent = `✅ "${res.template.name}" guardado en Mis Templates y activado. Nano Banana quitará lo publicitado ahí y regenerará con tu tema.`;
   } catch (err) {
     $('customTplMsg').textContent = `❌ ${err.message}`;
   } finally {
@@ -861,12 +735,12 @@ $('btnCreateCustomTpl')?.addEventListener('click', async () => {
   }
 });
 
-$('brandSelect').addEventListener('change', (e) => {
+$('brandSelect')?.addEventListener('change', (e) => {
   activeBrandId = e.target.value;
   refreshSessionAndBrands();
 });
 
-// Abrir Checkout Mercado Pago para un Plan
+// Checkout Mercado Pago
 function openCheckoutForPlan(planId) {
   if (!authToken) {
     $('authModal').classList.add('open');
@@ -876,9 +750,9 @@ function openCheckoutForPlan(planId) {
   const p = plansList.find((x) => x.id === planId) || { id: planId, name: planId, billingLabel: '' };
   selectedCheckoutPlanId = p.id;
   $('checkoutPlanDetails').innerHTML = `
-    <strong style="font-size:17px;">${p.name}</strong><br/>
-    <span style="font-size:14px;font-weight:800;color:var(--pink);">${p.billingLabel}</span>
-    <div style="font-size:12px;color:var(--muted);margin-top:4px;">Pago seguro con Mercado Pago Chile (Tarjeta, Débito o Suscripción mensual).</div>
+    <strong style="font-size:17px;">${escHtml(p.name)}</strong><br/>
+    <span style="font-size:14px;font-weight:800;color:var(--pink);">${escHtml(p.billingLabel)}</span>
+    <div style="font-size:12px;color:var(--muted);margin-top:4px;">Pago seguro con Mercado Pago Chile.</div>
   `;
   $('checkoutMsg').textContent = '';
   $('checkoutModal').classList.add('open');
@@ -887,8 +761,7 @@ function openCheckoutForPlan(planId) {
 document.querySelectorAll('.btn-choose-plan').forEach((btn) => {
   btn.addEventListener('click', () => openCheckoutForPlan(btn.dataset.plan));
 });
-
-$('btnCloseCheckout').addEventListener('click', () => $('checkoutModal').classList.remove('open'));
+$('btnCloseCheckout')?.addEventListener('click', () => $('checkoutModal').classList.remove('open'));
 
 async function startMpCheckout(billingType) {
   $('checkoutMsg').textContent = 'Conectando con Mercado Pago Chile...';
@@ -908,13 +781,13 @@ async function startMpCheckout(billingType) {
   }
 }
 
-$('btnPaySub').addEventListener('click', () => startMpCheckout('subscription'));
-$('btnPayOnce').addEventListener('click', () => startMpCheckout('one_time'));
+$('btnPaySub')?.addEventListener('click', () => startMpCheckout('subscription'));
+$('btnPayOnce')?.addEventListener('click', () => startMpCheckout('one_time'));
 
-// Google Sign-In y Apple Sign-In (estilo Zarate)
-$('btnGoogleAuth').addEventListener('click', () => {
+// Google & Apple Sign-In
+$('btnGoogleAuth')?.addEventListener('click', () => {
   if (!authConfig.googleAuthEnabled || !authConfig.googleClientId || !window.google?.accounts?.oauth2) {
-    $('authMsg').textContent = 'Acceso rápido con Google pendiente de Client ID; puedes crear tu cuenta abajo con correo.';
+    $('authMsg').textContent = 'Acceso rápido con Google pendiente; puedes ingresar abajo con correo.';
     return;
   }
   const client = window.google.accounts.oauth2.initTokenClient({
@@ -948,9 +821,9 @@ window.addEventListener('message', async (evt) => {
   }
 });
 
-$('btnAppleAuth').addEventListener('click', async () => {
+$('btnAppleAuth')?.addEventListener('click', async () => {
   if (!authConfig.appleWebEnabled || !authConfig.appleClientId || !window.AppleID?.auth) {
-    $('authMsg').textContent = 'Acceso con Apple web listo al configurar Services ID; usa Google o correo por ahora.';
+    $('authMsg').textContent = 'Acceso con Apple web pendiente; usa Google o correo por ahora.';
     return;
   }
   try {
@@ -981,10 +854,10 @@ $('btnAppleAuth').addEventListener('click', async () => {
   }
 });
 
-$('btnOpenAuth').addEventListener('click', () => $('authModal').classList.add('open'));
-$('btnCloseAuth').addEventListener('click', () => $('authModal').classList.remove('open'));
+$('btnOpenAuth')?.addEventListener('click', () => $('authModal').classList.add('open'));
+$('btnCloseAuth')?.addEventListener('click', () => $('authModal').classList.remove('open'));
 
-$('btnRegister').addEventListener('click', async () => {
+$('btnRegister')?.addEventListener('click', async () => {
   try {
     const res = await api('/api/auth/register', {
       method: 'POST',
@@ -1003,7 +876,7 @@ $('btnRegister').addEventListener('click', async () => {
   }
 });
 
-$('btnLogin').addEventListener('click', async () => {
+$('btnLogin')?.addEventListener('click', async () => {
   try {
     const res = await api('/api/auth/login', {
       method: 'POST',
@@ -1021,14 +894,14 @@ $('btnLogin').addEventListener('click', async () => {
   }
 });
 
-$('btnCancelSub').addEventListener('click', async () => {
+$('btnCancelSub')?.addEventListener('click', async () => {
   if (!confirm('¿Cancelar la renovación automática de tu plan en Mercado Pago?')) return;
   const res = await api('/api/plans/cancel-subscription', { method: 'POST' });
   $('authMsg').textContent = res.message || 'Suscripción cancelada.';
   await refreshSessionAndBrands();
 });
 
-$('btnDeleteAccount').addEventListener('click', async () => {
+$('btnDeleteAccount')?.addEventListener('click', async () => {
   if (!confirm('¿Eliminar permanentemente tu cuenta Trimix y tus datos?')) return;
   await api('/api/auth/account', { method: 'DELETE' });
   authToken = '';
@@ -1037,25 +910,18 @@ $('btnDeleteAccount').addEventListener('click', async () => {
   await refreshSessionAndBrands();
 });
 
+// Meta OAuth oficial
 function startOfficialOAuthPopup(platform) {
-  const mapChk = { instagram: 'chkIg', facebook: 'chkFb' };
-  const targetChk = $(mapChk[platform]);
-  if (targetChk && !targetChk.checked) {
-    targetChk.checked = true;
-    refreshRecommendedPlan();
-  }
   const url = `${API_BASE}/api/oauth/${encodeURIComponent(platform)}/start?brandId=${encodeURIComponent(activeBrandId)}&channel=web${authToken ? `&token=${encodeURIComponent(authToken)}` : ''}`;
   $('credsMsg').textContent = `🔗 Abriendo autorización oficial OAuth de ${platform.toUpperCase()}...`;
   const pop = window.open(url, 'trimix_oauth_popup', 'width=540,height=720,menubar=no,toolbar=no,status=no');
-  if (!pop) {
-    window.location.href = url;
-  }
+  if (!pop) window.location.href = url;
 }
 
 async function handleOAuthDonePayload(data) {
   if (!data || data.type !== 'trimix_oauth_done') return;
   if (data.ok) {
-    $('credsMsg').textContent = `✅ ${data.accountLabel || data.platform} conectado por OAuth. Revisa abajo tus Páginas compatibles.`;
+    $('credsMsg').textContent = `✅ ${data.accountLabel || data.platform} conectado por OAuth.`;
     await refreshSessionAndBrands();
   } else {
     $('credsMsg').textContent = `⚠️ ${data.error || 'No se completó la autorización OAuth.'}`;
@@ -1073,13 +939,6 @@ window.addEventListener('storage', (evt) => {
   }
 });
 
-$('metaPageSelect')?.addEventListener('change', async (e) => {
-  const pageId = e.target.value;
-  if (!pageId || !activeBrandId) return;
-  await api(`/api/brands/${activeBrandId}/oauth/select-page`, { method: 'POST', body: JSON.stringify({ pageId }) }).catch(() => {});
-  await refreshSessionAndBrands();
-});
-
 $('btnDisconnectOAuth')?.addEventListener('click', async () => {
   if (!activeBrandId) return;
   await api(`/api/brands/${activeBrandId}/oauth/disconnect`, { method: 'POST', body: JSON.stringify({ platform: 'all' }) }).catch(() => {});
@@ -1091,31 +950,26 @@ document.querySelectorAll('.btn-direct-connect').forEach((btn) => {
   btn.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    const plat = btn.dataset.platform;
-    startOfficialOAuthPopup(plat);
+    startOfficialOAuthPopup(btn.dataset.platform);
   });
 });
 
-$('btnAnalyze').addEventListener('click', async () => {
+$('btnAnalyze')?.addEventListener('click', async () => {
   $('btnAnalyze').disabled = true;
-  $('analyzeResult').textContent = '🧠 Leyendo en profundidad tu perfil, publicaciones y contenido...';
+  $('analyzeResult').textContent = '🧠 Analizando página, web y catálogo de productos...';
   try {
     const res = await api('/api/analyzer', {
       method: 'POST',
       body: JSON.stringify({
         brandId: activeBrandId,
-        platform: $('anPlatform').value,
-        sourceUrl: $('anSource').value.trim(),
-        handle: $('anSource').value.trim(),
-        businessName: $('anName').value.trim(),
-        niche: $('anNiche').value.trim(),
-        whatsapp: $('anWa').value.trim()
+        platform: $('anPlatform')?.value || 'instagram',
+        sourceUrl: $('anSource')?.value?.trim() || '',
+        handle: $('anSource')?.value?.trim() || '',
+        whatsapp: $('anWa')?.value?.trim() || ''
       })
     });
-    const recCat = res.analyzed?.templateCategory || 'all';
-    const prodsCount = Number(res.analyzed?.products?.length || res.analyzed?.deepProfile?.productsFound || 0);
-    $('analyzeResult').innerHTML = `✅ <strong>${escHtml(res.analyzed.name)}</strong> analizada (${Number(res.analyzed?.deepProfile?.postsAnalyzed || 0)} posts · <strong>${prodsCount} productos identificados</strong>). Rotación diaria lista · Categoría: <strong>${escHtml(recCat)}</strong>.`;
-    activeTplCategory = recCat;
+    const prodsCount = Number(res.analyzed?.products?.length || 0);
+    $('analyzeResult').innerHTML = `✅ <strong>${escHtml(res.analyzed.name)}</strong> analizada · <strong>${prodsCount} productos detectados</strong> para rotación diaria.`;
     await refreshSessionAndBrands();
   } catch (err) {
     $('analyzeResult').textContent = `❌ ${err.message}`;
@@ -1132,17 +986,19 @@ function renderBatchPreviews(job) {
     $('captionPreviewText').textContent = m.caption;
     if ($('captionProductBadge')) {
       const fp = m.featuredProduct;
-      $('captionProductBadge').textContent = fp
-        ? `📦 Hoy: ${fp.name}${fp.nextProductName ? ` · Mañana: ${fp.nextProductName}` : ''}`
-        : '✨ Listo para publicar';
+      $('captionProductBadge').textContent = fp?.isCustomTopic
+        ? `🎯 Tema: ${fp.name}`
+        : fp
+          ? `📦 Hoy: ${fp.name}${fp.nextProductName ? ` · Mañana: ${fp.nextProductName}` : ''}`
+          : '✨ Listo para publicar';
     }
   }
   const cards = [];
   for (const s of m.stories || []) {
     cards.push(`
       <div class="media-3d">
-        <img src="${API_BASE}/api/batches/${job.id}/${s.fileName}?t=${Date.now()}" alt="${s.title}" />
-        <span>Historia ${s.index}/3 · ${s.title}</span>
+        <img src="${API_BASE}/api/batches/${job.id}/${s.fileName}?t=${Date.now()}" alt="${escHtml(s.title)}" />
+        <span>Historia ${s.index}/3 · ${escHtml(s.title)}</span>
       </div>
     `);
   }
@@ -1150,7 +1006,7 @@ function renderBatchPreviews(job) {
     cards.push(`
       <div class="media-3d">
         <img src="${API_BASE}/api/batches/${job.id}/${m.feedFlyer.fileName}?t=${Date.now()}" alt="Flyer Feed" />
-        <span>Feed 4:5 · ${m.feedFlyer.title}</span>
+        <span>Feed 4:5 · ${escHtml(m.feedFlyer.title)}</span>
       </div>
     `);
   }
@@ -1158,7 +1014,7 @@ function renderBatchPreviews(job) {
     cards.push(`
       <div class="media-3d">
         <video controls playsinline src="${API_BASE}/api/batches/${job.id}/${m.feedReel.fileName}?t=${Date.now()}"></video>
-        <span>Video Reel MP4</span>
+        <span>Video Reel MP4 (IA)</span>
       </div>
     `);
   }
@@ -1169,13 +1025,17 @@ async function pollJob(jobId) {
   clearTimeout(pollTimer);
   try {
     const { job } = await api(`/api/jobs/${jobId}`);
-    $('consoleBox').innerHTML = (job.logs || []).map((l) => `<div>${l}</div>`).join('');
+    $('consoleBox').innerHTML = (job.logs || []).map((l) => `<div>${escHtml(l)}</div>`).join('');
     $('consoleBox').scrollTop = $('consoleBox').scrollHeight;
-    $('jobStatusLine').textContent = job.status === 'completed' ? '✅ ¡Contenido listo!' : `Estado: ${job.status.toUpperCase()}`;
+    $('jobStatusLine').textContent = job.status === 'completed'
+      ? '✅ ¡Flyers profesionales generados con IA Nano Banana!'
+      : job.status === 'failed'
+        ? '❌ No se pudo completar la generación (revisa el detalle abajo).'
+        : `⏳ Generando con Google Nano Banana (${job.status.toUpperCase()})...`;
     if (job.manifest) renderBatchPreviews(job);
     $('twoFaModal').classList.toggle('open', job.status === 'waiting_2fa');
     if (job.status === 'running' || job.status === 'waiting_2fa') {
-      pollTimer = setTimeout(() => pollJob(jobId), 2000);
+      pollTimer = setTimeout(() => pollJob(jobId), 2200);
     } else {
       $('btnPreview').disabled = false;
       $('btnPublish').disabled = false;
@@ -1188,15 +1048,23 @@ async function pollJob(jobId) {
 
 async function launchJob(mode) {
   const targets = selectedChannels();
+  const customTopic = $('customTopicInput')?.value?.trim() || '';
   const focusVal = $('productFocusSelect')?.value;
-  const productIndex = (focusVal && focusVal !== 'auto' && !Number.isNaN(Number(focusVal))) ? Number(focusVal) : null;
+  const productIndex = (!customTopic && focusVal && focusVal !== 'auto' && !Number.isNaN(Number(focusVal))) ? Number(focusVal) : null;
+
   $('btnPreview').disabled = true;
   $('btnPublish').disabled = true;
-  $('consoleBox').textContent = '✨ Preparando tus diseños del producto del día...';
+  $('consoleBox').textContent = '✨ Enviando tu brief creativo a Google Nano Banana IA...';
   try {
     const { job } = await api('/api/jobs/run', {
       method: 'POST',
-      body: JSON.stringify({ brandId: activeBrandId, mode, targets, ...(productIndex !== null ? { productIndex } : {}) })
+      body: JSON.stringify({
+        brandId: activeBrandId,
+        mode,
+        targets,
+        ...(customTopic ? { customTopic } : {}),
+        ...(productIndex !== null ? { productIndex } : {})
+      })
     });
     currentJobId = job.id;
     pollJob(job.id);
@@ -1208,8 +1076,8 @@ async function launchJob(mode) {
   }
 }
 
-$('btnPreview').addEventListener('click', () => launchJob('preview'));
-$('btnPublish').addEventListener('click', () => launchJob('publish'));
+$('btnPreview')?.addEventListener('click', () => launchJob('preview'));
+$('btnPublish')?.addEventListener('click', () => launchJob('publish'));
 
 $('btnCopyCaption')?.addEventListener('click', async () => {
   const txt = $('captionPreviewText')?.textContent || '';
@@ -1221,7 +1089,7 @@ $('btnCopyCaption')?.addEventListener('click', async () => {
   } catch {}
 });
 
-$('btnSend2FA').addEventListener('click', async () => {
+$('btnSend2FA')?.addEventListener('click', async () => {
   const code = $('twoFaInput').value.trim();
   if (!code || !currentJobId) return;
   await api(`/api/jobs/${currentJobId}/2fa`, { method: 'POST', body: JSON.stringify({ code }) });
@@ -1229,57 +1097,42 @@ $('btnSend2FA').addEventListener('click', async () => {
   $('twoFaModal').classList.remove('open');
 });
 
-$('btnSaveSchedule').addEventListener('click', async () => {
+$('btnSaveSchedule')?.addEventListener('click', async () => {
   try {
     await api(`/api/brands/${activeBrandId}/schedule`, {
       method: 'POST',
       body: JSON.stringify({ enabled: $('schedEnabled').value === 'true', time: $('schedTime').value, targets: selectedChannels() })
     });
-    $('schedMsg').textContent = '✅ Horario diario activado.';
+    $('schedMsg').textContent = '✅ Horario diario guardado.';
   } catch (err) {
     $('schedMsg').textContent = `⚠️ ${err.message}`;
   }
 });
 
-$('btnSaveBrand').addEventListener('click', async () => {
+$('btnSaveBrand')?.addEventListener('click', async () => {
   try {
     await api('/api/brands', {
       method: 'POST',
       body: JSON.stringify({
         id: activeBrandId,
-        name: $('mName').value.trim(),
-        uniqueBadge: $('mBadge').value.trim(),
-        website: $('mWeb').value.trim(),
-        whatsapp: $('mWa').value.trim(),
-        palette: $('mPalette').value
+        name: $('mName')?.value?.trim() || '',
+        website: $('mWeb')?.value?.trim() || '',
+        whatsapp: $('mWa')?.value?.trim() || ''
       })
     });
-    const f = $('mLogoFile').files[0];
+    const f = $('mLogoFile')?.files?.[0];
     if (f) {
       const fd = new FormData();
       fd.append('logo', f);
       await api(`/api/brands/${activeBrandId}/logo`, { method: 'POST', body: fd });
     }
-    $('brandMsg').textContent = '✅ Marca actualizada.';
+    $('brandMsg').textContent = '✅ Datos guardados.';
     await refreshSessionAndBrands();
   } catch (err) {
     $('brandMsg').textContent = `❌ ${err.message}`;
   }
 });
 
-$('btnNewBrand').addEventListener('click', async () => {
-  const name = prompt('Nombre de tu nueva marca:');
-  if (!name) return;
-  try {
-    const res = await api('/api/brands', { method: 'POST', body: JSON.stringify({ name }) });
-    activeBrandId = res.brand.id;
-    await refreshSessionAndBrands();
-  } catch (err) {
-    alert(err.message);
-  }
-});
-
-// Registrar descarga APK y verificar retorno automático de Mercado Pago
 $('btnDlAndroid')?.addEventListener('click', () => {
   fetch(`${API_BASE}/api/events/app-download`, {
     method: 'POST',
@@ -1289,7 +1142,6 @@ $('btnDlAndroid')?.addEventListener('click', () => {
 });
 
 (async () => {
-  await refreshRecommendedPlan();
   await refreshSessionAndBrands().catch(() => {});
   const qs = new URLSearchParams(window.location.search);
   if (qs.get('mp_status') && authToken) {

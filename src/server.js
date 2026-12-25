@@ -35,7 +35,8 @@ const userStore = require('./auth/userStore');
 const mercadoPago = require('./billing/mercadoPago');
 const { analyzeConnectedPage } = require('./analyzer/pageAnalyzer');
 const { CONTENT_ANGLE_OPTIONS, sanitizeContentAngles } = require('./analyzer/contentStrategy');
-const { renderBrandKitAsset, buildCreativeHtml, resolveLogoDataUri, selectBatchTopics } = require('./creative/trimixRenderer');
+const { renderBrandKitAsset, buildTemplateInfoPreviewHtml } = require('./creative/trimixRenderer');
+const { getAiEngineStatus } = require('./creative/nanoBananaEngine');
 const {
   listCategories,
   listTemplates,
@@ -189,6 +190,7 @@ app.get('/api/auth/config', (_req, res) => {
     appleRedirectUri: APPLE_REDIRECT_URI,
     mercadoPagoEnabled: Boolean(MP_ACCESS_TOKEN),
     androidDownloadUrl: '/descargar-android',
+    aiEngine: getAiEngineStatus(),
     oauth: socialOAuth.getPublicOAuthConfig(PUBLIC_BASE_URL)
   });
 });
@@ -416,7 +418,9 @@ app.post('/api/plans/cancel-subscription', requireUser, async (req, res) => {
   const user = userStore.getUserById(req.actor.user.id);
   if (!user) return res.status(404).json({ ok: false, error: 'Usuario no encontrado.' });
   if (user.mpPreapprovalId && MP_ACCESS_TOKEN) {
-    await mercadoPago.cancelPreapprovalOnMp({ preapprovalId: user.mpPreapprovalId, accessToken: MP_ACCESS_TOKEN }).catch(() => {});
+    try {
+      await mercadoPago.cancelPreapprovalInMp({ preapprovalId: user.mpPreapprovalId, accessToken: MP_ACCESS_TOKEN });
+    } catch {}
   }
   const updated = userStore.updateSubscriptionStatusFromMp({
     userId: user.id,
@@ -452,16 +456,15 @@ app.get('/api/content-angles', (_req, res) => {
   res.json({ ok: true, options: CONTENT_ANGLE_OPTIONS });
 });
 
-// Catálogo profesional de 60 plantillas + "Mis Templates" creados desde imagen de referencia
+// Catálogo de "Mis Templates" subidos por el usuario + estado del motor IA Google Nano Banana
 app.get('/api/templates', (req, res) => {
   const actor = resolveActor(req);
-  const category = String(req.query.category || '').trim();
   const q = String(req.query.q || '').trim();
-  const format = String(req.query.format || '').trim();
-  const templates = listTemplates({ category, q, format, ownerId: actor.ownerId });
+  const templates = listTemplates({ q, ownerId: actor.ownerId });
   res.json({
     ok: true,
     total: templates.length,
+    aiEngine: getAiEngineStatus(),
     categories: listCategories(actor.ownerId),
     templates
   });
@@ -473,10 +476,9 @@ app.post('/api/templates/custom', uploadTemplateRef.single('image'), async (req,
     if (!req.file) return res.status(400).json({ ok: false, error: 'Sube una imagen de referencia (PNG, JPG o WEBP).' });
     const tpl = await createCustomTemplateFromImage({
       ownerId: actor.ownerId,
-      name: req.body?.name || 'Mi Template Personalizado',
+      name: req.body?.name || 'Mi Estilo de Flyer',
       imagePath: req.file.path,
-      fileName: path.basename(req.file.path),
-      styleMode: String(req.body?.styleMode || 'custom_reference')
+      fileName: path.basename(req.file.path)
     });
     res.status(201).json({
       ok: true,
@@ -490,9 +492,10 @@ app.post('/api/templates/custom', uploadTemplateRef.single('image'), async (req,
         dark: tpl.dark,
         isCustom: true,
         referenceImageUrl: tpl.referenceImageUrl,
+        aiStyleGuide: tpl.aiStyleGuide || null,
         colors: tpl.colors,
-        thumbStoryUrl: `/api/templates/${tpl.id}/thumb.svg?format=story`,
-        thumbFeedUrl: `/api/templates/${tpl.id}/thumb.svg?format=feed`
+        thumbStoryUrl: tpl.referenceImageUrl,
+        thumbFeedUrl: tpl.referenceImageUrl
       }
     });
   } catch (err) {
@@ -530,27 +533,12 @@ app.get('/api/templates/:templateId/preview', async (req, res) => {
   try {
     const actor = resolveActor(req);
     const tpl = getTemplateById(req.params.templateId, actor.ownerId) || getTemplateById(req.params.templateId, null);
-    if (!tpl) return res.status(404).send('Plantilla no encontrada');
+    if (!tpl) return res.status(404).send('Template no encontrado');
     const defaultBrand = listBrands(actor.ownerId)[0];
     const brandId = String(req.query.brandId || defaultBrand?.id || '');
     const brand = getBrand(brandId, actor.ownerId) || defaultBrand;
     const format = req.query.format === 'feed' ? 'feed' : 'story';
-    let topic = {
-      headline: brand?.name || 'Tu Marca',
-      accent: 'en piloto automático',
-      tag: tpl.badge,
-      ctaLabel: 'CONOCER MÁS',
-      ctaUrl: brand?.website || 'tumarca.cl'
-    };
-    try {
-      const sel = selectBatchTopics(brand, 0);
-      topic = format === 'feed' ? sel.feedTopic : (sel.storyTopics?.[0] || sel.feedTopic);
-    } catch {}
-    const logoSrc = String(brand?.logoUrl || '').startsWith('/assets/')
-      ? path.join(DOCS_DIR, brand.logoUrl.replace(/^\/+/, ''))
-      : (brand?.logoUrl || '');
-    const logoDataUri = await resolveLogoDataUri(logoSrc);
-    const html = buildCreativeHtml(brand, topic, format, logoDataUri, 0, tpl.id);
+    const html = buildTemplateInfoPreviewHtml(brand, tpl, format);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
     return res.send(html);
@@ -578,8 +566,9 @@ app.post('/api/analyzer', async (req, res) => {
       logoUrl: a.logoUrl || existing?.logoUrl || '/assets/trimix-symbol.png',
       palette: a.palette,
       templateCategory: a.templateCategory,
-      storyTemplateId: existing?.storyTemplateId && req.body?.keepTemplates ? existing.storyTemplateId : a.storyTemplateId,
-      feedTemplateId: existing?.feedTemplateId && req.body?.keepTemplates ? existing.feedTemplateId : a.feedTemplateId,
+      storyTemplateId: existing?.storyTemplateId?.startsWith('custom_') ? existing.storyTemplateId : 'ai-auto',
+      feedTemplateId: existing?.feedTemplateId?.startsWith('custom_') ? existing.feedTemplateId : 'ai-auto',
+      customTopic: req.body?.customTopic !== undefined ? String(req.body.customTopic || '').trim() : (existing?.customTopic || ''),
       contentAngles: sanitizeContentAngles(req.body?.contentAngles || existing?.contentAngles || a.contentAngles),
       contentCustomPrompt: req.body?.contentCustomPrompt !== undefined ? String(req.body.contentCustomPrompt || '') : (existing?.contentCustomPrompt || ''),
       products: a.products || [],
@@ -996,6 +985,7 @@ app.post('/api/jobs/run', (req, res) => {
       targets = ['instagram', 'facebook'],
       dayOffset = 0,
       productIndex = null,
+      customTopic = '',
       storyTemplateId,
       feedTemplateId,
       templateCategory
@@ -1007,6 +997,7 @@ app.post('/api/jobs/run', (req, res) => {
       targets,
       dayOffset,
       productIndex,
+      customTopic: String(customTopic || '').trim(),
       storyTemplateId,
       feedTemplateId,
       templateCategory,

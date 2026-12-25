@@ -21,8 +21,9 @@ const { listPlans, getPlan, assertPlanAllowsAction, recommendPlanForSelection } 
 const { registerUser, loginUser, activatePlanForUser, deleteUserAccount, upsertGoogleUser, upsertAppleUser } = require('../src/auth/userStore');
 const { verifyMercadoPagoSignature, parseExternalReference } = require('../src/billing/mercadoPago');
 const { analyzeConnectedPage, extractDeepInsights, extractProductsFromHtml, discoverCandidateWebUrls } = require('../src/analyzer/pageAnalyzer');
-const { buildCreativeHtml, generateTrimixBatch, selectBatchTopics, buildCaption } = require('../src/creative/trimixRenderer');
+const { generateTrimixBatch, selectBatchTopics, buildCaption } = require('../src/creative/trimixRenderer');
 const { TEMPLATE_CATEGORIES, TEMPLATES, buildTemplateThumbnailSvg } = require('../src/creative/templateCatalog');
+const { buildNanoBananaPrompt } = require('../src/creative/nanoBananaEngine');
 const { app } = require('../src/server');
 
 test('AES-256-GCM vault encrypts secrets and never leaks plaintext in summary', () => {
@@ -103,6 +104,16 @@ test('Public User Auth and Page Analyzer isolate tenants and generate tailored t
   assert.equal(admGate.allowVideoReels, true);
   deleteUserAccount(adm.user.id);
 
+  const adm2 = upsertGoogleUser({ googleSub: 'g_admin_test_2', email: 'josselinesepulveda947@gmail.com', name: 'Admin Josseline' });
+  assert.equal(adm2.user.isUnlimited, true);
+  assert.equal(adm2.user.isAdmin, true);
+  assert.equal(adm2.user.subscription.status, 'admin_unlimited');
+  assert.equal(getPlan(adm2.user.planId, adm2.user).isUnlimited, true);
+  const admGate2 = assertPlanAllowsAction(adm2.user, { targets: ['facebook', 'instagram'], mode: 'publish', scheduleRequested: true });
+  assert.equal(admGate2.ok, true);
+  assert.equal(admGate2.allowVideoReels, true);
+  deleteUserAccount(adm2.user.id);
+
   assert.deepEqual(parseExternalReference('usr_1::pro::chk_1'), { userId: 'usr_1', planId: 'pro', checkoutId: 'chk_1' });
   assert.equal(verifyMercadoPagoSignature({ headers: {}, dataId: '123', secret: '' }), true);
 
@@ -117,7 +128,7 @@ test('Public User Auth and Page Analyzer isolate tenants and generate tailored t
   assert.equal(analysis.analyzed.topics.length, 3);
 });
 
-test('Renderer builds pink 3D v2.5 batch (3 Stories + 1 Feed + 1 Reel MP4)', async () => {
+test('Renderer generates 3 Stories + 1 Feed + 1 Reel MP4 via Google Nano Banana engine hook', async () => {
   const outDir = path.join(__dirname, '..', 'data', 'batches', 'unit-test-pink');
   fs.rmSync(outDir, { recursive: true, force: true });
 
@@ -129,16 +140,45 @@ test('Renderer builds pink 3D v2.5 batch (3 Stories + 1 Feed + 1 Reel MP4)', asy
     website: 'studioglow.cl',
     whatsapp: '+56 9 9999 8888',
     palette: 'trimixPink',
+    customTopic: 'Promo 2x1 Manicure Gel este fin de semana',
     topics: [
-      { tag: 'BELLEZA', headline: 'Agenda tu hora', accent: 'en 2 minutos', cards: [{ icon: '💖', title: 'Rápido', desc: 'Online' }] },
-      { tag: 'PROMO', headline: 'Manicure Gel', accent: '2x1 hoy', cards: [{ icon: '✨', title: 'Duración', desc: '3 semanas' }] },
-      { tag: 'VIP', headline: 'Cero esperas', accent: 'en tu visita', cards: [{ icon: '⚡', title: 'Directo', desc: 'WhatsApp' }] }
+      { tag: 'BELLEZA', headline: 'Agenda tu hora', accent: 'en 2 minutos', cards: [{ icon: '💖', title: 'Rápido', desc: 'Online' }] }
     ]
   };
 
-  assert.match(buildCreativeHtml(brand, brand.topics[0], 'story', '', 0), /#ec4899/);
+  // Verificar que el prompt Nano Banana incluya el tema del cliente y las instrucciones de reemplazo de referencia
+  const refPrompt = buildNanoBananaPrompt({
+    brand,
+    topic: { headline: 'Promo 2x1 Manicure Gel', accent: 'solo hoy', ctaLabel: 'AGENDAR' },
+    format: 'story',
+    slideIndex: 0,
+    referenceTemplate: {
+      id: 'custom_demo',
+      name: 'Ref Demo',
+      aiStyleGuide: { originalSubject: 'Hamburguesa clásica con papas', visualStyle: 'Fotografía neón 3D' }
+    },
+    customTopic: brand.customTopic
+  });
+  assert.match(refPrompt, /ELIMINAR Y QUITAR AL 100%/i);
+  assert.match(refPrompt, /Hamburguesa clásica con papas/i);
+  assert.match(refPrompt, /Promo 2x1 Manicure Gel/i);
 
-  const manifest = await generateTrimixBatch({ brand, outDir, batchId: 'unit-test-pink', includeVideo: true });
+  const samplePng = path.join(__dirname, '..', 'docs', 'assets', 'trimix-symbol.png');
+  const calls = [];
+  const manifest = await generateTrimixBatch({
+    brand,
+    outDir,
+    batchId: 'unit-test-pink',
+    includeVideo: true,
+    imageGenerator: async ({ outPath, format, customTopic }) => {
+      calls.push({ format, customTopic });
+      fs.copyFileSync(samplePng, outPath);
+      return { outPath, model: 'gemini-3.1-flash-image-preview' };
+    }
+  });
+  assert.equal(calls.length, 4);
+  assert.equal(manifest.featuredProduct.isCustomTopic, true);
+  assert.equal(manifest.featuredProduct.name, brand.customTopic);
   assert.equal(manifest.stories.length, 3);
   assert.equal(fs.existsSync(manifest.feedFlyer.path), true);
   if (manifest.feedReel) assert.equal(fs.existsSync(manifest.feedReel.path), true);
@@ -274,39 +314,13 @@ test('Official OAuth Vault stores tokens securely, selects pages, and builds sta
   assert.equal(cleared.compatibility.overallStatus, 'pending');
 });
 
-test('60-template catalog (12 categories) renders all archetypes and deep profile insights', async () => {
-  assert.equal(TEMPLATE_CATEGORIES.length, 12);
-  assert.equal(TEMPLATES.length, 60);
+test('Zero built-in templates: only user Mis Templates + Google Nano Banana AI engine', async () => {
+  assert.equal(TEMPLATE_CATEGORIES.length, 1);
+  assert.equal(TEMPLATE_CATEGORIES[0].id, 'mis-templates');
+  assert.equal(TEMPLATES.length, 0);
 
-  const sampleBrand = {
-    id: 'demo-templates',
-    name: 'Apex Fitness Lab',
-    uniqueBadge: 'APEX FITNESS · ENTRENAMIENTO PRO',
-    website: 'apexfit.cl',
-    whatsapp: '+56 9 8888 7777',
-    palette: 'trimixPink'
-  };
-  const sampleTopic = {
-    tag: 'ENTRENAMIENTO PRO',
-    headline: 'Supera tus marcas',
-    accent: 'en 30 días',
-    ctaLabel: 'AGENDA TU CLASE',
-    ctaUrl: 'apexfit.cl',
-    cards: [
-      { icon: '🏋️', title: 'Planes Personalizados', desc: 'Evaluación física completa', tag: 'PRO', time: '60 min' },
-      { icon: '⚡', title: 'Resultados Medibles', desc: 'Seguimiento semanal', tag: 'KPI', time: '100%' },
-      { icon: '🔥', title: 'Primera Clase Gratis', desc: 'Cupos todos los días', tag: 'GRATIS', time: 'HOY' }
-    ]
-  };
-
-  for (const tpl of TEMPLATES) {
-    const htmlStory = buildCreativeHtml(sampleBrand, sampleTopic, 'story', '', 0, tpl.id);
-    const htmlFeed = buildCreativeHtml(sampleBrand, sampleTopic, 'feed', '', 0, tpl.id);
-    assert.match(htmlStory, /<!DOCTYPE html>/i);
-    assert.match(htmlFeed, /<!DOCTYPE html>/i);
-    const svg = buildTemplateThumbnailSvg(tpl, 'story');
-    assert.match(svg, /^<svg /);
-  }
+  const svg = buildTemplateThumbnailSvg({ name: 'Mi Estilo' }, 'story');
+  assert.match(svg, /^<svg /);
 
   const sportInsights = extractDeepInsights({
     name: 'IronBox CrossFit',
@@ -314,17 +328,9 @@ test('60-template catalog (12 categories) renders all archetypes and deep profil
     posts: [{ text: 'Nueva clase de crossfit y fuerza hoy #CrossFitChile #FitnessCL $29.990' }],
     headings: ['Entrena con coaches certificados']
   });
-  assert.equal(sportInsights.recommendedCategory, 'sport');
+  assert.equal(sportInsights.recommendedCategory, 'mis-templates');
   assert.ok(sportInsights.hashtags.includes('#CrossFitChile'));
   assert.ok(sportInsights.offers.length >= 1);
-
-  const saasInsights = extractDeepInsights({
-    name: 'CloudFlow AI',
-    bioText: 'Software SaaS con inteligencia artificial para automatizar ventas y flujos B2B.',
-    posts: [{ text: 'Lanzamiento plataforma automatización IA #SaaS #Startup' }],
-    headings: ['Automatiza tu negocio en la nube']
-  });
-  assert.equal(saasInsights.recommendedCategory, 'startups');
 
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -332,9 +338,9 @@ test('60-template catalog (12 categories) renders all archetypes and deep profil
     const port = server.address().port;
     const catRes = await fetch(`http://127.0.0.1:${port}/api/templates`).then((r) => r.json());
     assert.equal(catRes.ok, true);
-    assert.ok(catRes.total >= 60);
-    assert.equal(catRes.categories.length, 13);
+    assert.equal(catRes.categories.length, 1);
     assert.equal(catRes.categories[0].id, 'mis-templates');
+    assert.equal(catRes.aiEngine.provider, 'google_nano_banana');
 
     const angRes = await fetch(`http://127.0.0.1:${port}/api/content-angles`).then((r) => r.json());
     assert.equal(angRes.ok, true);
@@ -345,32 +351,24 @@ test('60-template catalog (12 categories) renders all archetypes and deep profil
     if (fs.existsSync(samplePng)) {
       const fd = new FormData();
       fd.append('name', 'Mi Template Test');
-      fd.append('styleMode', 'custom_reference');
       fd.append('image', new Blob([fs.readFileSync(samplePng)], { type: 'image/png' }), 'ref.png');
       const customRes = await fetch(`http://127.0.0.1:${port}/api/templates/custom`, { method: 'POST', body: fd }).then((r) => r.json());
       assert.equal(customRes.ok, true);
       assert.equal(customRes.template.category, 'mis-templates');
       assert.equal(customRes.template.isCustom, true);
+      assert.match(customRes.template.referenceImageUrl, /\/api\/custom-templates\/image\//);
 
       const customPrev = await fetch(`http://127.0.0.1:${port}/api/templates/${customRes.template.id}/preview?format=story`);
       assert.equal(customPrev.status, 200);
-      assert.match(await customPrev.text(), /<!DOCTYPE html>/i);
+      assert.match(await customPrev.text(), /GOOGLE NANO BANANA/i);
 
       const delCustom = await fetch(`http://127.0.0.1:${port}/api/templates/custom/${customRes.template.id}`, { method: 'DELETE' }).then((r) => r.json());
       assert.equal(delCustom.ok, true);
     }
 
-    const sportRes = await fetch(`http://127.0.0.1:${port}/api/templates?category=sport`).then((r) => r.json());
-    assert.equal(sportRes.total, 5);
-
-    const thumb = await fetch(`http://127.0.0.1:${port}/api/templates/sport-kinetic-volt/thumb.svg?format=story`);
+    const thumb = await fetch(`http://127.0.0.1:${port}/api/templates/ai-auto/thumb.svg?format=story`);
     assert.equal(thumb.status, 200);
     assert.match(thumb.headers.get('content-type') || '', /image\/svg\+xml/);
-
-    const prev = await fetch(`http://127.0.0.1:${port}/api/templates/startup-linear-bento/preview?format=feed`);
-    assert.equal(prev.status, 200);
-    const prevHtml = await prev.text();
-    assert.match(prevHtml, /<!DOCTYPE html>/i);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

@@ -25,9 +25,10 @@ function defaultBrands(ownerId = 'guest') {
       whatsapp: '+56 9 0000 0000',
       logoUrl: '/assets/trimix-symbol.png',
       palette: 'nycCoral',
-      templateCategory: 'energeticos',
-      storyTemplateId: 'energetic-trimix-3d',
-      feedTemplateId: 'energetic-trimix-3d',
+      templateCategory: 'mis-templates',
+      storyTemplateId: 'ai-auto',
+      feedTemplateId: 'ai-auto',
+      customTopic: '',
       contentAngles: ['detallar_pedido', 'como_solicitar', 'beneficios_diferenciales'],
       contentCustomPrompt: '',
       products: [],
@@ -244,6 +245,7 @@ function startTrimixBatchJob({
   targets = ['facebook', 'instagram'],
   dayOffset = 0,
   productIndex = null,
+  customTopic = '',
   storyTemplateId,
   feedTemplateId,
   templateCategory,
@@ -256,7 +258,8 @@ function startTrimixBatchJob({
     ...rawBrand,
     ...(templateCategory ? { templateCategory } : {}),
     ...(storyTemplateId ? { storyTemplateId } : {}),
-    ...(feedTemplateId ? { feedTemplateId } : {})
+    ...(feedTemplateId ? { feedTemplateId } : {}),
+    ...(customTopic ? { customTopic } : {})
   };
 
   const user = ownerId !== 'guest' ? getUserById(ownerId) : { id: 'guest', planId: 'trial', usage: { month: new Date().toISOString().slice(0, 7), batches: 0 } };
@@ -308,6 +311,7 @@ function startTrimixBatchJob({
         batchId: jobId,
         dayOffset,
         productIndex,
+        customTopic,
         includeVideo: Boolean(gate.allowVideoReels),
         onProgress: appendLog
       });
@@ -406,7 +410,7 @@ function startDailyScheduler() {
         const ownerId = brand.ownerId || 'guest';
         if (ownerId === 'guest') continue;
         const user = getUserById(ownerId);
-        const plan = getPlan(user?.planId || 'trial');
+        const plan = getPlan(user?.planId || 'trial', user);
         if (!plan.allowAutoSchedule) continue;
         const { dateKey, hm } = getLocalClock(sc.timezone || 'America/Santiago');
         if (hm === sc.time && sc.lastRunDate !== dateKey) {
