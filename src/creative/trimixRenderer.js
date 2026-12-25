@@ -326,19 +326,34 @@ function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story') {
   });
 }
 
+async function waitForFlyerReady(page, timeoutMs = 3000) {
+  await page.evaluate(async (ms) => {
+    const wait3d = new Promise((resolve) => {
+      if (window.__TRIMIX_3D_READY__) return resolve();
+      const t0 = Date.now();
+      const iv = setInterval(() => {
+        if (window.__TRIMIX_3D_READY__ || Date.now() - t0 > ms) {
+          clearInterval(iv);
+          resolve();
+        }
+      }, 25);
+    });
+    const waitFonts = document.fonts ? document.fonts.ready.catch(() => {}) : Promise.resolve();
+    await Promise.race([
+      Promise.all([wait3d, waitFonts]),
+      new Promise((r) => setTimeout(r, ms))
+    ]);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  }, timeoutMs);
+}
+
 async function renderHtmlToJpegWithPage(page, { html, outPath, width, height }) {
   await page.setViewportSize({ width, height });
-  await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 25000 });
-  // Esperar brevemente fuentes web si están disponibles (sin bloquear en entornos offline)
-  await page.evaluate(async () => {
-    try {
-      await Promise.race([
-        document.fonts?.ready,
-        new Promise((r) => setTimeout(r, 1400))
-      ]);
-    } catch {}
+  await page.setContent(html, { waitUntil: 'networkidle', timeout: 25000 }).catch(async () => {
+    await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 25000 });
   });
-  await page.screenshot({ path: outPath, type: 'jpeg', quality: 92 });
+  await waitForFlyerReady(page, 3000);
+  await page.screenshot({ path: outPath, type: 'jpeg', quality: 93 });
   return outPath;
 }
 
@@ -606,19 +621,7 @@ function renderTemplateThumbnailJpeg(tpl, outPath) {
     fs.mkdirSync(path.dirname(outPath), { recursive: true });
     const logoDataUri = await resolveLogoDataUri(path.join(__dirname, '..', '..', 'docs', 'assets', 'trimix-symbol.png'));
     const sampleBrand = { name: 'Trimix Studio', website: 'trimix.cl', whatsapp: '+56 9 1234 5678' };
-    const sampleTopic = {
-      tag: tpl.badge || 'DESTACADO HOY',
-      headline: tpl.name.split(' ').slice(0, 2).join(' '),
-      accent: 'Promo especial',
-      productPrice: '$19.990',
-      detailDescription: 'Diseño profesional listo para Instagram y Facebook con tu marca y tus productos.',
-      ctaLabel: 'SOLICITAR AHORA',
-      cards: [
-        { title: 'Listo en segundos', desc: 'Adaptado a tu negocio automáticamente' },
-        { title: 'Alta conversión', desc: 'Textos claros y diseño editorial' },
-        { title: '3 Historias + Reel', desc: 'Publicación directa en redes' }
-      ]
-    };
+    const sampleTopic = buildSampleTopicForTemplate(tpl);
     const html = buildHtmlFlyer({
       brand: sampleBrand,
       topic: sampleTopic,
@@ -628,15 +631,13 @@ function renderTemplateThumbnailJpeg(tpl, outPath) {
       logoDataUri
     });
     const browser = await getSharedThumbBrowser();
-    const page = await browser.newPage({ viewport: { width: 1080, height: 1350 }, deviceScaleFactor: 0.42 });
+    const page = await browser.newPage({ viewport: { width: 1080, height: 1350 }, deviceScaleFactor: 0.48 });
     try {
-      await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 25000 });
-      await page.evaluate(async () => {
-        try {
-          await Promise.race([document.fonts?.ready, new Promise((r) => setTimeout(r, 1200))]);
-        } catch {}
+      await page.setContent(html, { waitUntil: 'networkidle', timeout: 25000 }).catch(async () => {
+        await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 25000 });
       });
-      await page.screenshot({ path: outPath, type: 'jpeg', quality: 86 });
+      await waitForFlyerReady(page, 2800);
+      await page.screenshot({ path: outPath, type: 'jpeg', quality: 90 });
     } finally {
       await page.close().catch(() => {});
       scheduleThumbBrowserClose();
@@ -648,12 +649,46 @@ function renderTemplateThumbnailJpeg(tpl, outPath) {
   return next;
 }
 
+function buildSampleTopicForTemplate(tpl) {
+  const presets = {
+    'bolt-saas-glow': { headline: 'De una idea', accent: 'a tu marca en segundos', ctaLabel: 'Comenzar gratis', productName: 'sitio web profesional' },
+    'buzz-social-proof': { headline: 'Pierdes clientes por', accent: 'responder lento', ctaLabel: 'AGENDA UNA DEMO', productName: 'respuesta automática' },
+    'signpost-choice-3d': { headline: 'Tú eliges', accent: 'qué dirección tomar', ctaLabel: 'Pruébalo hoy', productName: 'servicio express' },
+    'roulette-wheel-3d': { headline: 'Ya sabes', accent: 'qué te conviene', ctaLabel: 'EMPIEZA HOY', productName: 'Tu servicio Pro' },
+    'super-sale-bolt': { headline: 'SUPER', accent: 'OFERTA', productPrice: '50% OFF', ctaLabel: '50% OFF' },
+    'ultimate-sale-neon': { headline: 'ULTIMATE', accent: 'Sale', ctaLabel: 'VER OFERTA' },
+    'gold-stage-3d': { headline: 'GRAN', accent: 'LANZAMIENTO', productPrice: '$19.990', ctaLabel: 'RESERVA HOY' },
+    'fluzzz-chrome-knot': { headline: 'NUEVA', accent: 'EDICIÓN PRO', productPrice: '$19.990', ctaLabel: 'VER MÁS' },
+    'abstract-3d-coil': { headline: 'IMPACTO', accent: 'NUEVA COLECCIÓN', ctaLabel: 'SOLO ESTA SEMANA' },
+    'fluid-aqua-3d': { headline: 'CREA TU', accent: 'MARCA', ctaLabel: 'VER MÁS' },
+    'trimix-y2k-3d': { headline: 'VISUAL', accent: 'BUENA ENERGÍA SIEMPRE', ctaLabel: 'VER MÁS' },
+    'chrome-3d-pink': { headline: 'CREA TU', accent: 'ESTILO 3D', productPrice: 'ACCESO HOY', ctaLabel: 'VER MÁS' },
+    'gradient-liquid-bf': { headline: 'OFERTA', accent: 'ESPECIAL', productPrice: 'HASTA 50% OFF', ctaLabel: 'HASTA 50% OFF' }
+  };
+  const preset = presets[tpl?.id] || {};
+  return {
+    tag: tpl?.badge || 'DESTACADO HOY',
+    headline: preset.headline || tpl?.name?.split(' ').slice(0, 2).join(' ') || 'Tu Marca',
+    accent: preset.accent || 'Diseño exclusivo',
+    productName: preset.productName || 'tu producto estrella',
+    productPrice: preset.productPrice || '$19.990',
+    detailDescription: 'Diseño profesional listo para publicar automáticamente en Instagram y Facebook con tu marca.',
+    ctaLabel: preset.ctaLabel || 'SOLICITAR AHORA',
+    cards: [
+      { title: 'Atención en minutos', desc: 'Respuesta clara y directa 24/7', time: '1 min' },
+      { title: 'Calidad garantizada', desc: 'Resultados consistentes siempre', time: '2 min' },
+      { title: 'Entrega digital', desc: 'Sin trámites ni demoras', time: 'HOY' }
+    ]
+  };
+}
+
 module.exports = {
   PALETTES,
   detectChromiumExecutable,
   detectFfmpegPath,
   resolveLogoDataUri,
   selectBatchTopics,
+  buildSampleTopicForTemplate,
   buildTemplateInfoPreviewHtml,
   buildCaption,
   generateTrimixBatch,
