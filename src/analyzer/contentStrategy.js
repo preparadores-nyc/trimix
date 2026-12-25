@@ -130,22 +130,136 @@ function buildCustomTopicProduct(brand, customTopic) {
   };
 }
 
+function getLocalDateKey(tz = 'America/Santiago', dayOffset = 0) {
+  const target = new Date(Date.now() + Number(dayOffset || 0) * 86400000);
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz || 'America/Santiago',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(target);
+  } catch {
+    return target.toISOString().slice(0, 10);
+  }
+}
+
+function diffCalendarDays(startDateStr, targetDateStr) {
+  const s = Date.parse(`${String(startDateStr || '').slice(0, 10)}T12:00:00Z`);
+  const t = Date.parse(`${String(targetDateStr || '').slice(0, 10)}T12:00:00Z`);
+  if (!Number.isFinite(s) || !Number.isFinite(t)) return 0;
+  return Math.round((t - s) / 86400000);
+}
+
 /**
  * Rota automáticamente entre los productos identificados de la página:
- * cada día del calendario habla de un producto distinto.
+ * cada día del calendario habla de un producto distinto, respetando el orden
+ * y las fijaciones por fecha configuradas por el usuario en `calendarConfig`.
  */
-function pickProductForDay(brand, dayOffset = 0) {
-  const products = Array.isArray(brand?.products) && brand.products.length ? brand.products : [];
-  if (!products.length) return null;
-  const daySeed = Math.floor(Date.now() / 86400000) + Number(dayOffset || 0);
-  const productIndex = Math.abs(daySeed) % products.length;
-  const nextIndex = (productIndex + 1) % products.length;
+function pickProductForDay(brand, dayOffset = 0, explicitProductIndex = null) {
+  const allProducts = Array.isArray(brand?.products) && brand.products.length ? brand.products : [];
+  if (!allProducts.length) return null;
+
+  const cal = brand?.calendarConfig || {};
+  const disabledSet = new Set(Array.isArray(cal.disabledProductIds) ? cal.disabledProductIds : []);
+  const activeProducts = allProducts.filter((p) => !disabledSet.has(p.id));
+  const pool = activeProducts.length ? activeProducts : allProducts;
+
+  if (explicitProductIndex !== null && explicitProductIndex !== undefined && Number.isFinite(Number(explicitProductIndex))) {
+    const idx = ((Math.floor(Number(explicitProductIndex)) % allProducts.length) + allProducts.length) % allProducts.length;
+    const nextIdx = (idx + 1) % allProducts.length;
+    return {
+      product: allProducts[idx],
+      productIndex: idx,
+      totalProducts: allProducts.length,
+      nextProduct: allProducts[nextIdx] || allProducts[0],
+      isOverride: false,
+      targetDate: getLocalDateKey(brand?.schedule?.timezone || 'America/Santiago', dayOffset)
+    };
+  }
+
+  const tz = brand?.schedule?.timezone || 'America/Santiago';
+  const targetDate = getLocalDateKey(tz, dayOffset);
+  const overrides = (cal.dateOverrides && typeof cal.dateOverrides === 'object') ? cal.dateOverrides : {};
+
+  if (overrides[targetDate]) {
+    const ovIdx = allProducts.findIndex((p) => p.id === overrides[targetDate]);
+    if (ovIdx >= 0) {
+      const nextDate = getLocalDateKey(tz, Number(dayOffset || 0) + 1);
+      const nextOvIdx = overrides[nextDate] ? allProducts.findIndex((p) => p.id === overrides[nextDate]) : -1;
+      const fallbackNext = pool[(pool.findIndex((p) => p.id === allProducts[ovIdx].id) + 1) % pool.length] || pool[0];
+      return {
+        product: allProducts[ovIdx],
+        productIndex: ovIdx,
+        totalProducts: allProducts.length,
+        nextProduct: nextOvIdx >= 0 ? allProducts[nextOvIdx] : fallbackNext,
+        isOverride: true,
+        targetDate
+      };
+    }
+  }
+
+  let poolIdx = 0;
+  if (cal.startDate && /^\d{4}-\d{2}-\d{2}$/.test(String(cal.startDate))) {
+    const delta = diffCalendarDays(cal.startDate, targetDate);
+    poolIdx = ((delta % pool.length) + pool.length) % pool.length;
+  } else {
+    const daySeed = Math.floor(Date.now() / 86400000) + Number(dayOffset || 0);
+    poolIdx = Math.abs(daySeed) % pool.length;
+  }
+
+  const chosen = pool[poolIdx];
+  const nextChosen = pool[(poolIdx + 1) % pool.length] || chosen;
+  const realIndex = Math.max(0, allProducts.findIndex((p) => p.id === chosen.id));
+
   return {
-    product: products[productIndex],
-    productIndex,
-    totalProducts: products.length,
-    nextProduct: products[nextIndex] || products[0]
+    product: chosen,
+    productIndex: realIndex,
+    totalProducts: allProducts.length,
+    nextProduct: nextChosen,
+    isOverride: false,
+    targetDate
   };
+}
+
+/**
+ * Genera el calendario diario de lanzamientos para los próximos N días de una página.
+ */
+function buildProductCalendar(brand, days = 14) {
+  const safeDays = Math.max(1, Math.min(31, Number(days || 14)));
+  const tz = brand?.schedule?.timezone || 'America/Santiago';
+  const scheduledTime = brand?.schedule?.time || '11:00';
+  const scheduleEnabled = Boolean(brand?.schedule?.enabled);
+  const out = [];
+
+  for (let d = 0; d < safeDays; d++) {
+    const picked = pickProductForDay(brand, d);
+    const dateKey = getLocalDateKey(tz, d);
+    const dt = new Date(`${dateKey}T12:00:00Z`);
+    const weekday = new Intl.DateTimeFormat('es-CL', { weekday: 'short', timeZone: 'UTC' }).format(dt).replace(/\.$/, '');
+    const dayLabel = new Intl.DateTimeFormat('es-CL', { day: '2-digit', month: 'short', timeZone: 'UTC' }).format(dt).replace(/\.$/, '');
+    out.push({
+      dayOffset: d,
+      date: dateKey,
+      weekday: weekday.charAt(0).toUpperCase() + weekday.slice(1),
+      dayLabel,
+      isToday: d === 0,
+      isTomorrow: d === 1,
+      scheduledTime,
+      scheduleEnabled,
+      isOverride: Boolean(picked?.isOverride),
+      productIndex: picked ? picked.productIndex : -1,
+      product: picked?.product
+        ? {
+            id: picked.product.id,
+            name: picked.product.name,
+            price: picked.product.price || '',
+            source: picked.product.source || 'detected'
+          }
+        : null
+    });
+  }
+  return out;
 }
 
 function buildTopicForAngle({ brand, product, angleId, customInstruction = '', slotIndex = 0 }) {
@@ -157,8 +271,11 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
     .replace(/\/+$/, '');
   const wa = String(brand?.whatsapp || '').trim();
   const price = String(product?.price || brand?.deepProfile?.offers?.[0] || '').trim();
+  const pdfSummary = Array.isArray(brand?.businessDocs) && brand.businessDocs.length
+    ? brand.businessDocs.map((d) => d.businessSummary).filter(Boolean).join(' ')
+    : '';
   const summary = truncateClean(
-    product?.description || product?.summary || brand?.deepProfile?.summary || `Conoce ${prodName} de ${brandName}: atención rápida, transparente y profesional.`,
+    product?.description || product?.summary || pdfSummary || brand?.deepProfile?.summary || `Conoce ${prodName} de ${brandName}: atención rápida, transparente y profesional.`,
     145
   );
   const features = Array.isArray(product?.features) && product.features.length
@@ -362,7 +479,7 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
  * Construye los 3 temas de Historias + 1 tema Feed completo para el tema elegido por el cliente
  * o el producto del día, respetando exactamente los ángulos seleccionados por el usuario.
  */
-function buildDailyBatchForBrand(brand, dayOffset = 0, customTopicOverride = '') {
+function buildDailyBatchForBrand(brand, dayOffset = 0, customTopicOverride = '', explicitProductIndex = null) {
   const angles = sanitizeContentAngles(brand?.contentAngles);
   const customInstruction = String(brand?.contentCustomPrompt || '').trim();
   const explicitTopic = String(customTopicOverride || brand?.customTopic || '').trim();
@@ -387,24 +504,20 @@ function buildDailyBatchForBrand(brand, dayOffset = 0, customTopicOverride = '')
     };
   }
 
-  const picked = pickProductForDay(brand, dayOffset);
+  const picked = pickProductForDay(brand, dayOffset, explicitProductIndex);
 
   if (!picked) {
     return null;
   }
 
-  // Aseguramos 3 ángulos variados para las 3 historias diarias (combinando los elegidos por el usuario)
   const storyAngles = [];
   for (let i = 0; i < 3; i++) {
     storyAngles.push(angles[i % angles.length]);
   }
-  // Si el usuario eligió solo 1 ángulo (ej. "como_solicitar"), las 3 historias siguen ese enfoque con distintas variaciones,
-  // pero si eligió 2 o más, cada historia cubre uno de sus ángulos seleccionados.
   const storyTopics = storyAngles.map((angleId, i) =>
     buildTopicForAngle({ brand, product: picked.product, angleId, customInstruction, slotIndex: i })
   );
 
-  // El Flyer Feed 4:5 siempre integra el detalle completo del producto + cómo pedirlo
   const primaryAngle = angles.includes('detallar_pedido') ? 'detallar_pedido' : angles[0];
   const feedBase = buildTopicForAngle({ brand, product: picked.product, angleId: primaryAngle, customInstruction, slotIndex: 99 });
   if (angles.includes('como_solicitar') && primaryAngle !== 'como_solicitar') {
@@ -435,7 +548,10 @@ module.exports = {
   CONTENT_ANGLE_OPTIONS,
   DEFAULT_CONTENT_ANGLES,
   sanitizeContentAngles,
+  getLocalDateKey,
+  diffCalendarDays,
   pickProductForDay,
+  buildProductCalendar,
   buildCustomTopicProduct,
   buildTopicForAngle,
   buildDailyBatchForBrand

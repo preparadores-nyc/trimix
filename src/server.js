@@ -34,7 +34,14 @@ const { listPlans, getPlan, recommendPlanForSelection, assertPlanAllowsAction } 
 const userStore = require('./auth/userStore');
 const mercadoPago = require('./billing/mercadoPago');
 const { analyzeConnectedPage } = require('./analyzer/pageAnalyzer');
-const { CONTENT_ANGLE_OPTIONS, sanitizeContentAngles } = require('./analyzer/contentStrategy');
+const {
+  CONTENT_ANGLE_OPTIONS,
+  sanitizeContentAngles,
+  getLocalDateKey,
+  buildProductCalendar,
+  buildDailyBatchForBrand
+} = require('./analyzer/contentStrategy');
+const { parseBusinessPdfFile } = require('./analyzer/pdfCatalogParser');
 const { renderBrandKitAsset, buildTemplateInfoPreviewHtml, renderTemplateThumbnailJpeg } = require('./creative/trimixRenderer');
 const { getAiEngineStatus } = require('./creative/nanoBananaEngine');
 const {
@@ -56,8 +63,10 @@ app.set('trust proxy', 1);
 
 const PORT = Number(process.env.PORT || 3600);
 const LOGOS_DIR = path.join(DATA_DIR, 'logos');
+const BRAND_PDFS_DIR = path.join(DATA_DIR, 'brand-pdfs');
 const DOCS_DIR = path.join(__dirname, '..', 'docs');
 fs.mkdirSync(LOGOS_DIR, { recursive: true });
+fs.mkdirSync(BRAND_PDFS_DIR, { recursive: true });
 
 const MP_ACCESS_TOKEN = String(process.env.MP_ACCESS_TOKEN || '').trim();
 const MP_WEBHOOK_SECRET = String(process.env.MP_WEBHOOK_SECRET || '').trim();
@@ -125,6 +134,26 @@ const uploadTemplateRef = multer({
     }
   }),
   limits: { fileSize: 8 * 1024 * 1024 }
+});
+
+const uploadBrandPdf = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, BRAND_PDFS_DIR),
+    filename: (req, file, cb) => {
+      const safeBrand = String(req.params.brandId || 'marca').replace(/[^a-z0-9_-]/gi, '_').slice(0, 32);
+      const base = path.basename(file.originalname || 'catalogo.pdf', path.extname(file.originalname || '.pdf'))
+        .replace(/[^a-z0-9_-]/gi, '_')
+        .slice(0, 36) || 'catalogo';
+      cb(null, `${safeBrand}-${Date.now()}-${base}.pdf`);
+    }
+  }),
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const okMime = /pdf/i.test(file.mimetype || '') || ext === '.pdf';
+    if (!okMime) return cb(new Error('Solo se permiten archivos en formato PDF (.pdf).'));
+    cb(null, true);
+  },
+  limits: { fileSize: 15 * 1024 * 1024 }
 });
 
 app.get('/health', (_req, res) => {
@@ -482,12 +511,13 @@ app.get('/api/content-angles', (_req, res) => {
   res.json({ ok: true, options: CONTENT_ANGLE_OPTIONS });
 });
 
-// Catálogo de 22 Plantillas HTML+Canvas 3D Pro (100% Gratis vía Playwright) + Mis Templates
+// Catálogo de 22 Plantillas HTML+Canvas 3D Pro (100% Gratis vía Playwright) + Mis Templates por página
 app.get('/api/templates', (req, res) => {
   const actor = resolveActor(req);
   const category = String(req.query.category || '').trim();
   const q = String(req.query.q || '').trim();
-  const templates = listTemplates({ category, q, ownerId: actor.ownerId });
+  const brandId = String(req.query.brandId || '').trim() || null;
+  const templates = listTemplates({ category, q, ownerId: actor.ownerId, brandId });
   res.json({
     ok: true,
     total: templates.length,
@@ -497,7 +527,7 @@ app.get('/api/templates', (req, res) => {
       primaryModel: 'Trimix HTML Pro 3D (100% Gratis)',
       templatesCount: 22
     },
-    categories: listCategories(actor.ownerId),
+    categories: listCategories(actor.ownerId, brandId),
     templates
   });
 });
@@ -506,8 +536,10 @@ app.post('/api/templates/custom', uploadTemplateRef.single('image'), async (req,
   try {
     const actor = resolveActor(req);
     if (!req.file) return res.status(400).json({ ok: false, error: 'Sube una imagen de referencia (PNG, JPG o WEBP).' });
+    const brandId = String(req.body?.brandId || '').trim();
     const tpl = await createCustomTemplateFromImage({
       ownerId: actor.ownerId,
+      brandId,
       name: req.body?.name || 'Mi Estilo de Flyer',
       imagePath: req.file.path,
       fileName: path.basename(req.file.path)
@@ -579,7 +611,7 @@ app.get('/api/templates/:templateId/preview', async (req, res) => {
   }
 });
 
-// Analizador profundo de perfil, web y catálogo de productos conectado (Meta OAuth + Web multi-página)
+// Analizador profundo de perfil, web (navegación real Playwright), PDFs y catálogo de productos
 app.post('/api/analyzer', async (req, res) => {
   try {
     const actor = resolveActor(req);
@@ -587,6 +619,15 @@ app.post('/api/analyzer', async (req, res) => {
     const existing = getBrand(brandId, actor.ownerId);
     const analysis = await analyzeConnectedPage({ ...(req.body || {}), brandId, existingBrand: existing });
     const a = analysis.analyzed;
+    const keepCustomLogo = Boolean(existing?.logoCustom && existing?.logoUrl);
+    const nextLogoUrl = keepCustomLogo
+      ? existing.logoUrl
+      : (a.logoUrl || existing?.logoUrl || '/assets/trimix-symbol.png');
+    const prevCal = existing?.calendarConfig || {};
+    const nextCal = {
+      ...prevCal,
+      startDate: prevCal.startDate || getLocalDateKey(existing?.schedule?.timezone || 'America/Santiago', 0)
+    };
     const saved = upsertBrand({
       id: brandId,
       name: a.name,
@@ -595,7 +636,8 @@ app.post('/api/analyzer', async (req, res) => {
       pillWin: a.pillWin,
       website: a.website,
       whatsapp: a.whatsapp,
-      logoUrl: a.logoUrl || existing?.logoUrl || '/assets/trimix-symbol.png',
+      logoUrl: nextLogoUrl,
+      logoCustom: keepCustomLogo,
       palette: a.palette,
       templateCategory: a.templateCategory,
       storyTemplateId: existing?.storyTemplateId && existing.storyTemplateId !== 'ai-auto' ? existing.storyTemplateId : 'glass-pink',
@@ -603,6 +645,8 @@ app.post('/api/analyzer', async (req, res) => {
       customTopic: req.body?.customTopic !== undefined ? String(req.body.customTopic || '').trim() : (existing?.customTopic || ''),
       contentAngles: sanitizeContentAngles(req.body?.contentAngles || existing?.contentAngles || a.contentAngles),
       contentCustomPrompt: req.body?.contentCustomPrompt !== undefined ? String(req.body.contentCustomPrompt || '') : (existing?.contentCustomPrompt || ''),
+      businessDocs: existing?.businessDocs || [],
+      calendarConfig: nextCal,
       products: a.products || [],
       deepProfile: a.deepProfile,
       topics: a.topics
@@ -610,18 +654,20 @@ app.post('/api/analyzer', async (req, res) => {
     res.json({
       ok: true,
       analyzed: a,
-      brand: { ...saved, credentials: getBrandCredentialSummary(saved.id, { includeOwnerHandles: !actor.isGuest }) }
+      brand: { ...saved, credentials: getBrandCredentialSummary(saved.id, { includeOwnerHandles: !actor.isGuest }) },
+      calendar: buildProductCalendar(saved, 14)
     });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
   }
 });
 
-// Marcas del usuario
+// Marcas del usuario (cada página con su propia configuración aislada: logo, horario, PDFs, productos y calendario)
 app.get('/api/brands', (req, res) => {
   const actor = resolveActor(req);
   const brands = listBrands(actor.ownerId).map((b) => ({
     ...b,
+    calendar: buildProductCalendar(b, 14),
     credentials: getBrandCredentialSummary(b.id, { includeOwnerHandles: !actor.isGuest })
   }));
   res.json({ ok: true, brands, plan: getPlan(actor.user.planId, actor.user) });
@@ -729,9 +775,266 @@ app.post('/api/brands/:brandId/logo', uploadLogo.single('logo'), (req, res) => {
   const brand = getBrand(req.params.brandId, actor.ownerId);
   if (!brand) return res.status(404).json({ ok: false, error: 'Marca no encontrada' });
   if (!req.file) return res.status(400).json({ ok: false, error: 'Logo requerido' });
-  const logoPublic = `/api/logos/${path.basename(req.file.path)}`;
-  const updated = upsertBrand({ id: brand.id, logoUrl: req.file.path }, actor.ownerId);
-  res.json({ ok: true, brand: updated, logoPath: logoPublic });
+  const logoPublic = `/api/logos/${encodeURIComponent(path.basename(req.file.path))}`;
+  const updated = upsertBrand({ id: brand.id, logoUrl: logoPublic, logoCustom: true }, actor.ownerId);
+  res.json({
+    ok: true,
+    brand: { ...updated, credentials: getBrandCredentialSummary(updated.id, { includeOwnerHandles: !actor.isGuest }) },
+    logoUrl: logoPublic,
+    logoPath: logoPublic
+  });
+});
+
+app.delete('/api/brands/:brandId/logo', (req, res) => {
+  const actor = resolveActor(req);
+  const brand = getBrand(req.params.brandId, actor.ownerId);
+  if (!brand) return res.status(404).json({ ok: false, error: 'Marca no encontrada' });
+  const updated = upsertBrand({ id: brand.id, logoUrl: '/assets/trimix-symbol.png', logoCustom: false }, actor.ownerId);
+  res.json({
+    ok: true,
+    brand: { ...updated, credentials: getBrandCredentialSummary(updated.id, { includeOwnerHandles: !actor.isGuest }) }
+  });
+});
+
+// Documentos PDF de negocio / catálogo de productos guardados por página
+app.post('/api/brands/:brandId/pdf', (req, res) => {
+  uploadBrandPdf.single('pdf')(req, res, async (uploadErr) => {
+    if (uploadErr) {
+      return res.status(400).json({ ok: false, error: uploadErr.message || 'Error subiendo PDF.' });
+    }
+    try {
+      const actor = resolveActor(req);
+      const brand = getBrand(req.params.brandId, actor.ownerId);
+      if (!brand) {
+        if (req.file?.path && fs.existsSync(req.file.path)) try { fs.unlinkSync(req.file.path); } catch {}
+        return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+      }
+      if (!req.file) {
+        return res.status(400).json({ ok: false, error: 'Sube un archivo PDF con tus productos o descripción del negocio.' });
+      }
+
+      const parsedDoc = await parseBusinessPdfFile(req.file.path, req.file.originalname || 'catalogo.pdf');
+      const docRecord = {
+        id: parsedDoc.id,
+        fileName: parsedDoc.fileName,
+        storedFileName: parsedDoc.storedFileName,
+        numPages: parsedDoc.numPages,
+        textLength: parsedDoc.textLength,
+        uploadedAt: parsedDoc.uploadedAt,
+        businessSummary: parsedDoc.businessSummary,
+        rawTextExcerpt: parsedDoc.rawTextExcerpt,
+        detectedWebsite: parsedDoc.detectedWebsite,
+        detectedWhatsapp: parsedDoc.detectedWhatsapp,
+        offers: parsedDoc.offers,
+        productsCount: parsedDoc.products.length,
+        products: parsedDoc.products
+      };
+
+      const prevDocs = Array.isArray(brand.businessDocs) ? brand.businessDocs : [];
+      const nextDocs = [docRecord, ...prevDocs].slice(0, 8);
+
+      const prevProducts = Array.isArray(brand.products) ? brand.products : [];
+      const byKey = new Map();
+      const normKey = (name) => String(name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+      for (const p of prevProducts) {
+        const k = normKey(p.name);
+        if (k) byKey.set(k, { ...p });
+      }
+      let addedCount = 0;
+      const mergedList = [...byKey.values()];
+      for (const pdfP of parsedDoc.products) {
+        const k = normKey(pdfP.name);
+        if (!k) continue;
+        if (byKey.has(k)) {
+          const ex = byKey.get(k);
+          if (pdfP.description && pdfP.description.length > (ex.description || '').length) {
+            ex.description = pdfP.description;
+            ex.summary = pdfP.summary || pdfP.description.slice(0, 140);
+          }
+          if (pdfP.price && !ex.price) ex.price = pdfP.price;
+          if (Array.isArray(pdfP.features) && pdfP.features.length) {
+            ex.features = [...new Set([...(ex.features || []), ...pdfP.features])].slice(0, 4);
+          }
+          if (!ex.sourceDocId) ex.sourceDocId = docRecord.id;
+        } else {
+          const item = {
+            ...pdfP,
+            ctaUrl: pdfP.ctaUrl || brand.website || parsedDoc.detectedWebsite || ''
+          };
+          byKey.set(k, item);
+          mergedList.push(item);
+          addedCount += 1;
+        }
+      }
+
+      const tz = brand.schedule?.timezone || 'America/Santiago';
+      const nextCal = {
+        ...(brand.calendarConfig || {}),
+        startDate: brand.calendarConfig?.startDate || getLocalDateKey(tz, 0)
+      };
+
+      const prevDp = brand.deepProfile || {};
+      const nextSources = [...new Set([...(prevDp.sources || []), 'pdf_catalog'])];
+      const nextDeepProfile = {
+        ...prevDp,
+        analyzedAt: new Date().toISOString(),
+        sources: nextSources,
+        pdfDocsCount: nextDocs.length,
+        productsCount: mergedList.length,
+        summary: prevDp.summary || parsedDoc.businessSummary || '',
+        offers: [...new Set([...(prevDp.offers || []), ...(parsedDoc.offers || [])])].slice(0, 8)
+      };
+
+      const draftBrand = {
+        ...brand,
+        website: (brand.website && brand.website !== 'tumarca.cl') ? brand.website : (parsedDoc.detectedWebsite || brand.website),
+        whatsapp: (brand.whatsapp && brand.whatsapp !== '+56 9 0000 0000') ? brand.whatsapp : (parsedDoc.detectedWhatsapp || brand.whatsapp),
+        businessDocs: nextDocs,
+        products: mergedList,
+        calendarConfig: nextCal,
+        deepProfile: nextDeepProfile
+      };
+      const batch = buildDailyBatchForBrand(draftBrand, 0);
+      const updated = upsertBrand({
+        id: brand.id,
+        website: draftBrand.website,
+        whatsapp: draftBrand.whatsapp,
+        businessDocs: nextDocs,
+        products: mergedList,
+        calendarConfig: nextCal,
+        deepProfile: nextDeepProfile,
+        ...(batch?.storyTopics?.length ? { topics: batch.storyTopics } : {})
+      }, actor.ownerId);
+
+      return res.status(201).json({
+        ok: true,
+        doc: {
+          id: docRecord.id,
+          fileName: docRecord.fileName,
+          numPages: docRecord.numPages,
+          productsCount: docRecord.productsCount,
+          addedProductsCount: addedCount,
+          businessSummary: docRecord.businessSummary,
+          uploadedAt: docRecord.uploadedAt
+        },
+        brand: { ...updated, credentials: getBrandCredentialSummary(updated.id, { includeOwnerHandles: !actor.isGuest }) },
+        calendar: buildProductCalendar(updated, 14)
+      });
+    } catch (err) {
+      if (req.file?.path && fs.existsSync(req.file.path)) try { fs.unlinkSync(req.file.path); } catch {}
+      return res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+});
+
+app.delete('/api/brands/:brandId/pdf/:docId', (req, res) => {
+  const actor = resolveActor(req);
+  const brand = getBrand(req.params.brandId, actor.ownerId);
+  if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+  const docs = Array.isArray(brand.businessDocs) ? brand.businessDocs : [];
+  const target = docs.find((d) => d.id === req.params.docId);
+  if (!target) return res.status(404).json({ ok: false, error: 'Documento PDF no encontrado.' });
+
+  if (target.storedFileName) {
+    const fp = path.join(BRAND_PDFS_DIR, path.basename(target.storedFileName));
+    if (fs.existsSync(fp)) try { fs.unlinkSync(fp); } catch {}
+  }
+
+  const nextDocs = docs.filter((d) => d.id !== req.params.docId);
+  const nextProducts = (Array.isArray(brand.products) ? brand.products : []).filter(
+    (p) => !(p.source === 'pdf_catalog' && p.sourceDocId === req.params.docId)
+  );
+  const nextDeepProfile = {
+    ...(brand.deepProfile || {}),
+    pdfDocsCount: nextDocs.length,
+    productsCount: nextProducts.length
+  };
+  const updated = upsertBrand({
+    id: brand.id,
+    businessDocs: nextDocs,
+    products: nextProducts,
+    deepProfile: nextDeepProfile
+  }, actor.ownerId);
+  res.json({
+    ok: true,
+    brand: { ...updated, credentials: getBrandCredentialSummary(updated.id, { includeOwnerHandles: !actor.isGuest }) },
+    calendar: buildProductCalendar(updated, 14)
+  });
+});
+
+// Calendario y organizador del orden diario de productos/flyers por página
+app.get('/api/brands/:brandId/calendar', (req, res) => {
+  const actor = resolveActor(req);
+  const brand = getBrand(req.params.brandId, actor.ownerId);
+  if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+  const days = Math.max(7, Math.min(31, Number(req.query.days || 14)));
+  res.json({
+    ok: true,
+    brandId: brand.id,
+    schedule: brand.schedule,
+    calendarConfig: brand.calendarConfig,
+    products: brand.products || [],
+    calendar: buildProductCalendar(brand, days)
+  });
+});
+
+app.put('/api/brands/:brandId/products/order', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+
+    const tz = brand.schedule?.timezone || 'America/Santiago';
+    const todayKey = getLocalDateKey(tz, 0);
+
+    let nextProducts = Array.isArray(brand.products) ? brand.products : [];
+    if (Array.isArray(req.body?.products)) {
+      nextProducts = req.body.products;
+    } else if (Array.isArray(req.body?.productIds)) {
+      const byId = new Map(nextProducts.map((p) => [String(p.id), p]));
+      const ordered = [];
+      for (const pid of req.body.productIds) {
+        const found = byId.get(String(pid));
+        if (found) {
+          ordered.push(found);
+          byId.delete(String(pid));
+        }
+      }
+      for (const rest of byId.values()) ordered.push(rest);
+      nextProducts = ordered;
+    }
+
+    const prevCal = brand.calendarConfig || {};
+    const incomingCal = (req.body?.calendarConfig && typeof req.body.calendarConfig === 'object') ? req.body.calendarConfig : {};
+    const nextCal = {
+      startDate: req.body?.resetStartToday
+        ? todayKey
+        : (incomingCal.startDate !== undefined ? incomingCal.startDate : (prevCal.startDate || todayKey)),
+      disabledProductIds: Array.isArray(incomingCal.disabledProductIds)
+        ? incomingCal.disabledProductIds
+        : (Array.isArray(prevCal.disabledProductIds) ? prevCal.disabledProductIds : []),
+      dateOverrides: (incomingCal.dateOverrides && typeof incomingCal.dateOverrides === 'object')
+        ? incomingCal.dateOverrides
+        : (prevCal.dateOverrides || {})
+    };
+
+    const draft = { ...brand, products: nextProducts, calendarConfig: nextCal };
+    const batch = buildDailyBatchForBrand(draft, 0);
+    const updated = upsertBrand({
+      id: brand.id,
+      products: nextProducts,
+      calendarConfig: nextCal,
+      ...(batch?.storyTopics?.length ? { topics: batch.storyTopics } : {})
+    }, actor.ownerId);
+
+    res.json({
+      ok: true,
+      brand: { ...updated, credentials: getBrandCredentialSummary(updated.id, { includeOwnerHandles: !actor.isGuest }) },
+      calendar: buildProductCalendar(updated, 14)
+    });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
 });
 
 app.get('/api/logos/:file', (req, res) => {
@@ -1004,7 +1307,7 @@ app.post('/api/brands/:brandId/schedule', (req, res) => {
       targets
     }
   }, actor.ownerId);
-  res.json({ ok: true, schedule: updated.schedule });
+  res.json({ ok: true, schedule: updated.schedule, calendar: buildProductCalendar(updated, 14) });
 });
 
 app.post('/api/jobs/run', (req, res) => {
@@ -1043,7 +1346,8 @@ app.post('/api/jobs/run', (req, res) => {
 
 app.get('/api/jobs', (req, res) => {
   const actor = resolveActor(req);
-  res.json({ ok: true, jobs: listJobs(actor.ownerId, 25) });
+  const brandId = String(req.query.brandId || '').trim() || null;
+  res.json({ ok: true, jobs: listJobs(actor.ownerId, 25, brandId) });
 });
 
 app.get('/api/jobs/:jobId', (req, res) => {

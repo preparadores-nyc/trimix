@@ -301,8 +301,8 @@ function getTemplateById(id, ownerId = null) {
   return found ? enrichTemplate(found) : null;
 }
 
-function listCategories(ownerId = 'guest') {
-  const customCount = ownerId ? listCustomTemplates(ownerId).length : 0;
+function listCategories(ownerId = 'guest', brandId = null) {
+  const customCount = ownerId ? listCustomTemplates(ownerId, brandId).length : 0;
   return TEMPLATE_CATEGORIES.map((cat) => ({
     ...cat,
     count: cat.id === 'mis-templates'
@@ -311,8 +311,8 @@ function listCategories(ownerId = 'guest') {
   }));
 }
 
-function listTemplates({ category = '', q = '', ownerId = 'guest' } = {}) {
-  const customs = ownerId ? listCustomTemplates(ownerId).map((c) => enrichTemplate({ ...c, isCustom: true, category: 'mis-templates' })) : [];
+function listTemplates({ category = '', q = '', ownerId = 'guest', brandId = null } = {}) {
+  const customs = ownerId ? listCustomTemplates(ownerId, brandId).map((c) => enrichTemplate({ ...c, isCustom: true, category: 'mis-templates' })) : [];
   let items = [...TEMPLATES.map(enrichTemplate), ...customs];
 
   if (category && category !== 'all') {

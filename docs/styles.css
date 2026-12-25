@@ -75,6 +75,21 @@ body {
   margin-bottom: 6px;
   letter-spacing: 0.02em;
 }
+.workspace-select-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sidebar-brand-thumb {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  object-fit: cover;
+  background: #ffffff;
+  border: 1px solid var(--hairline-strong);
+  flex-shrink: 0;
+}
+.workspace-select-wrap { flex: 1; min-width: 0; }
 .workspace-select-wrap select {
   width: 100%;
   font: inherit;
@@ -87,6 +102,14 @@ body {
   padding: 8px 10px;
   outline: none;
   cursor: pointer;
+}
+.sidebar-workspace-meta {
+  margin-top: 7px;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .workspace-select-wrap select:focus {
   border-color: var(--pink);
@@ -861,12 +884,237 @@ input:focus, select:focus, textarea:focus {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 14px;
-  border-radius: 10px;
+  padding: 11px 14px;
+  border-radius: 11px;
   background: var(--surface-tint);
   font-size: 13px;
+  transition: background .14s ease, transform .14s ease, opacity .14s ease;
 }
 .rotation-row.today { background: var(--pink-wash); }
+.rotation-row.paused { opacity: 0.56; }
+.rotation-row.dragging { opacity: 0.45; }
+.rotation-row.drag-over { box-shadow: inset 0 2px 0 var(--pink); }
+.rot-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.drag-handle {
+  cursor: grab;
+  color: #94a3b8;
+  font-size: 14px;
+  line-height: 1;
+  user-select: none;
+  padding: 2px 4px;
+}
+.drag-handle:active { cursor: grabbing; }
+.rot-order-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.rotation-row.today .rot-order-num {
+  background: var(--grad-brand);
+  color: #ffffff;
+}
+.rot-info { min-width: 0; }
+.rot-info strong {
+  display: block;
+  font-size: 13.5px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rot-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.rot-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.mini-move-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: none;
+  background: #ffffff;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background .12s ease, color .12s ease;
+}
+.mini-move-btn:hover:not(:disabled) { background: var(--pink-wash); color: var(--pink-deep); }
+.mini-move-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+.sub-h4 {
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* CALENDARIO VISUAL DE LANZAMIENTOS DIARIOS */
+.calendar-launch-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 860px) {
+  .calendar-launch-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.cal-day-cell {
+  padding: 11px 10px;
+  border-radius: 12px;
+  background: var(--surface-tint);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 118px;
+}
+.cal-day-cell.today {
+  background: linear-gradient(155deg, rgba(236, 72, 153, 0.14) 0%, rgba(139, 92, 246, 0.08) 100%);
+}
+.cal-day-cell.override {
+  box-shadow: inset 0 0 0 1.5px rgba(236, 72, 153, 0.38);
+}
+.cal-day-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.cal-day-cell.today .cal-day-head { color: var(--pink-deep); }
+.cal-day-prod {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  line-height: 1.35;
+  flex: 1;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.cal-day-select {
+  width: 100%;
+  font-size: 11px !important;
+  padding: 4px 6px !important;
+  border-radius: 7px !important;
+  background: rgba(255, 255, 255, 0.9) !important;
+  color: var(--ink-soft) !important;
+}
+
+/* LOGO GUARDADO POR PÁGINA Y PDFs */
+.logo-saved-strip {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--surface-tint);
+}
+.logo-preview-frame {
+  width: 76px;
+  height: 76px;
+  border-radius: 16px;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
+}
+.logo-preview-frame img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.logo-saved-meta { flex: 1; min-width: 220px; }
+
+.pdf-docs-list {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pdf-doc-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 15px;
+  border-radius: 11px;
+  background: var(--surface-tint);
+}
+.pdf-doc-row strong { font-size: 13.5px; color: var(--ink); display: block; }
+.pdf-doc-row span { font-size: 12px; color: var(--muted); display: block; margin-top: 2px; line-height: 1.45; }
+
+.page-row-brand-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.page-row-logo {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  object-fit: contain;
+  background: #ffffff;
+  flex-shrink: 0;
+  padding: 3px;
+}
+.page-jobs-strip {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.job-pill-btn {
+  border: none;
+  background: var(--surface-tint);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 9px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: background .14s ease;
+}
+.job-pill-btn:hover { background: var(--surface-hover); }
+.job-pill-btn.active { background: var(--pink-wash); color: var(--pink-deep); }
 
 /* ========================================================================= */
 /* STEP 4: STYLE CHOICE & MIS TEMPLATES                                      */

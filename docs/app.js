@@ -7,7 +7,10 @@ let plansList = [];
 let currentUser = null;
 let currentPlan = null;
 let brands = [];
-let activeBrandId = '';
+let activeBrandId = localStorage.getItem('trimix_active_brand_id') || '';
+let lastRenderedBrandId = '';
+let activeBrandJobs = [];
+let dragProdIndex = -1;
 let selectedCheckoutPlanId = 'pro';
 let currentJobId = null;
 let pollTimer = null;
@@ -194,6 +197,22 @@ function updateAiEngineUi() {
   }
 }
 
+function resolveLogoSrc(brand) {
+  const raw = String(brand?.logoUrl || '').trim();
+  if (!raw) return `${API_BASE}/assets/trimix-symbol.png`;
+  if (/^(https?:|data:)/i.test(raw)) return raw;
+  return `${API_BASE}${raw.startsWith('/') ? '' : '/'}${raw}`;
+}
+
+function getTodayProductFromBrand(b) {
+  const cal = Array.isArray(b?.calendar) ? b.calendar : [];
+  if (cal[0]?.product?.name) return cal[0].product;
+  const prods = Array.isArray(b?.products) ? b.products : [];
+  if (!prods.length) return null;
+  const daySeed = Math.floor(Date.now() / 86400000);
+  return prods[Math.abs(daySeed) % prods.length];
+}
+
 function updateLaunchSummary() {
   const b = getActiveBrandObj();
   if (!b) return;
@@ -211,19 +230,19 @@ function updateLaunchSummary() {
     topicLabel = customTopicVal;
   } else if (focusVal !== 'auto' && prods[Number(focusVal)]) {
     topicLabel = prods[Number(focusVal)].name;
-  } else if (prods.length) {
-    const daySeed = Math.floor(Date.now() / 86400000);
-    const todayP = prods[Math.abs(daySeed) % prods.length];
-    topicLabel = `Hoy: ${todayP.name}`;
+  } else {
+    const todayP = getTodayProductFromBrand(b);
+    if (todayP?.name) topicLabel = `Hoy: ${todayP.name}`;
   }
   if ($('sumTopicName')) $('sumTopicName').textContent = topicLabel;
 }
 
-async function loadMyTemplatesAndAngles(force = false) {
+async function loadMyTemplatesAndAngles(force = false, brandId = null) {
   if (!force && contentAngleOptions.length && myTemplates) return;
   try {
+    const qs = brandId ? `?brandId=${encodeURIComponent(brandId)}` : '';
     const [res, angRes] = await Promise.all([
-      api('/api/templates'),
+      api(`/api/templates${qs}`),
       contentAngleOptions.length ? Promise.resolve({ options: contentAngleOptions }) : api('/api/content-angles').catch(() => ({ options: [] }))
     ]);
     myTemplates = Array.isArray(res.templates) ? res.templates : [];
@@ -233,6 +252,16 @@ async function loadMyTemplatesAndAngles(force = false) {
       contentAngleOptions = angRes.options;
     }
   } catch {}
+}
+
+function sourceLabelSpanish(src) {
+  const s = String(src || '').toLowerCase();
+  if (s.includes('pdf')) return 'PDF';
+  if (s.includes('playwright')) return 'Playwright';
+  if (s.includes('manual')) return 'Manual';
+  if (s.includes('facebook') || s.includes('instagram') || s.includes('meta')) return 'FB/IG';
+  if (s.includes('web')) return 'Web';
+  return 'Auto';
 }
 
 // =========================================================================
@@ -258,19 +287,25 @@ function renderMultiPagesPanel() {
         ? '<span class="badge warn">Solo Facebook</span>'
         : '<span class="badge">Pendiente de conexión</span>';
     const prodsCount = Array.isArray(b.products) ? b.products.length : 0;
-    const styleName = resolveStyleName(b);
+    const docsCount = Array.isArray(b.businessDocs) ? b.businessDocs.length : 0;
+    const schedTxt = b.schedule?.enabled ? `Auto ${b.schedule.time || '11:00'}` : 'Manual';
+    const logoSrc = resolveLogoSrc(b);
 
     return `
       <div class="page-row ${isAct ? 'active' : ''}">
-        <div class="page-row-info">
-          <strong>${escHtml(fbName)}</strong>
-          <span>${igHandle ? `${escHtml(igHandle)} · ` : ''}${prodsCount} productos · ${escHtml(styleName)}</span>
+        <div class="page-row-brand-wrap">
+          <img src="${escHtml(logoSrc)}" alt="${escHtml(fbName)}" class="page-row-logo" />
+          <div class="page-row-info">
+            <strong>${escHtml(fbName)}</strong>
+            <span>${igHandle ? `${escHtml(igHandle)} · ` : ''}${prodsCount} productos${docsCount ? ` · ${docsCount} PDF` : ''} · ${escHtml(schedTxt)}</span>
+          </div>
         </div>
         <div class="inline-actions">
           ${statusBadge}
           <button type="button" class="${isAct ? 'btn-primary' : 'btn-subtle'} btn-sm" data-mp-select="${escHtml(b.id)}">
-            ${isAct ? 'Seleccionada' : 'Seleccionar'}
+            ${isAct ? 'Trabajando aquí' : 'Abrir página'}
           </button>
+          ${brands.length > 1 ? `<button type="button" class="text-btn danger" data-mp-delete="${escHtml(b.id)}" title="Eliminar esta página">✕</button>` : ''}
         </div>
       </div>
     `;
@@ -278,8 +313,82 @@ function renderMultiPagesPanel() {
 
   list.querySelectorAll('[data-mp-select]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      activeBrandId = btn.dataset.mpSelect;
-      refreshSessionAndBrands();
+      switchActiveBrand(btn.dataset.mpSelect);
+    });
+  });
+  list.querySelectorAll('[data-mp-delete]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('¿Eliminar este espacio de página y su configuración?')) return;
+      try {
+        await api(`/api/brands/${encodeURIComponent(btn.dataset.mpDelete)}`, { method: 'DELETE' });
+        if (activeBrandId === btn.dataset.mpDelete) {
+          activeBrandId = '';
+          localStorage.removeItem('trimix_active_brand_id');
+        }
+        await refreshSessionAndBrands();
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  });
+}
+
+function renderSavedLogoPanel(b) {
+  const img = $('savedLogoPreview');
+  const badge = $('savedLogoBadge');
+  const hint = $('savedLogoHint');
+  const resetBtn = $('btnResetLogo');
+  const logoSrc = resolveLogoSrc(b);
+
+  if (img) img.src = `${logoSrc}${logoSrc.includes('?') ? '&' : '?'}v=${Date.now()}`;
+  if ($('sidebarBrandLogo')) $('sidebarBrandLogo').src = logoSrc;
+  if ($('savedLogoTitle')) $('savedLogoTitle').textContent = `Logo de ${b.name || 'esta página'}`;
+  if (badge) {
+    badge.textContent = b.logoCustom ? 'Guardado en esta página' : 'Logo automático / defecto';
+    badge.className = `badge ${b.logoCustom ? 'ok' : ''}`;
+  }
+  if (hint) {
+    hint.textContent = b.logoCustom
+      ? `Este logo está guardado exclusivamente para "${b.name}" y no se mezclará con otras páginas.`
+      : 'Sube un PNG o JPG; quedará guardado permanentemente solo en esta página.';
+  }
+  if (resetBtn) resetBtn.style.display = b.logoCustom ? 'inline-flex' : 'none';
+}
+
+function renderBrandPdfList(b) {
+  const wrap = $('brandPdfList');
+  const badge = $('brandPdfCountBadge');
+  const docs = Array.isArray(b?.businessDocs) ? b.businessDocs : [];
+  if (badge) {
+    badge.textContent = `${docs.length} PDF${docs.length === 1 ? '' : 's'}`;
+    badge.className = `badge ${docs.length ? 'ok' : ''}`;
+  }
+  if (!wrap) return;
+  if (!docs.length) {
+    wrap.innerHTML = '<p class="muted-sub" style="margin-top:4px;">Aún no has cargado ningún PDF para esta página. Sube tu catálogo o documento de servicios para mayor precisión.</p>';
+    return;
+  }
+  wrap.innerHTML = docs.map((d) => `
+    <div class="pdf-doc-row">
+      <div style="flex:1;min-width:200px;">
+        <strong>📄 ${escHtml(d.fileName || 'catalogo.pdf')}</strong>
+        <span>${Number(d.numPages || 1)} pág. · ${Number(d.productsCount || 0)} productos extraídos · Subido el ${new Date(d.uploadedAt || Date.now()).toLocaleDateString('es-CL')}</span>
+        ${d.businessSummary ? `<span style="margin-top:4px;color:var(--ink-soft);">${escHtml(d.businessSummary.slice(0, 200))}${d.businessSummary.length > 200 ? '…' : ''}</span>` : ''}
+      </div>
+      <button type="button" class="text-btn danger" data-del-pdf="${escHtml(d.id)}">Quitar PDF</button>
+    </div>
+  `).join('');
+
+  wrap.querySelectorAll('[data-del-pdf]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('¿Quitar este PDF y sus productos exclusivos de esta página?')) return;
+      try {
+        await api(`/api/brands/${encodeURIComponent(activeBrandId)}/pdf/${encodeURIComponent(btn.dataset.delPdf)}`, { method: 'DELETE' });
+        if ($('brandPdfMsg')) $('brandPdfMsg').textContent = 'PDF eliminado de esta página.';
+        await refreshSessionAndBrands();
+      } catch (err) {
+        if ($('brandPdfMsg')) $('brandPdfMsg').textContent = err.message;
+      }
     });
   });
 }
@@ -292,14 +401,29 @@ function renderDeepProfileBox(b) {
   const prods = Array.isArray(b?.products) ? b.products : [];
 
   if (dp) {
-    const sourcesTxt = (dp.sources || []).length ? dp.sources.join(' · ') : 'Perfil analizado';
+    const engineLabel = dp.crawlEngine === 'playwright_deep'
+      ? `Playwright profundo (${Number(dp.crawledPagesCount || 1)} pág.)`
+      : dp.sources?.includes('facebook_oauth') || dp.sources?.includes('instagram_oauth')
+        ? 'Meta OAuth + Web'
+        : 'Perfil analizado';
+    const crawledUrls = Array.isArray(dp.crawledUrls) ? dp.crawledUrls : [];
+    const postsTxt = dp.postsAnalyzed ? ` · ${dp.postsAnalyzed} posts FB/IG` : '';
+    const pdfTxt = dp.pdfDocsCount ? ` · ${dp.pdfDocsCount} PDF` : '';
+
     box.style.display = 'block';
     box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-        <strong>Resumen detectado de ${escHtml(b.name || 'tu negocio')}</strong>
-        <span class="badge ok">${escHtml(sourcesTxt)} · ${prods.length} productos</span>
+        <strong>Investigación completa de ${escHtml(b.name || 'tu negocio')}</strong>
+        <span class="badge ok">${escHtml(engineLabel)}${escHtml(postsTxt)}${escHtml(pdfTxt)} · ${prods.length} productos</span>
       </div>
       <p class="muted-sub" style="margin-top:6px;">${escHtml(dp.summary || '')}</p>
+      ${dp.tone ? `<div style="margin-top:6px;font-size:12px;color:var(--ink-soft);"><strong>Tono detectado:</strong> ${escHtml(dp.tone)}${dp.offers?.length ? ` · <strong>Ofertas:</strong> ${escHtml(dp.offers.slice(0, 3).join(', '))}` : ''}</div>` : ''}
+      ${crawledUrls.length ? `
+        <details class="minimal-details" style="margin-top:8px;">
+          <summary>Ver ${crawledUrls.length} URL(s) navegadas por Playwright</summary>
+          <ul>${crawledUrls.map((u) => `<li>${escHtml(u)}</li>`).join('')}</ul>
+        </details>
+      ` : ''}
     `;
   } else {
     box.style.display = 'none';
@@ -307,17 +431,19 @@ function renderDeepProfileBox(b) {
 
   if (prodBox) {
     if (prods.length) {
-      const daySeed = Math.floor(Date.now() / 86400000);
-      const todayIdx = Math.abs(daySeed) % prods.length;
+      const todayProd = getTodayProductFromBrand(b);
       prodBox.style.display = 'block';
       prodBox.innerHTML = `
-        <strong style="font-size:13px;display:block;">Productos detectados (${prods.length}) — rotación automática de uno por día</strong>
+        <strong style="font-size:13px;display:block;">Productos detectados en esta página (${prods.length}) — organízalos en el Paso 3</strong>
         <div class="chips-flow">
-          ${prods.slice(0, 14).map((p, i) => `
-            <span class="soft-chip ${i === todayIdx ? 'highlight' : ''}">
-              ${i === todayIdx ? 'Hoy · ' : ''}${escHtml(p.name)}${p.price ? ` (${escHtml(p.price)})` : ''}
-            </span>
-          `).join('')}
+          ${prods.slice(0, 14).map((p) => {
+            const isToday = todayProd && todayProd.id === p.id;
+            return `
+              <span class="soft-chip ${isToday ? 'highlight' : ''}">
+                ${isToday ? 'Hoy · ' : ''}${escHtml(p.name)}${p.price ? ` (${escHtml(p.price)})` : ''}
+              </span>
+            `;
+          }).join('')}
           ${prods.length > 14 ? `<span class="soft-chip">+${prods.length - 14} más</span>` : ''}
         </div>
       `;
@@ -325,6 +451,87 @@ function renderDeepProfileBox(b) {
       prodBox.style.display = 'none';
     }
   }
+}
+
+async function saveBrandProductOrder(nextProducts, extra = {}) {
+  if (!activeBrandId) return;
+  if ($('orderSaveMsg')) $('orderSaveMsg').textContent = 'Guardando orden del calendario...';
+  try {
+    const res = await api(`/api/brands/${encodeURIComponent(activeBrandId)}/products/order`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        products: nextProducts,
+        ...extra
+      })
+    });
+    const idx = brands.findIndex((x) => x.id === activeBrandId);
+    if (idx >= 0 && res.brand) {
+      brands[idx] = { ...res.brand, calendar: res.calendar || [] };
+    }
+    const fresh = getActiveBrandObj();
+    renderContentAndTopicTab(fresh);
+    renderDeepProfileBox(fresh);
+    updateLaunchSummary();
+    if ($('orderSaveMsg')) $('orderSaveMsg').textContent = 'Orden y calendario guardados para esta página.';
+  } catch (err) {
+    if ($('orderSaveMsg')) $('orderSaveMsg').textContent = err.message;
+  }
+}
+
+function renderProductCalendarGrid(b) {
+  const grid = $('productCalendarGrid');
+  if (!grid) return;
+  const cal = Array.isArray(b?.calendar) ? b.calendar : [];
+  const prods = Array.isArray(b?.products) ? b.products : [];
+  const overrides = b?.calendarConfig?.dateOverrides || {};
+
+  if ($('calendarScheduleHint')) {
+    const sc = b?.schedule || {};
+    $('calendarScheduleHint').textContent = sc.enabled
+      ? `Publicación automática activa todos los días a las ${sc.time || '11:00'} hrs para "${b.name}". Haz clic en cualquier día para fijar un producto específico.`
+      : `Modo manual (horario sugerido ${sc.time || '11:00'} hrs). Cada día avanza al siguiente producto de tu lista; puedes fijar cualquier fecha manualmente.`;
+  }
+
+  if (!prods.length || !cal.length) {
+    grid.innerHTML = '<div class="empty-state-clean" style="grid-column:1/-1;">Analiza tu página, sube un PDF o agrega productos para ver el calendario diario de lanzamientos.</div>';
+    return;
+  }
+
+  grid.innerHTML = cal.slice(0, 14).map((day) => {
+    const ovProdId = overrides[day.date] || '';
+    const dayTag = day.isToday ? 'HOY' : day.isTomorrow ? 'MAÑANA' : day.weekday;
+    return `
+      <div class="cal-day-cell ${day.isToday ? 'today' : ''} ${day.isOverride ? 'override' : ''}">
+        <div class="cal-day-head">
+          <span>${escHtml(dayTag)} · ${escHtml(day.dayLabel)}</span>
+          <span>${escHtml(day.scheduledTime || '11:00')}</span>
+        </div>
+        <div class="cal-day-prod" title="${escHtml(day.product?.name || '')}">${escHtml(day.product?.name || 'Sin producto')}</div>
+        <select class="cal-day-select" data-cal-date="${escHtml(day.date)}" aria-label="Producto para ${escHtml(day.date)}">
+          <option value="">Auto (secuencia)</option>
+          ${prods.map((p, idx) => `<option value="${escHtml(p.id)}" ${ovProdId === p.id ? 'selected' : ''}>${idx + 1}. ${escHtml(p.name.slice(0, 26))}</option>`).join('')}
+        </select>
+      </div>
+    `;
+  }).join('');
+
+  grid.querySelectorAll('[data-cal-date]').forEach((selEl) => {
+    selEl.addEventListener('change', async () => {
+      const dateKey = selEl.dataset.calDate;
+      const val = selEl.value;
+      const curBrand = getActiveBrandObj();
+      if (!curBrand) return;
+      const nextOverrides = { ...(curBrand.calendarConfig?.dateOverrides || {}) };
+      if (val) nextOverrides[dateKey] = val;
+      else delete nextOverrides[dateKey];
+      await saveBrandProductOrder(curBrand.products || [], {
+        calendarConfig: {
+          ...(curBrand.calendarConfig || {}),
+          dateOverrides: nextOverrides
+        }
+      });
+    });
+  });
 }
 
 function renderContentAndTopicTab(b) {
@@ -361,50 +568,143 @@ function renderContentAndTopicTab(b) {
   }
 
   const prods = Array.isArray(b.products) ? b.products : [];
-  const daySeed = Math.floor(Date.now() / 86400000);
-  const todayIdx = prods.length ? Math.abs(daySeed) % prods.length : 0;
-  const nextIdx = prods.length > 1 ? (todayIdx + 1) % prods.length : 0;
+  const cal = Array.isArray(b.calendar) ? b.calendar : [];
+  const disabledSet = new Set(Array.isArray(b.calendarConfig?.disabledProductIds) ? b.calendarConfig.disabledProductIds : []);
+  const todayProd = getTodayProductFromBrand(b);
+
+  const nextDateByProdId = new Map();
+  for (const day of cal) {
+    if (day?.product?.id && !nextDateByProdId.has(day.product.id)) {
+      nextDateByProdId.set(day.product.id, day);
+    }
+  }
 
   if (sel) {
     const prevVal = sel.value || 'auto';
-    const todayP = prods[todayIdx];
     sel.innerHTML = [
-      `<option value="auto">Automático — hoy: ${escHtml(todayP?.name || 'rotación diaria')}</option>`,
+      `<option value="auto">Automático — hoy: ${escHtml(todayProd?.name || 'rotación diaria')}</option>`,
       ...prods.map((p, i) => `<option value="${i}">${i + 1}. ${escHtml(p.name)}${p.price ? ` (${escHtml(p.price)})` : ''}</option>`)
     ].join('');
     if ([...sel.options].some((o) => o.value === prevVal)) sel.value = prevVal;
+    else sel.value = 'auto';
   }
 
   if (rotBox) {
     if (!prods.length) {
-      rotBox.innerHTML = '<p class="muted-sub">Aún no hay productos cargados. Analiza tu página en el Paso 2 o agrega uno manualmente abajo.</p>';
+      rotBox.innerHTML = '<p class="muted-sub">Aún no hay productos cargados en esta página. Investiga tu página con Playwright o sube un PDF en el Paso 2, o agrega uno manualmente abajo.</p>';
     } else {
       rotBox.innerHTML = prods.map((p, i) => {
-        const isToday = i === todayIdx;
-        const isNext = prods.length > 1 && i === nextIdx;
+        const isPaused = disabledSet.has(p.id);
+        const nextDay = nextDateByProdId.get(p.id);
+        const isToday = !isPaused && todayProd && todayProd.id === p.id;
+        const whenBadge = isPaused
+          ? '<span class="badge">Pausado</span>'
+          : isToday
+            ? '<span class="badge ok">Hoy</span>'
+            : nextDay?.isTomorrow
+              ? '<span class="badge warn">Mañana</span>'
+              : nextDay
+                ? `<span class="badge">${escHtml(nextDay.weekday)} ${escHtml(nextDay.dayLabel)}</span>`
+                : '';
+
         return `
-          <div class="rotation-row ${isToday ? 'today' : ''}">
-            <div>
-              <strong>${i + 1}. ${escHtml(p.name)}</strong>
-              ${p.price ? `<span class="accent-text" style="margin-left:6px;font-weight:600;">${escHtml(p.price)}</span>` : ''}
+          <div class="rotation-row ${isToday ? 'today' : ''} ${isPaused ? 'paused' : ''}" draggable="true" data-prod-idx="${i}">
+            <div class="rot-left">
+              <span class="drag-handle" title="Arrastra para reordenar">⋮⋮</span>
+              <span class="rot-order-num">${i + 1}</span>
+              <div class="rot-info">
+                <strong>${escHtml(p.name)}</strong>
+                <div class="rot-meta">
+                  <span class="badge">${escHtml(sourceLabelSpanish(p.source))}</span>
+                  ${p.price ? `<span class="accent-text" style="font-weight:600;">${escHtml(p.price)}</span>` : ''}
+                  ${whenBadge}
+                </div>
+              </div>
             </div>
-            <div class="inline-actions">
-              ${isToday ? '<span class="badge ok">Hoy</span>' : isNext ? '<span class="badge warn">Mañana</span>' : ''}
+            <div class="rot-controls">
+              <button type="button" class="mini-move-btn" data-move-up="${i}" ${i === 0 ? 'disabled' : ''} title="Subir en el orden">↑</button>
+              <button type="button" class="mini-move-btn" data-move-down="${i}" ${i === prods.length - 1 ? 'disabled' : ''} title="Bajar en el orden">↓</button>
+              <button type="button" class="text-btn" data-toggle-pause="${escHtml(p.id)}" title="${isPaused ? 'Reactivar en el calendario' : 'Pausar temporalmente'}">${isPaused ? 'Activar' : 'Pausar'}</button>
               <button type="button" class="text-btn danger" data-del-prod="${i}">Quitar</button>
             </div>
           </div>
         `;
       }).join('');
+
+      rotBox.querySelectorAll('.rotation-row').forEach((row) => {
+        row.addEventListener('dragstart', (e) => {
+          dragProdIndex = Number(row.dataset.prodIdx);
+          row.classList.add('dragging');
+          if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+        });
+        row.addEventListener('dragend', () => {
+          row.classList.remove('dragging');
+          rotBox.querySelectorAll('.drag-over').forEach((x) => x.classList.remove('drag-over'));
+        });
+        row.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          row.classList.add('drag-over');
+        });
+        row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
+        row.addEventListener('drop', async (e) => {
+          e.preventDefault();
+          row.classList.remove('drag-over');
+          const targetIdx = Number(row.dataset.prodIdx);
+          if (dragProdIndex < 0 || dragProdIndex === targetIdx) return;
+          const reordered = [...prods];
+          const [moved] = reordered.splice(dragProdIndex, 1);
+          reordered.splice(targetIdx, 0, moved);
+          dragProdIndex = -1;
+          await saveBrandProductOrder(reordered, { resetStartToday: true });
+        });
+      });
+
+      rotBox.querySelectorAll('[data-move-up]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const i = Number(btn.dataset.moveUp);
+          if (i <= 0) return;
+          const next = [...prods];
+          [next[i - 1], next[i]] = [next[i], next[i - 1]];
+          await saveBrandProductOrder(next, { resetStartToday: true });
+        });
+      });
+
+      rotBox.querySelectorAll('[data-move-down]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const i = Number(btn.dataset.moveDown);
+          if (i >= prods.length - 1) return;
+          const next = [...prods];
+          [next[i + 1], next[i]] = [next[i], next[i + 1]];
+          await saveBrandProductOrder(next, { resetStartToday: true });
+        });
+      });
+
+      rotBox.querySelectorAll('[data-toggle-pause]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const pid = btn.dataset.togglePause;
+          const nextDisabled = new Set(b.calendarConfig?.disabledProductIds || []);
+          if (nextDisabled.has(pid)) nextDisabled.delete(pid);
+          else nextDisabled.add(pid);
+          await saveBrandProductOrder(prods, {
+            calendarConfig: {
+              ...(b.calendarConfig || {}),
+              disabledProductIds: [...nextDisabled]
+            }
+          });
+        });
+      });
+
       rotBox.querySelectorAll('[data-del-prod]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const idx = Number(btn.dataset.delProd);
           const nextProds = prods.filter((_, i) => i !== idx);
-          await api('/api/brands', { method: 'POST', body: JSON.stringify({ id: activeBrandId, products: nextProds }) });
-          await refreshSessionAndBrands();
+          await saveBrandProductOrder(nextProds);
         });
       });
     }
   }
+
+  renderProductCalendarGrid(b);
 }
 
 async function saveBrandStyleSelection(templateId) {
@@ -462,7 +762,7 @@ function renderMyTemplatesGallery() {
     grid.innerHTML = `
       <div class="empty-state-clean">
         <strong>Sin plantillas en esta categoría</strong>
-        Sube tu propia imagen de referencia abajo o elige cualquiera de las 18 plantillas HTML Pro en "Todas".
+        Sube tu propia imagen de referencia abajo o elige cualquiera de las 22 plantillas HTML Pro en "Todas".
       </div>
     `;
     return;
@@ -505,11 +805,80 @@ function renderMyTemplatesGallery() {
       if (activeTplId === btn.dataset.delCustom) {
         await saveBrandStyleSelection('glass-pink');
       }
-      await loadMyTemplatesAndAngles(true);
+      await loadMyTemplatesAndAngles(true, activeBrandId);
       renderMyTemplatesGallery();
       updateLaunchSummary();
     });
   });
+}
+
+async function loadActiveBrandJobs(brandId) {
+  const histSec = $('pageHistorySection');
+  const histBox = $('pageJobsHistory');
+  if (!brandId) return;
+  try {
+    const res = await api(`/api/jobs?brandId=${encodeURIComponent(brandId)}`);
+    activeBrandJobs = Array.isArray(res.jobs) ? res.jobs.filter((j) => j.mode !== 'test_connection') : [];
+  } catch {
+    activeBrandJobs = [];
+  }
+
+  const withManifest = activeBrandJobs.filter((j) => j.manifest);
+  if (!withManifest.length) {
+    if (histSec) histSec.style.display = 'none';
+    if ($('previewGrid')) $('previewGrid').innerHTML = '';
+    if ($('captionPreviewWrap')) $('captionPreviewWrap').style.display = 'none';
+    if ($('jobStatusLine')) $('jobStatusLine').textContent = 'Aún no hay flyers generados para esta página. Genera tu primera vista previa arriba.';
+    if ($('consoleBox')) $('consoleBox').textContent = 'El progreso en tiempo real aparecerá aquí...';
+    return;
+  }
+
+  const latest = withManifest[0];
+  renderBatchPreviews(latest);
+  if ($('jobStatusLine')) {
+    $('jobStatusLine').textContent = `Último lote de esta página (${new Date(latest.createdAt).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })}).`;
+  }
+  if ($('consoleBox') && Array.isArray(latest.logs) && latest.logs.length) {
+    $('consoleBox').innerHTML = latest.logs.map((l) => `<div>${escHtml(l)}</div>`).join('');
+  }
+
+  if (histSec && histBox) {
+    histSec.style.display = 'block';
+    histBox.innerHTML = withManifest.slice(0, 6).map((j, idx) => {
+      const prodTitle = j.manifest?.featuredProduct?.name || 'Lote';
+      const dt = new Date(j.createdAt).toLocaleDateString('es-CL', { day: '2-digit', month: 'short' });
+      return `
+        <button type="button" class="job-pill-btn ${idx === 0 ? 'active' : ''}" data-open-job="${escHtml(j.id)}">
+          <span>${escHtml(dt)}</span>
+          <strong>${escHtml(prodTitle.slice(0, 26))}</strong>
+        </button>
+      `;
+    }).join('');
+    histBox.querySelectorAll('[data-open-job]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const chosen = withManifest.find((x) => x.id === btn.dataset.openJob);
+        if (!chosen) return;
+        histBox.querySelectorAll('.job-pill-btn').forEach((x) => x.classList.toggle('active', x === btn));
+        renderBatchPreviews(chosen);
+      });
+    });
+  }
+}
+
+function clearTransientPageFeedback() {
+  ['analyzeResult', 'brandPdfMsg', 'brandMsg', 'credsMsg', 'schedMsg', 'orderSaveMsg', 'contentStrategyMsg', 'customTplMsg'].forEach((id) => {
+    if ($(id)) $(id).textContent = '';
+  });
+}
+
+async function switchActiveBrand(newBrandId) {
+  if (!newBrandId) return;
+  clearTimeout(pollTimer);
+  currentJobId = null;
+  activeBrandId = newBrandId;
+  localStorage.setItem('trimix_active_brand_id', newBrandId);
+  clearTransientPageFeedback();
+  await refreshSessionAndBrands();
 }
 
 $('btnUseAiAuto')?.addEventListener('click', () => saveBrandStyleSelection('ai-auto'));
@@ -520,21 +889,27 @@ $('productFocusSelect')?.addEventListener('change', updateLaunchSummary);
 // SESIÓN Y MARCAS
 // =========================================================================
 async function refreshSessionAndBrands() {
-  const [cfgRes, plansRes, me] = await Promise.all([
+  const [cfgRes, plansRes, me, brandsRes] = await Promise.all([
     api('/api/auth/config').catch(() => ({})),
     api('/api/plans').catch(() => ({ plans: [] })),
     api('/api/auth/me'),
-    loadMyTemplatesAndAngles(true)
+    api('/api/brands')
   ]);
   authConfig = cfgRes || {};
   if (cfgRes?.aiEngine) aiEngineStatus = cfgRes.aiEngine;
   plansList = plansRes.plans || [];
   currentUser = me.user;
   currentPlan = me.plan;
+  brands = brandsRes.brands || [];
+  if (!brands.some((b) => b.id === activeBrandId) && brands[0]) {
+    activeBrandId = brands[0].id;
+  }
+  if (activeBrandId) localStorage.setItem('trimix_active_brand_id', activeBrandId);
+
+  await loadMyTemplatesAndAngles(true, activeBrandId);
 
   updateAiEngineUi();
 
-  // Plan solo se muestra dentro de la página "Planes" y en el modal de cuenta
   const planLabel = currentPlan.isUnlimited ? 'Admin Ilimitado' : currentPlan.name;
   if ($('studioPlanChip')) $('studioPlanChip').textContent = planLabel;
 
@@ -572,21 +947,40 @@ async function refreshSessionAndBrands() {
     });
   }
 
-  const res = await api('/api/brands');
-  brands = res.brands || [];
-  if (!brands.some((b) => b.id === activeBrandId) && brands[0]) activeBrandId = brands[0].id;
   $('brandSelect').innerHTML = brands
     .map((b) => `<option value="${b.id}" ${b.id === activeBrandId ? 'selected' : ''}>${escHtml(b.name)}</option>`)
     .join('');
 
   const b = getActiveBrandObj();
   if (b) {
+    const brandSwitched = lastRenderedBrandId !== b.id;
+    lastRenderedBrandId = b.id;
+
     if ($('mName')) $('mName').value = b.name || '';
     if ($('mWeb')) $('mWeb').value = b.website || '';
     if ($('mWa')) $('mWa').value = b.whatsapp || '';
-    if ($('anWa') && !$('anWa').value) $('anWa').value = b.whatsapp || '';
+    if ($('anSource')) $('anSource').value = (b.website && b.website !== 'tumarca.cl') ? b.website : '';
+    if ($('anWa')) $('anWa').value = (b.whatsapp && b.whatsapp !== '+56 9 0000 0000') ? b.whatsapp : '';
     if ($('schedEnabled')) $('schedEnabled').value = String(Boolean(b.schedule?.enabled));
     if ($('schedTime')) $('schedTime').value = b.schedule?.time || '11:00';
+    if ($('schedBrandTitle')) $('schedBrandTitle').textContent = `Publicación automática diaria · ${b.name || 'Esta página'}`;
+
+    const savedTargets = Array.isArray(b.schedule?.targets) && b.schedule.targets.length ? b.schedule.targets : ['instagram', 'facebook'];
+    if ($('chkIg')) {
+      $('chkIg').checked = savedTargets.includes('instagram');
+      $('tile-ig')?.classList.toggle('on', $('chkIg').checked);
+    }
+    if ($('chkFb')) {
+      $('chkFb').checked = savedTargets.includes('facebook');
+      $('tile-fb')?.classList.toggle('on', $('chkFb').checked);
+    }
+
+    if ($('sidebarBrandMeta')) {
+      const scTxt = b.schedule?.enabled ? `Auto ${b.schedule.time || '11:00'}` : 'Manual';
+      const pCount = Array.isArray(b.products) ? b.products.length : 0;
+      const dCount = Array.isArray(b.businessDocs) ? b.businessDocs.length : 0;
+      $('sidebarBrandMeta').textContent = `${scTxt} · ${pCount} prod.${dCount ? ` · ${dCount} PDF` : ''}`;
+    }
 
     const c = b.credentials || {};
     if ($('connBadgesRow')) {
@@ -659,11 +1053,16 @@ async function refreshSessionAndBrands() {
     }
 
     renderMultiPagesPanel();
+    renderSavedLogoPanel(b);
+    renderBrandPdfList(b);
     renderDeepProfileBox(b);
     renderContentAndTopicTab(b);
     renderMyTemplatesGallery();
     updateSidebarStepCompletion(b);
     updateLaunchSummary();
+    if (brandSwitched || !currentJobId) {
+      await loadActiveBrandJobs(b.id);
+    }
   }
 }
 
@@ -675,8 +1074,7 @@ $('btnAddPageWorkspace')?.addEventListener('click', async () => {
   if (!name) return;
   try {
     const res = await api('/api/brands', { method: 'POST', body: JSON.stringify({ name }) });
-    activeBrandId = res.brand.id;
-    await refreshSessionAndBrands();
+    await switchActiveBrand(res.brand.id);
     $('credsMsg').textContent = `Espacio "${res.brand.name}" creado. Ahora conecta su cuenta Meta.`;
   } catch (err) {
     alert(err.message);
@@ -754,11 +1152,67 @@ $('btnAddProductManual')?.addEventListener('click', async () => {
       source: 'manual'
     }
   ];
-  await api('/api/brands', { method: 'POST', body: JSON.stringify({ id: activeBrandId, products: nextProds }) });
+  await saveBrandProductOrder(nextProds);
   if ($('newProdName')) $('newProdName').value = '';
   if ($('newProdPrice')) $('newProdPrice').value = '';
   if ($('newProdDesc')) $('newProdDesc').value = '';
-  await refreshSessionAndBrands();
+});
+
+$('btnResetOrderToday')?.addEventListener('click', async () => {
+  const b = getActiveBrandObj();
+  if (!b) return;
+  await saveBrandProductOrder(b.products || [], { resetStartToday: true });
+});
+
+$('btnUploadBrandPdf')?.addEventListener('click', async () => {
+  const file = $('brandPdfFile')?.files?.[0];
+  if (!file) {
+    if ($('brandPdfMsg')) $('brandPdfMsg').textContent = 'Selecciona primero un archivo PDF (.pdf).';
+    return;
+  }
+  $('btnUploadBrandPdf').disabled = true;
+  if ($('brandPdfMsg')) $('brandPdfMsg').textContent = 'Leyendo y extrayendo productos del PDF para esta página...';
+  try {
+    const fd = new FormData();
+    fd.append('pdf', file);
+    const res = await api(`/api/brands/${encodeURIComponent(activeBrandId)}/pdf`, { method: 'POST', body: fd });
+    if ($('brandPdfFile')) $('brandPdfFile').value = '';
+    if ($('brandPdfMsg')) {
+      $('brandPdfMsg').textContent = `PDF "${res.doc.fileName}" guardado (${res.doc.numPages} pág., ${res.doc.productsCount} productos detectados).`;
+    }
+    await refreshSessionAndBrands();
+  } catch (err) {
+    if ($('brandPdfMsg')) $('brandPdfMsg').textContent = err.message;
+  } finally {
+    $('btnUploadBrandPdf').disabled = false;
+  }
+});
+
+$('mLogoFile')?.addEventListener('change', async () => {
+  const f = $('mLogoFile')?.files?.[0];
+  if (!f || !activeBrandId) return;
+  if ($('brandMsg')) $('brandMsg').textContent = 'Guardando logotipo en esta página...';
+  try {
+    const fd = new FormData();
+    fd.append('logo', f);
+    await api(`/api/brands/${encodeURIComponent(activeBrandId)}/logo`, { method: 'POST', body: fd });
+    $('mLogoFile').value = '';
+    if ($('brandMsg')) $('brandMsg').textContent = 'Logotipo guardado permanentemente en esta página.';
+    await refreshSessionAndBrands();
+  } catch (err) {
+    if ($('brandMsg')) $('brandMsg').textContent = err.message;
+  }
+});
+
+$('btnResetLogo')?.addEventListener('click', async () => {
+  if (!activeBrandId) return;
+  try {
+    await api(`/api/brands/${encodeURIComponent(activeBrandId)}/logo`, { method: 'DELETE' });
+    if ($('brandMsg')) $('brandMsg').textContent = 'Logo restaurado en esta página.';
+    await refreshSessionAndBrands();
+  } catch (err) {
+    if ($('brandMsg')) $('brandMsg').textContent = err.message;
+  }
 });
 
 $('btnCreateCustomTpl')?.addEventListener('click', async () => {
@@ -768,17 +1222,18 @@ $('btnCreateCustomTpl')?.addEventListener('click', async () => {
     return;
   }
   $('btnCreateCustomTpl').disabled = true;
-  $('customTplMsg').textContent = 'Guardando tu plantilla en Mis Templates...';
+  $('customTplMsg').textContent = 'Guardando tu plantilla en Mis Templates para esta página...';
   try {
     const fd = new FormData();
     fd.append('image', file);
+    fd.append('brandId', activeBrandId);
     fd.append('name', $('customTplName')?.value?.trim() || file.name.replace(/\.[^.]+$/, ''));
     const res = await api('/api/templates/custom', { method: 'POST', body: fd });
-    await loadMyTemplatesAndAngles(true);
+    await loadMyTemplatesAndAngles(true, activeBrandId);
     await saveBrandStyleSelection(res.template.id);
     if ($('customTplName')) $('customTplName').value = '';
     if ($('customTplFile')) $('customTplFile').value = '';
-    $('customTplMsg').textContent = `"${res.template.name}" guardado en Mis Templates y seleccionado como estilo activo.`;
+    $('customTplMsg').textContent = `"${res.template.name}" guardado en Mis Templates de esta página.`;
   } catch (err) {
     $('customTplMsg').textContent = err.message;
   } finally {
@@ -787,8 +1242,7 @@ $('btnCreateCustomTpl')?.addEventListener('click', async () => {
 });
 
 $('brandSelect')?.addEventListener('change', (e) => {
-  activeBrandId = e.target.value;
-  refreshSessionAndBrands();
+  switchActiveBrand(e.target.value);
 });
 
 // Checkout Mercado Pago (exclusivo de la vista Planes)
@@ -1007,10 +1461,10 @@ document.querySelectorAll('.btn-direct-connect').forEach((btn) => {
   });
 });
 
-// Analizar negocio
+// Analizar negocio en profundidad con Playwright + Meta OAuth + PDFs
 $('btnAnalyze')?.addEventListener('click', async () => {
   $('btnAnalyze').disabled = true;
-  $('analyzeResult').textContent = 'Analizando página, sitio web y productos...';
+  $('analyzeResult').textContent = 'Navegando tu web y subpáginas con Playwright + Meta OAuth (puede tardar unos segundos)...';
   try {
     const res = await api('/api/analyzer', {
       method: 'POST',
@@ -1023,7 +1477,9 @@ $('btnAnalyze')?.addEventListener('click', async () => {
       })
     });
     const prodsCount = Number(res.analyzed?.products?.length || 0);
-    $('analyzeResult').textContent = `Análisis completo · ${prodsCount} productos detectados.`;
+    const crawled = Number(res.analyzed?.deepProfile?.crawledPagesCount || 0);
+    const viaPw = res.analyzed?.deepProfile?.crawlEngine === 'playwright_deep';
+    $('analyzeResult').textContent = `Investigación completa${viaPw ? ` (${crawled} pág. navegadas por Playwright)` : ''} · ${prodsCount} productos detectados.`;
     await refreshSessionAndBrands();
   } catch (err) {
     $('analyzeResult').textContent = err.message;
@@ -1119,6 +1575,7 @@ async function pollJob(jobId) {
     } else {
       $('btnPreview').disabled = false;
       $('btnPublish').disabled = false;
+      await loadActiveBrandJobs(activeBrandId);
     }
   } catch {
     $('btnPreview').disabled = false;
@@ -1185,7 +1642,8 @@ $('btnSaveSchedule')?.addEventListener('click', async () => {
       method: 'POST',
       body: JSON.stringify({ enabled: $('schedEnabled').value === 'true', time: $('schedTime').value, targets: selectedChannels() })
     });
-    $('schedMsg').textContent = 'Horario diario guardado.';
+    $('schedMsg').textContent = 'Horario diario guardado para esta página.';
+    await refreshSessionAndBrands();
   } catch (err) {
     $('schedMsg').textContent = err.message;
   }

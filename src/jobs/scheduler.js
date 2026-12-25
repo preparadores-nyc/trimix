@@ -24,14 +24,21 @@ function defaultBrands(ownerId = 'guest') {
       website: 'tumarca.cl',
       whatsapp: '+56 9 0000 0000',
       logoUrl: '/assets/trimix-symbol.png',
+      logoCustom: false,
       palette: 'nycCoral',
-      templateCategory: 'mis-templates',
+      templateCategory: 'glassmorphism',
       storyTemplateId: 'glass-pink',
       feedTemplateId: 'glass-pink',
       customTopic: '',
       contentAngles: ['detallar_pedido', 'como_solicitar', 'beneficios_diferenciales'],
       contentCustomPrompt: '',
       products: [],
+      businessDocs: [],
+      calendarConfig: {
+        startDate: null,
+        disabledProductIds: [],
+        dateOverrides: {}
+      },
       schedule: {
         enabled: false,
         time: '11:00',
@@ -133,6 +140,38 @@ function writeState(state) {
   fs.renameSync(tmp, STATE_FILE);
 }
 
+function normalizeBrandRecord(b) {
+  if (!b || typeof b !== 'object') return b;
+  let logoUrl = String(b.logoUrl || '').trim();
+  let logoCustom = Boolean(b.logoCustom);
+  // Convertir rutas absolutas antiguas de disco (ej. C:\...\logos\x.png o /app/data/logos/x.png) a URL pública /api/logos/x.png
+  if (logoUrl && !logoUrl.startsWith('http://') && !logoUrl.startsWith('https://') && !logoUrl.startsWith('/') && !logoUrl.startsWith('data:')) {
+    const base = path.basename(logoUrl);
+    if (base) {
+      logoUrl = `/api/logos/${encodeURIComponent(base)}`;
+      logoCustom = true;
+    }
+  } else if (logoUrl && /[/\\]logos[/\\]/i.test(logoUrl) && !logoUrl.startsWith('/api/logos/')) {
+    const base = path.basename(logoUrl);
+    if (base) {
+      logoUrl = `/api/logos/${encodeURIComponent(base)}`;
+      logoCustom = true;
+    }
+  }
+  return {
+    ...b,
+    logoUrl: logoUrl || '/assets/trimix-symbol.png',
+    logoCustom,
+    products: Array.isArray(b.products) ? b.products : [],
+    businessDocs: Array.isArray(b.businessDocs) ? b.businessDocs : [],
+    calendarConfig: {
+      startDate: b.calendarConfig?.startDate || null,
+      disabledProductIds: Array.isArray(b.calendarConfig?.disabledProductIds) ? b.calendarConfig.disabledProductIds : [],
+      dateOverrides: (b.calendarConfig?.dateOverrides && typeof b.calendarConfig.dateOverrides === 'object') ? b.calendarConfig.dateOverrides : {}
+    }
+  };
+}
+
 function listBrands(ownerId = 'guest') {
   const state = readState();
   const mine = state.brands.filter((b) => (b.ownerId || 'guest') === ownerId);
@@ -140,16 +179,16 @@ function listBrands(ownerId = 'guest') {
     const seeded = defaultBrands(ownerId)[0];
     state.brands.push(seeded);
     writeState(state);
-    return [seeded];
+    return [normalizeBrandRecord(seeded)];
   }
-  return mine;
+  return mine.map(normalizeBrandRecord);
 }
 
 function getBrand(brandId, ownerId = null) {
   const b = readState().brands.find((x) => x.id === brandId) || null;
   if (!b) return null;
   if (ownerId && (b.ownerId || 'guest') !== ownerId) return null;
-  return b;
+  return normalizeBrandRecord(b);
 }
 
 function upsertBrand(payload, ownerId = 'guest') {
@@ -180,17 +219,22 @@ function upsertBrand(payload, ownerId = 'guest') {
     schedule: { enabled: false, time: '11:00', timezone: 'America/Santiago', targets: ['instagram', 'facebook'], lastRunDate: null }
   };
 
-  const merged = {
+  const merged = normalizeBrandRecord({
     ...prev,
     ...payload,
     id,
     ownerId,
+    businessDocs: Array.isArray(payload.businessDocs) ? payload.businessDocs : (Array.isArray(prev.businessDocs) ? prev.businessDocs : []),
+    calendarConfig: {
+      ...(prev.calendarConfig || { startDate: null, disabledProductIds: [], dateOverrides: {} }),
+      ...(payload.calendarConfig || {})
+    },
     schedule: {
       ...(prev.schedule || {}),
       ...(payload.schedule || {})
     },
     topics: Array.isArray(payload.topics) && payload.topics.length ? payload.topics : prev.topics
-  };
+  });
 
   if (idx >= 0) state.brands[idx] = merged;
   else state.brands.push(merged);
@@ -211,8 +255,10 @@ function deleteBrand(brandId, ownerId = 'guest') {
   return true;
 }
 
-function listJobs(ownerId = 'guest', limit = 25) {
-  return readState().jobs.filter((j) => (j.ownerId || 'guest') === ownerId).slice(0, limit);
+function listJobs(ownerId = 'guest', limit = 25, brandId = null) {
+  return readState().jobs
+    .filter((j) => (j.ownerId || 'guest') === ownerId && (!brandId || j.brandId === brandId))
+    .slice(0, limit);
 }
 
 function getJob(jobId, ownerId = null) {

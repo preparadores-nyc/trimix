@@ -44,8 +44,15 @@ function writeAllCustomTemplates(list) {
   fs.renameSync(tmp, CUSTOM_TPL_FILE);
 }
 
-function listCustomTemplates(ownerId = 'guest') {
-  return readAllCustomTemplates().filter((t) => (t.ownerId || 'guest') === ownerId);
+function listCustomTemplates(ownerId = 'guest', brandId = null) {
+  return readAllCustomTemplates().filter((t) => {
+    if ((t.ownerId || 'guest') !== ownerId) return false;
+    if (brandId) {
+      // Mostrar templates de ESTA página (y legacy sin brandId para no perder los anteriores)
+      return !t.brandId || t.brandId === brandId;
+    }
+    return true;
+  });
 }
 
 function getCustomTemplateById(id, ownerId = null) {
@@ -72,7 +79,7 @@ function deleteCustomTemplate(id, ownerId = 'guest') {
  * Crea un template personalizado desde una imagen de referencia subida por el usuario
  * y lo guarda en "Mis Templates".
  */
-async function createCustomTemplateFromImage({ ownerId = 'guest', name = '', imagePath, fileName }) {
+async function createCustomTemplateFromImage({ ownerId = 'guest', brandId = '', name = '', imagePath, fileName }) {
   ensureDirs();
   const id = `custom_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
   const cleanName = String(name || 'Mi Estilo de Flyer').trim().slice(0, 48) || 'Mi Estilo de Flyer';
@@ -82,11 +89,12 @@ async function createCustomTemplateFromImage({ ownerId = 'guest', name = '', ima
 
   const tagline = aiStyleGuide?.visualStyle
     ? aiStyleGuide.visualStyle
-    : 'IA Nano Banana quita lo publicitado aquí y regenera tu flyer en este mismo estilo.';
+    : 'Estilo personalizado guardado para esta página en Mis Templates.';
 
   const tpl = {
     id,
     ownerId,
+    ...(brandId ? { brandId } : {}),
     isCustom: true,
     name: cleanName,
     category: 'mis-templates',
