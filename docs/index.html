@@ -61,7 +61,7 @@
 
         <button type="button" class="nav-item step-item" data-view="paso-estilo">
           <span class="step-num" id="stepNum-estilo">4</span>
-          <span class="nav-label">Estilo visual IA</span>
+          <span class="nav-label">Plantilla de flyer</span>
         </button>
 
         <button type="button" class="nav-item step-item" data-view="paso-publicar">
@@ -115,7 +115,7 @@
         </div>
 
         <div class="topbar-right">
-          <span id="aiEngineBadge" class="status-pill ok">Google Nano Banana</span>
+          <span id="aiEngineBadge" class="status-pill ok">Motor HTML Pro · Gratis</span>
           <button type="button" id="btnTopAccount" class="text-btn">Mi cuenta</button>
         </div>
       </header>
@@ -134,10 +134,10 @@
         <section id="view-inicio" class="page-view active">
           <div class="welcome-layout">
             <div class="welcome-copy">
-              <p class="eyebrow-text">Estudio creativo autónomo con Google Nano Banana</p>
+              <p class="eyebrow-text">Estudio creativo autónomo · 18 plantillas HTML Pro sin límites</p>
               <h1>Diseña y publica contenido editorial en piloto automático.</h1>
               <p class="lead-text">
-                Conecta tu página de Facebook e Instagram, analiza tus productos, elige el tema del día y deja que la inteligencia artificial cree flyers de nivel agencia junto a 3 Historias y 1 Video Reel diarios.
+                Conecta tu página de Facebook e Instagram, analiza tus productos, elige tu plantilla de flyer favorita y genera automáticamente 3 Historias, 1 Flyer Feed y 1 Video Reel diarios con calidad de agencia.
               </p>
 
               <div class="hero-actions">
@@ -425,49 +425,41 @@
 
             <footer class="step-footer">
               <button type="button" class="btn-ghost" data-view="paso-negocio">← Anterior</button>
-              <button type="button" class="btn-primary" data-view="paso-estilo">Siguiente: Estilo visual IA →</button>
+              <button type="button" class="btn-primary" data-view="paso-estilo">Siguiente: Plantilla de flyer →</button>
             </footer>
           </div>
         </section>
 
         <!-- ============================================================= -->
-        <!-- PASO 4: ESTILO VISUAL IA (NANO BANANA + MIS TEMPLATES)        -->
+        <!-- PASO 4: PLANTILLAS DE FLYER HTML PRO (18 DISEÑOS + MIS TPLS)  -->
         <!-- ============================================================= -->
         <section id="view-paso-estilo" class="page-view">
-          <div class="step-container">
+          <div class="step-container wide">
             <header class="page-header">
               <span class="step-kicker">Paso 4 de 5</span>
-              <h2>Estilo visual con Google Nano Banana</h2>
-              <p>Todos los flyers se generan con inteligencia artificial. Puedes dejar dirección de arte libre o subir una imagen de referencia para replicar exactamente su estilo.</p>
+              <h2>Elige tu plantilla de flyer</h2>
+              <p>Todas las plantillas se renderizan en alta definición con tu marca, tu tema y tus productos de forma instantánea y sin límites de cuota.</p>
             </header>
 
-            <!-- OPCIÓN 1: IA LIBRE -->
+            <!-- FILTROS POR CATEGORÍA -->
             <div class="section-block">
-              <div id="aiAutoStyleCard" class="style-choice-row active">
-                <div>
-                  <strong>Dirección de arte libre · Google Nano Banana</strong>
-                  <p class="muted-sub">La IA imagina y diseña cada flyer desde cero con estética publicitaria profesional, integrando tu marca y el tema elegido.</p>
-                </div>
-                <button type="button" id="btnUseAiAuto" class="btn-primary btn-sm">Activo</button>
+              <div class="block-header" style="align-items:center;">
+                <div id="tplCategoryTabs" class="category-pills"></div>
+                <span id="tplCountBadge" class="muted-count">18 plantillas</span>
               </div>
+
+              <div id="tplGalleryGrid" class="my-templates-grid"></div>
             </div>
 
             <hr class="hairline" />
 
-            <!-- OPCIÓN 2: SUBIR REFERENCIA -> MIS TEMPLATES -->
-            <div class="section-block">
-              <div class="block-header">
-                <div>
-                  <h3>Mis Templates desde imagen de referencia</h3>
-                  <p class="muted-sub">Sube un flyer que te guste. La IA elimina por completo lo que se publicita en esa imagen y regenera tu contenido en ese mismo estilo visual.</p>
-                </div>
-                <span id="tplCountBadge" class="muted-count">0 guardados</span>
-              </div>
-
-              <div class="upload-strip">
+            <!-- OPCIONAL: SUBIR IMAGEN PROPIA A MIS TEMPLATES -->
+            <details class="minimal-details">
+              <summary>¿Quieres agregar una imagen propia a Mis Templates?</summary>
+              <div class="upload-strip" style="margin-top:16px;">
                 <div class="field-clean">
-                  <label for="customTplName">Nombre del estilo</label>
-                  <input id="customTplName" type="text" placeholder="Ej: Editorial oscuro neón" />
+                  <label for="customTplName">Nombre de tu plantilla</label>
+                  <input id="customTplName" type="text" placeholder="Ej: Estilo fondo propio" />
                 </div>
                 <div class="field-clean">
                   <label for="customTplFile">Imagen de referencia (PNG, JPG o WEBP)</label>
@@ -476,9 +468,7 @@
                 <button type="button" id="btnCreateCustomTpl" class="btn-primary btn-sm" style="align-self:end;height:40px;">Subir a Mis Templates</button>
               </div>
               <p id="customTplMsg" class="feedback-line"></p>
-
-              <div id="tplGalleryGrid" class="my-templates-grid"></div>
-            </div>
+            </details>
 
             <footer class="step-footer">
               <button type="button" class="btn-ghost" data-view="paso-tema">← Anterior</button>
@@ -509,8 +499,8 @@
                 <strong id="sumTopicName" class="accent-text">Rotación diaria automática</strong>
               </div>
               <div class="summary-cell">
-                <span>Estilo visual</span>
-                <strong id="sumStyleName">Google Nano Banana Libre</strong>
+                <span>Plantilla</span>
+                <strong id="sumStyleName">Glass Neon Pink</strong>
               </div>
               <div class="summary-cell">
                 <span>Canales</span>
@@ -518,18 +508,13 @@
               </div>
             </div>
 
-            <div id="aiKeyWarningBox" class="status-callout warn" style="display:none;margin-top:18px;">
-              <strong>Falta configurar GEMINI_API_KEY en el servidor</strong>
-              <p>Agrega la clave <code>GEMINI_API_KEY</code> en Railway para habilitar la generación de imágenes con Google Nano Banana.</p>
-            </div>
-
             <div class="launch-actions">
-              <button id="btnPreview" type="button" class="btn-subtle">Generar vista previa con IA</button>
+              <button id="btnPreview" type="button" class="btn-subtle">Generar vista previa</button>
               <button id="btnPublish" type="button" class="btn-primary">Publicar 3 Historias + 1 Reel</button>
             </div>
 
             <div class="progress-area">
-              <div id="jobStatusLine" class="status-line">Listo para generar tu lote creativo con Google Nano Banana.</div>
+              <div id="jobStatusLine" class="status-line">Listo para generar tu lote creativo en alta definición.</div>
               <div id="consoleBox" class="terminal-feed">El progreso en tiempo real aparecerá aquí...</div>
             </div>
 
@@ -609,7 +594,7 @@
                   <div class="plan-amount">$19.990 <span>CLP / mes</span></div>
                   <ul class="plan-list">
                     <li>Conecta Instagram Profesional o Página de Facebook</li>
-                    <li>Flyers generados con Google Nano Banana e identidad de marca</li>
+                    <li>18 plantillas editoriales HTML Pro con tu identidad de marca</li>
                     <li>12 lotes mensuales (3 Historias + 1 Flyer 4:5 por lote)</li>
                     <li>Publicación directa mediante Meta OAuth</li>
                   </ul>
@@ -626,9 +611,9 @@
                   <div class="plan-amount">$34.990 <span>CLP / mes</span></div>
                   <ul class="plan-list">
                     <li>Facebook e Instagram conectados en simultáneo</li>
-                    <li>3 Historias + 1 Video Reel MP4 diarios con IA Nano Banana</li>
+                    <li>3 Historias + 1 Video Reel MP4 diarios en alta definición</li>
                     <li>Programación automática diaria con rotación de productos</li>
-                    <li>Mis Templates ilimitados a partir de tus propias referencias</li>
+                    <li>Acceso a todas las plantillas y Mis Templates ilimitados</li>
                   </ul>
                 </div>
                 <button class="btn-primary btn-choose-plan" data-plan="pro" style="width:100%;justify-content:center;">Activar Pro Viral</button>
@@ -645,7 +630,7 @@
                     <li>Ecosistema Meta completo (Facebook + Instagram)</li>
                     <li>Hasta 5 marcas o páginas gestionadas por separado</li>
                     <li>Historias, Flyers 4:5 y Video Reels MP4 ilimitados</li>
-                    <li>Temas, enfoques y templates independientes por página</li>
+                    <li>Temas, enfoques y plantillas independientes por página</li>
                   </ul>
                 </div>
                 <button class="btn-dark btn-choose-plan" data-plan="agency" style="width:100%;justify-content:center;">Elegir Full 360°</button>

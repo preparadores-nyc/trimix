@@ -315,12 +315,11 @@ test('Official OAuth Vault stores tokens securely, selects pages, and builds sta
   assert.equal(cleared.compatibility.overallStatus, 'pending');
 });
 
-test('Zero built-in templates: only user Mis Templates + Google Nano Banana AI engine', async () => {
-  assert.equal(TEMPLATE_CATEGORIES.length, 1);
-  assert.equal(TEMPLATE_CATEGORIES[0].id, 'mis-templates');
-  assert.equal(TEMPLATES.length, 0);
+test('18 HTML Pro templates converted from reference flyers + Mis Templates (100% free engine)', async () => {
+  assert.equal(TEMPLATE_CATEGORIES.length, 5);
+  assert.equal(TEMPLATES.length, 18);
 
-  const svg = buildTemplateThumbnailSvg({ name: 'Mi Estilo' }, 'story');
+  const svg = buildTemplateThumbnailSvg(TEMPLATES[0], 'story');
   assert.match(svg, /^<svg /);
 
   const sportInsights = extractDeepInsights({
@@ -329,7 +328,6 @@ test('Zero built-in templates: only user Mis Templates + Google Nano Banana AI e
     posts: [{ text: 'Nueva clase de crossfit y fuerza hoy #CrossFitChile #FitnessCL $29.990' }],
     headings: ['Entrena con coaches certificados']
   });
-  assert.equal(sportInsights.recommendedCategory, 'mis-templates');
   assert.ok(sportInsights.hashtags.includes('#CrossFitChile'));
   assert.ok(sportInsights.offers.length >= 1);
 
@@ -339,14 +337,22 @@ test('Zero built-in templates: only user Mis Templates + Google Nano Banana AI e
     const port = server.address().port;
     const catRes = await fetch(`http://127.0.0.1:${port}/api/templates`).then((r) => r.json());
     assert.equal(catRes.ok, true);
-    assert.equal(catRes.categories.length, 1);
-    assert.equal(catRes.categories[0].id, 'mis-templates');
-    assert.equal(catRes.aiEngine.provider, 'google_nano_banana');
+    assert.equal(catRes.categories.length, 5);
+    assert.ok(catRes.templates.length >= 18);
+    assert.equal(catRes.aiEngine.provider, 'html_playwright_free');
+    assert.equal(catRes.aiEngine.enabled, true);
+
+    const glassRes = await fetch(`http://127.0.0.1:${port}/api/templates?category=glassmorphism`).then((r) => r.json());
+    assert.equal(glassRes.templates.length, 7);
 
     const angRes = await fetch(`http://127.0.0.1:${port}/api/content-angles`).then((r) => r.json());
     assert.equal(angRes.ok, true);
     assert.ok(angRes.options.some((o) => o.id === 'como_solicitar'));
     assert.ok(angRes.options.some((o) => o.id === 'detallar_pedido'));
+
+    const livePrev = await fetch(`http://127.0.0.1:${port}/api/templates/glass-pink/preview?format=feed`);
+    assert.equal(livePrev.status, 200);
+    assert.match(await livePrev.text(), /glass-card/i);
 
     const samplePng = path.join(__dirname, '..', 'docs', 'assets', 'trimix-symbol.png');
     if (fs.existsSync(samplePng)) {
@@ -361,13 +367,13 @@ test('Zero built-in templates: only user Mis Templates + Google Nano Banana AI e
 
       const customPrev = await fetch(`http://127.0.0.1:${port}/api/templates/${customRes.template.id}/preview?format=story`);
       assert.equal(customPrev.status, 200);
-      assert.match(await customPrev.text(), /GOOGLE NANO BANANA/i);
+      assert.match(await customPrev.text(), /bg-img/i);
 
       const delCustom = await fetch(`http://127.0.0.1:${port}/api/templates/custom/${customRes.template.id}`, { method: 'DELETE' }).then((r) => r.json());
       assert.equal(delCustom.ok, true);
     }
 
-    const thumb = await fetch(`http://127.0.0.1:${port}/api/templates/ai-auto/thumb.svg?format=story`);
+    const thumb = await fetch(`http://127.0.0.1:${port}/api/templates/glass-pink/thumb.svg?format=story`);
     assert.equal(thumb.status, 200);
     assert.match(thumb.headers.get('content-type') || '', /image\/svg\+xml/);
   } finally {
@@ -517,7 +523,7 @@ test('Nano Banana 429 quota automatically falls back to OpenAI gpt-image-1 (incl
     });
 
     assert.equal(res.provider, 'openai_gpt_image');
-    assert.equal(res.model, 'gpt-image-1');
+    assert.equal(res.model, 'gpt-image-2.6-sunburst');
     assert.equal(fs.existsSync(outPath), true);
     assert.ok(hitUrls.some((u) => u.includes('generativelanguage.googleapis.com')));
     assert.ok(hitUrls.some((u) => u.includes('api.openai.com/v1/images/edits')));

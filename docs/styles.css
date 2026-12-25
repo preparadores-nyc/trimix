@@ -901,8 +901,32 @@ input:focus, select:focus, textarea:focus {
 .my-templates-grid {
   margin-top: 22px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 20px;
+}
+.category-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cat-pill {
+  border: none;
+  background: var(--surface-tint);
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background .14s ease, color .14s ease;
+}
+.cat-pill:hover { background: var(--surface-hover); color: var(--ink); }
+.cat-pill.active { background: var(--grad-brand); color: #ffffff; }
+.my-tpl-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
 }
 .my-tpl-item {
   border-radius: 14px;

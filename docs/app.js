@@ -12,8 +12,10 @@ let selectedCheckoutPlanId = 'pro';
 let currentJobId = null;
 let pollTimer = null;
 let myTemplates = [];
+let templateCategories = [];
+let activeTplCategory = 'all';
 let contentAngleOptions = [];
-let aiEngineStatus = { enabled: false, primaryModel: 'gemini-3.1-flash-image-preview' };
+let aiEngineStatus = { enabled: true, primaryModel: 'Trimix HTML Pro (100% Gratis)' };
 let activeView = 'inicio';
 
 const VIEW_META = {
@@ -21,7 +23,7 @@ const VIEW_META = {
   'paso-conectar': { title: 'Paso 1 · Conectar redes', stepIndex: 1 },
   'paso-negocio': { title: 'Paso 2 · Analizar negocio', stepIndex: 2 },
   'paso-tema': { title: 'Paso 3 · Tema y enfoque', stepIndex: 3 },
-  'paso-estilo': { title: 'Paso 4 · Estilo visual IA', stepIndex: 4 },
+  'paso-estilo': { title: 'Paso 4 · Plantilla de flyer', stepIndex: 4 },
   'paso-publicar': { title: 'Paso 5 · Generar y publicar', stepIndex: 5 },
   planes: { title: 'Planes', stepIndex: 0 },
   android: { title: 'App Android', stepIndex: 0 }
@@ -157,12 +159,10 @@ function getActiveBrandObj() {
 }
 
 function resolveStyleName(brand) {
-  const sid = brand?.storyTemplateId || 'ai-auto';
-  if (sid && String(sid).startsWith('custom_')) {
-    const found = myTemplates.find((t) => t.id === sid);
-    if (found) return `Mi Template · ${found.name}`;
-  }
-  return 'Google Nano Banana Libre';
+  const sid = brand?.storyTemplateId || 'glass-pink';
+  const found = myTemplates.find((t) => t.id === sid);
+  if (found) return found.name;
+  return 'Glass Neon Pink';
 }
 
 function updateSidebarStepCompletion(b) {
@@ -187,14 +187,10 @@ function updateSidebarStepCompletion(b) {
 }
 
 function updateAiEngineUi() {
-  const enabled = Boolean(aiEngineStatus?.enabled || authConfig?.aiEngine?.enabled);
   const badge = $('aiEngineBadge');
   if (badge) {
-    badge.textContent = 'Google Nano Banana IA';
+    badge.textContent = 'Motor HTML Pro · Gratis';
     badge.className = 'status-pill ok';
-  }
-  if ($('aiKeyWarningBox')) {
-    $('aiKeyWarningBox').style.display = enabled ? 'none' : 'block';
   }
 }
 
@@ -231,6 +227,7 @@ async function loadMyTemplatesAndAngles(force = false) {
       contentAngleOptions.length ? Promise.resolve({ options: contentAngleOptions }) : api('/api/content-angles').catch(() => ({ options: [] }))
     ]);
     myTemplates = Array.isArray(res.templates) ? res.templates : [];
+    templateCategories = Array.isArray(res.categories) ? res.categories : [];
     if (res.aiEngine) aiEngineStatus = res.aiEngine;
     if (Array.isArray(angRes?.options) && angRes.options.length) {
       contentAngleOptions = angRes.options;
@@ -429,50 +426,70 @@ async function saveBrandStyleSelection(templateId) {
 
 function renderMyTemplatesGallery() {
   const grid = $('tplGalleryGrid');
+  const tabsWrap = $('tplCategoryTabs');
   if (!grid) return;
 
   const b = getActiveBrandObj();
-  const activeTplId = (b?.storyTemplateId && String(b.storyTemplateId).startsWith('custom_')) ? b.storyTemplateId : 'ai-auto';
-  const isAiAuto = activeTplId === 'ai-auto';
+  const activeTplId = b?.storyTemplateId && b.storyTemplateId !== 'ai-auto' ? b.storyTemplateId : 'glass-pink';
 
-  if ($('aiAutoStyleCard')) $('aiAutoStyleCard').classList.toggle('active', isAiAuto);
-  if ($('btnUseAiAuto')) {
-    $('btnUseAiAuto').textContent = isAiAuto ? 'Activo' : 'Usar IA libre';
-    $('btnUseAiAuto').className = isAiAuto ? 'btn-primary btn-sm' : 'btn-subtle btn-sm';
+  if (tabsWrap) {
+    const allTabs = [
+      { id: 'all', name: 'Todas', count: myTemplates.length },
+      ...templateCategories
+    ];
+    tabsWrap.innerHTML = allTabs.map((c) => `
+      <button type="button" class="cat-pill ${activeTplCategory === c.id ? 'active' : ''}" data-cat-tab="${escHtml(c.id)}">
+        ${escHtml(c.name)} (${Number(c.count || 0)})
+      </button>
+    `).join('');
+    tabsWrap.querySelectorAll('[data-cat-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeTplCategory = btn.dataset.catTab;
+        renderMyTemplatesGallery();
+      });
+    });
   }
+
+  const filtered = activeTplCategory === 'all'
+    ? myTemplates
+    : myTemplates.filter((t) => t.category === activeTplCategory);
+
   if ($('tplCountBadge')) {
-    $('tplCountBadge').textContent = `${myTemplates.length} guardado${myTemplates.length === 1 ? '' : 's'}`;
+    $('tplCountBadge').textContent = `${filtered.length} plantilla${filtered.length === 1 ? '' : 's'}`;
   }
 
-  if (!myTemplates.length) {
+  if (!filtered.length) {
     grid.innerHTML = `
       <div class="empty-state-clean">
-        <strong>Todavía no subes templates propios</strong>
-        Puedes continuar con Google Nano Banana en modo libre, o subir arriba una imagen de flyer de referencia para que la IA replique su estilo con tu tema.
+        <strong>Sin plantillas en esta categoría</strong>
+        Sube tu propia imagen de referencia abajo o elige cualquiera de las 18 plantillas HTML Pro en "Todas".
       </div>
     `;
     return;
   }
 
-  grid.innerHTML = myTemplates.map((t) => {
+  grid.innerHTML = filtered.map((t) => {
     const isSel = activeTplId === t.id;
-    const imgSrc = t.referenceImageUrl ? `${API_BASE}${t.referenceImageUrl}` : `${API_BASE}/api/templates/${encodeURIComponent(t.id)}/thumb.svg`;
-    const subj = t.aiStyleGuide?.originalSubject || '';
+    const imgSrc = t.thumbFeedUrl ? `${API_BASE}${t.thumbFeedUrl}` : `${API_BASE}/api/templates/${encodeURIComponent(t.id)}/thumb.svg`;
+    const previewUrl = `${API_BASE}/api/templates/${encodeURIComponent(t.id)}/preview?format=feed&brandId=${encodeURIComponent(activeBrandId || '')}`;
     return `
       <article class="my-tpl-item ${isSel ? 'active' : ''}">
         <div class="my-tpl-thumb">
-          <span class="my-tpl-tag ${isSel ? 'active' : ''}">${isSel ? 'Estilo activo' : 'Mi Template'}</span>
+          <span class="my-tpl-tag ${isSel ? 'active' : ''}">${isSel ? 'Activa' : escHtml(t.badge || 'HTML PRO')}</span>
           <img src="${imgSrc}" alt="${escHtml(t.name)}" loading="lazy" />
         </div>
         <div class="my-tpl-meta">
           <div class="my-tpl-meta-head">
             <strong>${escHtml(t.name)}</strong>
-            <button type="button" class="text-btn danger" style="font-size:12px;" data-del-custom="${escHtml(t.id)}">Eliminar</button>
+            ${t.isCustom ? `<button type="button" class="text-btn danger" style="font-size:12px;" data-del-custom="${escHtml(t.id)}">Eliminar</button>` : ''}
           </div>
-          <p>${subj ? `Contenido original a reemplazar: ${escHtml(subj)}` : escHtml(t.tagline || 'Replica este estilo visual con el tema de tu marca.')}</p>
-          <button type="button" class="${isSel ? 'btn-primary' : 'btn-dark'} btn-sm" style="width:100%;justify-content:center;" data-use-tpl="${escHtml(t.id)}">
-            ${isSel ? 'Estilo seleccionado' : 'Usar este estilo'}
-          </button>
+          <p>${escHtml(t.tagline || 'Plantilla HTML Pro renderizada en alta definición.')}</p>
+          <div class="my-tpl-actions">
+            <button type="button" class="${isSel ? 'btn-primary' : 'btn-dark'} btn-sm" style="flex:1;justify-content:center;" data-use-tpl="${escHtml(t.id)}">
+              ${isSel ? 'Seleccionada' : 'Usar plantilla'}
+            </button>
+            <a href="${previewUrl}" target="_blank" rel="noopener" class="btn-subtle btn-sm" title="Ver en vivo con tu marca">Ver</a>
+          </div>
         </div>
       </article>
     `;
@@ -486,7 +503,7 @@ function renderMyTemplatesGallery() {
       if (!confirm('¿Eliminar este template de Mis Templates?')) return;
       await api(`/api/templates/custom/${encodeURIComponent(btn.dataset.delCustom)}`, { method: 'DELETE' });
       if (activeTplId === btn.dataset.delCustom) {
-        await saveBrandStyleSelection('ai-auto');
+        await saveBrandStyleSelection('glass-pink');
       }
       await loadMyTemplatesAndAngles(true);
       renderMyTemplatesGallery();
@@ -751,7 +768,7 @@ $('btnCreateCustomTpl')?.addEventListener('click', async () => {
     return;
   }
   $('btnCreateCustomTpl').disabled = true;
-  $('customTplMsg').textContent = 'Analizando estilo visual de tu imagen con IA...';
+  $('customTplMsg').textContent = 'Guardando tu plantilla en Mis Templates...';
   try {
     const fd = new FormData();
     fd.append('image', file);
@@ -1091,10 +1108,10 @@ async function pollJob(jobId) {
     $('consoleBox').innerHTML = (job.logs || []).map((l) => `<div>${escHtml(l)}</div>`).join('');
     $('consoleBox').scrollTop = $('consoleBox').scrollHeight;
     $('jobStatusLine').textContent = job.status === 'completed'
-      ? 'Lote generado con Google Nano Banana.'
+      ? 'Lote generado en alta definición.'
       : job.status === 'failed'
         ? 'No se pudo completar la generación.'
-        : `Generando contenido con IA (${job.status})...`;
+        : `Renderizando flyers y video Reel (${job.status})...`;
     if (job.manifest) renderBatchPreviews(job);
     $('twoFaModal').classList.toggle('open', job.status === 'waiting_2fa');
     if (job.status === 'running' || job.status === 'waiting_2fa') {
@@ -1117,7 +1134,7 @@ async function launchJob(mode) {
 
   $('btnPreview').disabled = true;
   $('btnPublish').disabled = true;
-  $('consoleBox').textContent = 'Enviando brief creativo a Google Nano Banana...';
+  $('consoleBox').textContent = 'Renderizando tus 3 Historias, 1 Flyer Feed y Video Reel...';
   try {
     const { job } = await api('/api/jobs/run', {
       method: 'POST',

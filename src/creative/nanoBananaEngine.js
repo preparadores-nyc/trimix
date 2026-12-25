@@ -1,17 +1,8 @@
 'use strict';
 
 /**
- * Motor creativo con IA Google Gemini (Nano Banana) + respaldo automático OpenAI (gpt-image-1):
- * - Genera flyers profesionales (Historias 9:16 y Feed 4:5) con calidad de agencia publicitaria.
- * - Intenta primero Google Nano Banana (gemini-3.1-flash-image-preview -> gemini-2.5-flash-image -> gemini-3-pro-image-preview).
- * - Si Gemini devuelve HTTP 429 (límite gratuito / cuota excedida) o falla y existe OPENAI_API_KEY,
- *   cambia automáticamente a OpenAI gpt-image-1 (con edición/transferencia de estilo de la imagen
- *   de referencia + logo del cliente).
- * - Cuando el usuario sube una imagen de referencia ("Mis Templates"):
- *     1) Analiza con Gemini Vision (o OpenAI Vision de respaldo) qué se publicita originalmente
- *        para eliminarlo 100% y conservar su estilo visual, iluminación, tipografía y composición.
- *     2) Envía la imagen de referencia + logo del cliente al motor IA indicando que elimine todo
- *        el contenido/producto original y regenere un flyer nuevo en ese MISMO estilo con el tema del cliente.
+ * Motor creativo con IA Google Gemini (Nano Banana) + respaldo automático OpenAI (gpt-image-2.6):
+ * Mantenido como módulo opcional mientras el motor principal de Trimix usa las 18 plantillas HTML Pro (100% gratis).
  */
 
 const fs = require('node:fs');
@@ -56,7 +47,7 @@ function getNanoBananaModelChain() {
 
 function getOpenAiImageModelChain() {
   const custom = String(process.env.OPENAI_IMAGE_MODEL || '').trim();
-  const defaults = ['gpt-image-1', 'gpt-image-1-mini'];
+  const defaults = ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gpt-image-2', 'gpt-image-1'];
   return custom ? [custom, ...defaults.filter((m) => m !== custom)] : defaults;
 }
 
@@ -159,10 +150,6 @@ function parseReferenceStyleJson(rawText) {
   };
 }
 
-/**
- * Analiza con Gemini Vision (o OpenAI Vision de respaldo) una imagen de flyer de referencia
- * subida por el usuario para identificar qué se publicita originalmente y su estilo visual.
- */
 async function analyzeReferenceFlyerWithGemini(imagePath) {
   if (!imagePath || !fs.existsSync(imagePath)) return null;
   const imgPart = readImageAsInlinePart(imagePath);
@@ -370,7 +357,6 @@ async function callGeminiImageModel({ apiKey, model, parts, aspectRatio, fetchIm
     body: JSON.stringify(payload)
   });
 
-  // Algunos modelos de imagen no aceptan "4:5" y sí aceptan "3:4" (luego recortamos exacto a 4:5 con FFmpeg)
   if (!resp.ok && resp.status === 400 && aspectRatio === '4:5') {
     const retryPayload = {
       ...payload,
@@ -387,7 +373,6 @@ async function callGeminiImageModel({ apiKey, model, parts, aspectRatio, fetchIm
     });
   }
 
-  // Fallback si el endpoint no soporta imageConfig (algunos previews antiguos)
   if (!resp.ok && resp.status === 400) {
     const txt = await resp.text().catch(() => '');
     if (/imageConfig|aspectRatio/i.test(txt)) {
@@ -432,11 +417,6 @@ async function callGeminiImageModel({ apiKey, model, parts, aspectRatio, fetchIm
   };
 }
 
-/**
- * Respaldo automático con OpenAI Image Generation (`gpt-image-1` / `gpt-image-1-mini`):
- * - Si hay imagen de referencia ("Mis Templates") o logo, usa /v1/images/edits enviando las imágenes.
- * - Si es generación libre sin imágenes adjuntas, usa /v1/images/generations.
- */
 async function callOpenAiImageModel({ apiKey, model, prompt, imageAssets = [], fetchImpl = fetch }) {
   const size = '1024x1536';
   const quality = String(process.env.OPENAI_IMAGE_QUALITY || 'medium').trim();
@@ -506,11 +486,6 @@ async function callOpenAiImageModel({ apiKey, model, prompt, imageAssets = [], f
   throw new Error(`OpenAI ${model} no devolvió imagen en la respuesta.`);
 }
 
-/**
- * Genera una imagen de flyer con Google Nano Banana (y respaldo automático OpenAI gpt-image-1
- * si Gemini no tiene cuota/facturación) y la guarda normalizada en JPEG exacto
- * (1080x1920 para Story/Reel, 1080x1350 para Feed).
- */
 async function generateFlyerWithNanoBanana({
   brand,
   topic,
@@ -579,7 +554,6 @@ async function generateFlyerWithNanoBanana({
   let lastGeminiError = null;
   let lastOpenAiError = null;
 
-  // 1) Intentar Google Nano Banana primero (salvo que AI_IMAGE_PROVIDER=openai)
   if (geminiKey && pref !== 'openai') {
     const models = getNanoBananaModelChain();
     for (const model of models) {
@@ -589,7 +563,6 @@ async function generateFlyerWithNanoBanana({
         break;
       } catch (err) {
         lastGeminiError = err;
-        // Reintento corto solo si fue un rate-limit temporal (NO cuota 0 del plan gratuito)
         if (err.status === 429 && !err.isQuotaZero && err.retryMs > 0 && err.retryMs <= 12000) {
           onProgress(`Límite temporal en ${model}, reintentando en ${Math.ceil(err.retryMs / 1000)}s...`);
           await new Promise((r) => setTimeout(r, err.retryMs));
@@ -600,16 +573,14 @@ async function generateFlyerWithNanoBanana({
             lastGeminiError = retryErr;
           }
         }
-        // Si es 401/403 (clave inválida), salir del bucle Gemini y pasar a respaldo OpenAI si existe
         if (err.status === 401 || err.status === 403) break;
       }
     }
   }
 
-  // 2) Respaldo automático con OpenAI gpt-image-1 si Gemini no tiene cuota/facturación o no está configurado
   if (!generated && openaiKey && pref !== 'gemini') {
     if (lastGeminiError) {
-      onProgress('Google Nano Banana sin cuota disponible en este momento — activando respaldo automático OpenAI Image (gpt-image-1)...');
+      onProgress('Google Nano Banana sin cuota disponible en este momento — activando respaldo automático OpenAI Image...');
     }
     const openaiModels = getOpenAiImageModelChain();
     for (const model of openaiModels) {
@@ -644,7 +615,6 @@ async function generateFlyerWithNanoBanana({
   try {
     await normalizeImageWithFfmpeg(tmpRaw, outPath, targetW, targetH);
   } catch {
-    // Si FFmpeg no estuviera disponible localmente, guardamos la imagen generada directamente
     fs.copyFileSync(tmpRaw, outPath);
   } finally {
     if (fs.existsSync(tmpRaw)) {
