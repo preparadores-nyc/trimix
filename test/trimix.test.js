@@ -40,7 +40,6 @@ test('AES-256-GCM vault encrypts secrets and never leaks plaintext in summary', 
   assert.equal(summary.tiktok.configured, true);
   assert.equal(JSON.stringify(summary).includes('SuperSecretFBPassword99!'), false);
 
-  // Updating with bullet placeholder must preserve existing saved password
   saveBrandCredentials(brandId, {
     facebook: { email: 'user@demo.cl', password: '••••••••', pageName: 'Mi Pagina' }
   });
@@ -147,7 +146,6 @@ test('Renderer generates 3 Stories + 1 Feed + 1 Reel MP4 via Google Nano Banana 
     ]
   };
 
-  // Verificar que el prompt Nano Banana incluya el tema del cliente y las instrucciones de reemplazo de referencia
   const refPrompt = buildNanoBananaPrompt({
     brand,
     topic: { headline: 'Promo 2x1 Manicure Gel', accent: 'solo hoy', ctaLabel: 'AGENDAR' },
@@ -259,7 +257,6 @@ test('Official OAuth Vault stores tokens securely, selects pages, and builds sta
   assert.equal(switched.compatibility.overallStatus, 'ready');
   assert.equal(switched.facebook.oauthPages[0].statusCode, 'ready_both');
 
-  // Usuario conectado por OAuth SIN páginas administradas -> debe informar incompatibilidad clara
   saveBrandOAuth(brandId, 'facebook', {
     userId: 'fb_nopage',
     userName: 'Cuenta Sin Pagina',
@@ -275,7 +272,6 @@ test('Official OAuth Vault stores tokens securely, selects pages, and builds sta
   assert.equal(noPageSummary.facebook.oauthConnected, false);
   assert.equal(noPageSummary.compatibility.overallStatus, 'incompatible');
 
-  // Página sin permisos de publicación -> debe marcarse como No sirve
   saveBrandOAuth(brandId, 'facebook', {
     userId: 'fb_u2',
     userName: 'Usuario Parcial',
@@ -320,7 +316,6 @@ test('22 HTML+Canvas 3D Pro templates converted 1-to-1 from reference flyers + M
   assert.equal(TEMPLATES.length, 22);
 
   const { buildHtmlFlyer } = require('../src/creative/htmlTemplates');
-  // Verificar que todas las 22 plantillas renderizan HTML válido y eliminan emojis no solicitados
   for (const tpl of TEMPLATES) {
     const html = buildHtmlFlyer({
       brand: { name: 'Demo Pro', website: 'demo.cl', whatsapp: '+56 9 1111 2222' },
@@ -334,7 +329,6 @@ test('22 HTML+Canvas 3D Pro templates converted 1-to-1 from reference flyers + M
     assert.equal(html.includes('🚀'), false, `Template ${tpl.id} must not leak raw emojis`);
   }
 
-  // Verificar que Mis Templates NO hace trampa con fondo desenfocado de la referencia
   const customHtml = buildHtmlFlyer({
     brand: { name: 'Demo Pro', website: 'demo.cl' },
     topic: { headline: 'Servicio Pro', accent: 'Calidad real' },
@@ -481,12 +475,10 @@ test('Product extractor identifies real products from HTML and rotates a NEW pro
   assert.notEqual(day0.featuredProduct.name, day2.featuredProduct.name);
   assert.equal(day0.storyTopics.length, 3);
   assert.equal(day0.feedTopic.productName, day0.featuredProduct.name);
-  // Las 3 historias del día hablan del mismo producto del día (con 3 ángulos distintos)
   assert.equal(day0.storyTopics[0].productName, day0.featuredProduct.name);
   assert.equal(day0.storyTopics[1].productName, day0.featuredProduct.name);
   assert.equal(day0.storyTopics[2].productName, day0.featuredProduct.name);
 
-  // También verificar rotación usando brand.products + ángulos multi-selección + caption animado
   const prodBrand = {
     name: 'Preparadores Demo',
     website: 'demo.cl',
@@ -515,7 +507,6 @@ test('Nano Banana 429 quota automatically falls back to OpenAI gpt-image-1 (incl
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trimix-fallback-'));
 
   try {
-    // Caso 1: Gemini devuelve 429 (limit: 0) y existe OPENAI_API_KEY -> cae a OpenAI /v1/images/edits
     process.env.GEMINI_API_KEY = 'fake-gemini-free-tier';
     process.env.OPENAI_API_KEY = 'fake-openai-credits';
     delete process.env.AI_IMAGE_PROVIDER;
@@ -557,7 +548,6 @@ test('Nano Banana 429 quota automatically falls back to OpenAI gpt-image-1 (incl
     assert.ok(hitUrls.some((u) => u.includes('generativelanguage.googleapis.com')));
     assert.ok(hitUrls.some((u) => u.includes('api.openai.com/v1/images/edits')));
 
-    // Caso 2: Gemini devuelve 429 y NO hay OPENAI_API_KEY -> mensaje claro en español
     delete process.env.OPENAI_API_KEY;
     await assert.rejects(
       () => generateFlyerWithNanoBanana({
@@ -573,5 +563,179 @@ test('Nano Banana 429 quota automatically falls back to OpenAI gpt-image-1 (incl
     if (prevGemini === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = prevGemini;
     if (prevOpenAi === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = prevOpenAi;
     if (prevPref === undefined) delete process.env.AI_IMAGE_PROVIDER; else process.env.AI_IMAGE_PROVIDER = prevPref;
+  }
+});
+
+async function buildRealCatalogPdfBuffer(htmlBody) {
+  const { chromium } = require('playwright-core');
+  const { detectChromiumExecutable } = require('../src/analyzer/deepPlaywrightCrawler');
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: detectChromiumExecutable(),
+    args: ['--no-sandbox', '--disable-setuid-sandbox']
+  });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<!doctype html><html><body style="font-family:sans-serif;padding:24px;">${htmlBody}</body></html>`);
+    return await page.pdf({ format: 'A4' });
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
+test('Per-page isolation: saved logo, PDF catalog parsing, daily calendar order, and Playwright deep crawl', async () => {
+  const { parseCatalogTextIntoStructuredData } = require('../src/analyzer/pdfCatalogParser');
+  const { crawlSiteDeepWithPlaywright } = require('../src/analyzer/deepPlaywrightCrawler');
+  const { buildProductCalendar } = require('../src/analyzer/contentStrategy');
+
+  const parsedTxt = parseCatalogTextIntoStructuredData(`
+    Catalogo Oficial Clinica Aura - Especialistas en estetica facial y laser en Santiago.
+    Contacto WhatsApp +56 9 8877 6655 y web https://clinicaaura.cl
+    1. Limpieza Facial Profunda - $35.000 CLP
+    Incluye evaluacion dermatologica, extraccion ultrasonica y mascara hidratante.
+    2. Depilacion Laser Soprano - $49.990 CLP
+    Sesiones indoloras con tecnologia trifasica certificada.
+    3. Peeling Quimico Luminoso - $42.000 CLP
+    Renueva la piel y atenua manchas desde la primera sesion.
+  `, 'catalogo-aura.pdf', 'pdf_unit_1');
+  assert.ok(parsedTxt.products.length >= 3);
+  assert.equal(parsedTxt.products[0].name, 'Limpieza Facial Profunda');
+  assert.match(parsedTxt.products[0].price, /\$35\.000/);
+  assert.equal(parsedTxt.detectedWhatsapp, '+56 9 8877 6655');
+
+  const siteServer = http.createServer((req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (req.url === '/servicios') {
+      return res.end(`<!doctype html><html><head><title>Servicios Aura</title></head><body>
+        <h1>Servicios de Clinica Aura</h1>
+        <div id="spa-root"></div>
+        <script>
+          document.getElementById('spa-root').innerHTML =
+            '<article class="product-card"><h3>Botox Preventivo</h3><p>Aplicacion profesional medica con resultado natural en 20 minutos.</p><span>$149.000 CLP</span></article>' +
+            '<article class="product-card"><h3>Acido Hialuronico Labios</h3><p>Hidratacion y volumen armonico realizado por especialistas.</p><span>$179.000 CLP</span></article>';
+        </script>
+      </body></html>`);
+    }
+    return res.end(`<!doctype html><html><head><title>Clinica Aura</title><meta name="description" content="Estetica facial avanzada en Chile" /></head><body>
+      <header><a href="/servicios">Nuestros Servicios</a></header>
+      <main><h1>Clinica Aura Chile</h1><p>Transforma tu piel con tecnologia medica.</p><a href="https://wa.me/56988776655">WhatsApp</a></main>
+    </body></html>`);
+  });
+  await new Promise((resolve) => siteServer.listen(0, '127.0.0.1', resolve));
+
+  const apiServer = http.createServer(app);
+  await new Promise((resolve) => apiServer.listen(0, '127.0.0.1', resolve));
+
+  const sitePort = siteServer.address().port;
+  const apiPort = apiServer.address().port;
+  const baseApi = `http://127.0.0.1:${apiPort}`;
+
+  const regEmail = `multipage_${Date.now()}@trimix.cl`;
+  const reg = registerUser({ name: 'Multi Page Owner', email: regEmail, password: 'Password123!' });
+  activatePlanForUser(reg.user.id, 'agency', { paymentRef: `REF-MP-${Date.now()}`, billingType: 'subscription', autoRenew: true, amountClp: 59990 });
+  const authHeaders = { Authorization: `Bearer ${reg.token}` };
+
+  try {
+    const crawl = await crawlSiteDeepWithPlaywright({
+      url: `http://127.0.0.1:${sitePort}/`,
+      contextHint: 'Clinica Aura Chile',
+      maxSubpages: 3,
+      timeoutMs: 18000
+    });
+    assert.equal(crawl.ok, true);
+    assert.equal(crawl.engine, 'playwright_deep');
+    assert.ok(crawl.crawledUrls.some((u) => u.includes('/servicios')), 'Playwright must navigate to /servicios subpage');
+    const subSnap = crawl.pages.find((p) => p.url.includes('/servicios'));
+    assert.ok(subSnap && subSnap.domCards.some((c) => /Botox Preventivo/i.test(c.name)), 'Playwright must extract JS-rendered product cards');
+
+    const bA = await fetch(`${baseApi}/api/brands`, {
+      method: 'POST',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Pagina A Estetica' })
+    }).then((r) => r.json());
+    const bB = await fetch(`${baseApi}/api/brands`, {
+      method: 'POST',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Pagina B Ferreteria' })
+    }).then((r) => r.json());
+    assert.equal(bA.ok, true);
+    assert.equal(bB.ok, true);
+
+    const samplePng = path.join(__dirname, '..', 'docs', 'assets', 'trimix-symbol.png');
+    const logoFd = new FormData();
+    logoFd.append('logo', new Blob([fs.readFileSync(samplePng)], { type: 'image/png' }), 'logo-a.png');
+    const logoRes = await fetch(`${baseApi}/api/brands/${bA.brand.id}/logo`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: logoFd
+    }).then((r) => r.json());
+    assert.equal(logoRes.ok, true);
+    assert.match(logoRes.brand.logoUrl, /^\/api\/logos\//);
+    assert.equal(logoRes.brand.logoCustom, true);
+
+    const pdfBuf = await buildRealCatalogPdfBuffer(`
+      <h1>Catalogo Oficial Pagina A Estetica</h1>
+      <p>1. Hidrafacial Premium - $45.000 CLP</p>
+      <p>Limpieza profunda con sueros antioxidantes y luz LED.</p>
+      <p>2. Radiofrecuencia Tensor - $55.000 CLP</p>
+      <p>Reafirma rostro y cuello sin cirugia desde la primera sesion.</p>
+      <p>3. Masaje Descontracturante - $30.000 CLP</p>
+      <p>Alivia tension muscular de espalda y cuello en 60 minutos.</p>
+    `);
+    const pdfFd = new FormData();
+    pdfFd.append('pdf', new Blob([pdfBuf], { type: 'application/pdf' }), 'catalogo-pagina-a.pdf');
+    const pdfRes = await fetch(`${baseApi}/api/brands/${bA.brand.id}/pdf`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: pdfFd
+    }).then((r) => r.json());
+    assert.equal(pdfRes.ok, true);
+    assert.equal(pdfRes.doc.fileName, 'catalogo-pagina-a.pdf');
+    assert.ok(pdfRes.doc.productsCount >= 3);
+    assert.ok(pdfRes.brand.products.some((p) => /Hidrafacial Premium/i.test(p.name)));
+
+    const listRes = await fetch(`${baseApi}/api/brands`, { headers: authHeaders }).then((r) => r.json());
+    const freshA = listRes.brands.find((x) => x.id === bA.brand.id);
+    const freshB = listRes.brands.find((x) => x.id === bB.brand.id);
+    assert.equal(freshA.logoCustom, true);
+    assert.equal(freshA.businessDocs.length, 1);
+    assert.equal(freshB.logoCustom, false);
+    assert.equal(freshB.businessDocs.length, 0);
+    assert.equal(freshB.products.length, 0);
+
+    const reordered = [freshA.products[2], freshA.products[0], freshA.products[1]];
+    const calBefore = buildProductCalendar(freshA, 7);
+    const day3Date = calBefore[2].date;
+    const ordRes = await fetch(`${baseApi}/api/brands/${bA.brand.id}/products/order`, {
+      method: 'PUT',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        products: reordered,
+        resetStartToday: true,
+        calendarConfig: {
+          dateOverrides: { [day3Date]: reordered[0].id }
+        }
+      })
+    }).then((r) => r.json());
+    assert.equal(ordRes.ok, true);
+    assert.equal(ordRes.calendar[0].product.id, reordered[0].id, 'Day 1 (today) must be the new #1 product');
+    assert.equal(ordRes.calendar[1].product.id, reordered[1].id, 'Day 2 (tomorrow) must be the new #2 product');
+    assert.equal(ordRes.calendar[2].product.id, reordered[0].id, 'Day 3 must respect date override');
+    assert.equal(ordRes.calendar[2].isOverride, true);
+
+    const delPdf = await fetch(`${baseApi}/api/brands/${bA.brand.id}/pdf/${pdfRes.doc.id}`, {
+      method: 'DELETE',
+      headers: authHeaders
+    }).then((r) => r.json());
+    assert.equal(delPdf.ok, true);
+    assert.equal(delPdf.brand.businessDocs.length, 0);
+
+    const jobsB = await fetch(`${baseApi}/api/jobs?brandId=${bB.brand.id}`, { headers: authHeaders }).then((r) => r.json());
+    assert.equal(jobsB.ok, true);
+    assert.equal(jobsB.jobs.length, 0);
+  } finally {
+    deleteUserAccount(reg.user.id);
+    await new Promise((resolve) => siteServer.close(resolve));
+    await new Promise((resolve) => apiServer.close(resolve));
   }
 });

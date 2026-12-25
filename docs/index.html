@@ -29,10 +29,14 @@
 
       <!-- SELECTOR DE PÁGINA ACTIVA -->
       <div class="sidebar-workspace">
-        <label for="brandSelect" class="sidebar-micro-label">Página activa</label>
-        <div class="workspace-select-wrap">
-          <select id="brandSelect" aria-label="Página activa"></select>
+        <label for="brandSelect" class="sidebar-micro-label">Página activa (configuración aislada)</label>
+        <div class="workspace-select-row">
+          <img id="sidebarBrandLogo" src="/assets/trimix-symbol.png" alt="Logo" class="sidebar-brand-thumb" />
+          <div class="workspace-select-wrap">
+            <select id="brandSelect" aria-label="Página activa"></select>
+          </div>
         </div>
+        <div id="sidebarBrandMeta" class="sidebar-workspace-meta">Manual · 0 productos</div>
       </div>
 
       <!-- FLUJO GUIADO PASO A PASO -->
@@ -287,20 +291,27 @@
             </header>
 
             <div class="section-block">
+              <div class="block-header">
+                <div>
+                  <h3>Investigación profunda de tu página (Playwright + Meta)</h3>
+                  <p class="muted-sub">Navegamos tu sitio web, subpáginas de servicios/productos y tu cuenta conectada para entender tu negocio a fondo.</p>
+                </div>
+              </div>
+
               <div class="form-row-2">
                 <div class="field-clean">
-                  <label for="anSource">Sitio web o usuario (opcional si ya conectaste Meta)</label>
+                  <label for="anSource">Sitio web, Facebook o Instagram de esta página</label>
                   <input id="anSource" type="text" placeholder="https://tuempresa.cl o @tuinstagram" />
                 </div>
                 <div class="field-clean">
-                  <label for="anWa">WhatsApp de contacto</label>
+                  <label for="anWa">WhatsApp de contacto de esta página</label>
                   <input id="anWa" type="text" placeholder="+56 9 1234 5678" />
                 </div>
               </div>
               <input id="anPlatform" type="hidden" value="instagram" />
 
               <div style="margin-top:18px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
-                <button id="btnAnalyze" type="button" class="btn-primary">Analizar página y productos</button>
+                <button id="btnAnalyze" type="button" class="btn-primary">Investigar a fondo con Playwright</button>
                 <span id="analyzeResult" class="feedback-inline"></span>
               </div>
 
@@ -310,16 +321,57 @@
 
             <hr class="hairline" />
 
-            <!-- IDENTIDAD DE MARCA Y LOGOTIPO -->
+            <!-- PDF DE CATÁLOGO / DESCRIPCIÓN DE NEGOCIO POR PÁGINA -->
             <div class="section-block">
               <div class="block-header">
                 <div>
-                  <h3>Identidad y logotipo</h3>
-                  <p class="muted-sub">Esta información se integra en los flyers generados por la IA y en las descripciones.</p>
+                  <h3>Catálogo o descripción del negocio en PDF</h3>
+                  <p class="muted-sub">Sube un PDF con todos tus productos, precios o explicación de servicios para que los flyers de <strong>esta página</strong> tengan máxima precisión.</p>
+                </div>
+                <span id="brandPdfCountBadge" class="badge">0 PDFs</span>
+              </div>
+
+              <div class="upload-strip pdf-upload-strip">
+                <div class="field-clean" style="grid-column:span 2;">
+                  <label for="brandPdfFile">Archivo PDF del negocio o catálogo (.pdf, máx. 15 MB)</label>
+                  <input id="brandPdfFile" type="file" accept="application/pdf,.pdf" />
+                </div>
+                <button type="button" id="btnUploadBrandPdf" class="btn-dark btn-sm" style="align-self:end;height:40px;">Subir y analizar PDF</button>
+              </div>
+              <p id="brandPdfMsg" class="feedback-line"></p>
+              <div id="brandPdfList" class="pdf-docs-list"></div>
+            </div>
+
+            <hr class="hairline" />
+
+            <!-- IDENTIDAD DE MARCA Y LOGOTIPO GUARDADO DE ESTA PÁGINA -->
+            <div class="section-block">
+              <div class="block-header">
+                <div>
+                  <h3>Identidad y logotipo de esta página</h3>
+                  <p class="muted-sub">El logotipo que subas queda guardado permanentemente solo en la página seleccionada y se aplica automáticamente en sus flyers.</p>
                 </div>
               </div>
 
-              <div class="form-row-2">
+              <div class="logo-saved-strip">
+                <div class="logo-preview-frame">
+                  <img id="savedLogoPreview" src="/assets/trimix-symbol.png" alt="Logo guardado" />
+                </div>
+                <div class="logo-saved-meta">
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <strong id="savedLogoTitle">Logotipo actual</strong>
+                    <span id="savedLogoBadge" class="badge">Por defecto</span>
+                  </div>
+                  <p class="muted-sub" id="savedLogoHint">Sube un PNG o JPG; quedará guardado exclusivamente en esta página.</p>
+                  <div class="inline-actions" style="margin-top:10px;">
+                    <label for="mLogoFile" class="btn-subtle btn-sm" style="cursor:pointer;">Subir logo para esta página</label>
+                    <input id="mLogoFile" type="file" accept="image/*" style="display:none;" />
+                    <button type="button" id="btnResetLogo" class="text-btn danger" style="display:none;">Quitar logo</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="form-row-2" style="margin-top:18px;">
                 <div class="field-clean">
                   <label for="mName">Nombre comercial</label>
                   <input id="mName" type="text" placeholder="Nombre de tu marca" />
@@ -331,10 +383,6 @@
                 <div class="field-clean">
                   <label for="mWa">WhatsApp</label>
                   <input id="mWa" type="text" placeholder="+56 9 1234 5678" />
-                </div>
-                <div class="field-clean">
-                  <label for="mLogoFile">Logotipo (PNG o JPG)</label>
-                  <input id="mLogoFile" type="file" accept="image/*" />
                 </div>
               </div>
 
@@ -402,26 +450,50 @@
 
             <hr class="hairline" />
 
-            <details class="minimal-details">
-              <summary>Ver calendario de rotación de productos y agregar manualmente</summary>
-              <div id="dailyRotationBox" class="rotation-list" style="margin-top:14px;"></div>
+            <!-- ORGANIZADOR INTERACTIVO DE ORDEN DIARIO Y CALENDARIO -->
+            <div class="section-block">
+              <div class="block-header">
+                <div>
+                  <h3>Orden diario y calendario de productos</h3>
+                  <p class="muted-sub">Arrastra o mueve con flechas el orden en que se lanzan los flyers cada día en esta página. También puedes fijar un producto exacto en cualquier fecha del calendario.</p>
+                </div>
+                <div class="inline-actions">
+                  <button type="button" id="btnResetOrderToday" class="btn-subtle btn-sm">Empezar #1 hoy</button>
+                </div>
+              </div>
 
-              <div class="form-row-2" style="margin-top:18px;">
-                <div class="field-clean">
-                  <label for="newProdName">Nuevo producto o servicio</label>
-                  <input id="newProdName" type="text" placeholder="Nombre del producto" />
+              <div id="dailyRotationBox" class="rotation-list"></div>
+              <p id="orderSaveMsg" class="feedback-line"></p>
+
+              <div style="margin-top:24px;">
+                <div class="block-header" style="margin-bottom:12px;">
+                  <div>
+                    <h4 class="sub-h4">Calendario de lanzamientos (próximos 14 días)</h4>
+                    <p class="muted-sub" id="calendarScheduleHint">Un producto distinto por día según el orden configurado arriba.</p>
+                  </div>
                 </div>
-                <div class="field-clean">
-                  <label for="newProdPrice">Precio o promoción (opcional)</label>
-                  <input id="newProdPrice" type="text" placeholder="Ej: $15.000 CLP" />
+                <div id="productCalendarGrid" class="calendar-launch-grid"></div>
+              </div>
+
+              <details class="minimal-details" style="margin-top:20px;">
+                <summary>+ Agregar un producto o servicio manualmente a esta página</summary>
+                <div class="form-row-2" style="margin-top:14px;">
+                  <div class="field-clean">
+                    <label for="newProdName">Nuevo producto o servicio</label>
+                    <input id="newProdName" type="text" placeholder="Nombre del producto" />
+                  </div>
+                  <div class="field-clean">
+                    <label for="newProdPrice">Precio o promoción (opcional)</label>
+                    <input id="newProdPrice" type="text" placeholder="Ej: $15.000 CLP" />
+                  </div>
                 </div>
-              </div>
-              <div class="field-clean" style="margin-top:12px;">
-                <label for="newProdDesc">Descripción breve</label>
-                <input id="newProdDesc" type="text" placeholder="Qué incluye y por qué destaca" />
-              </div>
-              <button type="button" id="btnAddProductManual" class="btn-subtle" style="margin-top:12px;">+ Agregar al catálogo</button>
-            </details>
+                <div class="field-clean" style="margin-top:12px;">
+                  <label for="newProdDesc">Descripción breve</label>
+                  <input id="newProdDesc" type="text" placeholder="Qué incluye y por qué destaca" />
+                </div>
+                <button type="button" id="btnAddProductManual" class="btn-subtle" style="margin-top:12px;">+ Agregar al catálogo</button>
+              </details>
+            </div>
 
             <footer class="step-footer">
               <button type="button" class="btn-ghost" data-view="paso-negocio">← Anterior</button>
@@ -533,14 +605,25 @@
             <!-- RESULTADOS VISUALES -->
             <div class="preview-grid" id="previewGrid"></div>
 
+            <!-- HISTORIAL DE FLYERS DE ESTA PÁGINA (AISLADO POR PÁGINA) -->
+            <div id="pageHistorySection" class="section-block" style="margin-top:32px;display:none;">
+              <div class="block-header" style="margin-bottom:12px;">
+                <div>
+                  <h3>Flyers recientes de esta página</h3>
+                  <p class="muted-sub">Solo se muestran los lotes creados para la página seleccionada.</p>
+                </div>
+              </div>
+              <div id="pageJobsHistory" class="page-jobs-strip"></div>
+            </div>
+
             <hr class="hairline" style="margin-top:36px;" />
 
-            <!-- PROGRAMACIÓN AUTOMÁTICA DIARIA -->
+            <!-- PROGRAMACIÓN AUTOMÁTICA DIARIA DE ESTA PÁGINA -->
             <div class="section-block">
               <div class="block-header">
                 <div>
-                  <h3>Publicación automática diaria</h3>
-                  <p class="muted-sub">Programa un horario fijo para publicar automáticamente un producto nuevo cada día.</p>
+                  <h3 id="schedBrandTitle">Publicación automática diaria</h3>
+                  <p class="muted-sub">Horario exclusivo para esta página: publicará automáticamente el producto correspondiente del calendario.</p>
                 </div>
               </div>
 
