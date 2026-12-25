@@ -1,14 +1,17 @@
 'use strict';
 
 /**
- * Motor creativo con IA Google Gemini (Nano Banana):
+ * Motor creativo con IA Google Gemini (Nano Banana) + respaldo automático OpenAI (gpt-image-1):
  * - Genera flyers profesionales (Historias 9:16 y Feed 4:5) con calidad de agencia publicitaria.
+ * - Intenta primero Google Nano Banana (gemini-3.1-flash-image-preview -> gemini-2.5-flash-image -> gemini-3-pro-image-preview).
+ * - Si Gemini devuelve HTTP 429 (límite gratuito / cuota excedida) o falla y existe OPENAI_API_KEY,
+ *   cambia automáticamente a OpenAI gpt-image-1 (con edición/transferencia de estilo de la imagen
+ *   de referencia + logo del cliente).
  * - Cuando el usuario sube una imagen de referencia ("Mis Templates"):
- *     1) Analiza con Gemini Vision qué se publicita originalmente (para eliminarlo 100%)
- *        y cuál es su estilo visual, iluminación, tipografía y composición.
- *     2) Envía la imagen de referencia + logo del cliente a Nano Banana indicando que
- *        elimine todo el contenido/producto original de la imagen y regenere un flyer nuevo
- *        en ese MISMO estilo pero hablando exclusivamente del tema/producto del cliente.
+ *     1) Analiza con Gemini Vision (o OpenAI Vision de respaldo) qué se publicita originalmente
+ *        para eliminarlo 100% y conservar su estilo visual, iluminación, tipografía y composición.
+ *     2) Envía la imagen de referencia + logo del cliente al motor IA indicando que elimine todo
+ *        el contenido/producto original y regenere un flyer nuevo en ese MISMO estilo con el tema del cliente.
  */
 
 const fs = require('node:fs');
@@ -16,6 +19,7 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const OPENAI_API_BASE = 'https://api.openai.com/v1';
 
 function getGeminiApiKey() {
   return String(
@@ -24,6 +28,20 @@ function getGeminiApiKey() {
     process.env.GOOGLE_API_KEY ||
     ''
   ).trim();
+}
+
+function getOpenAiApiKey() {
+  return String(process.env.OPENAI_API_KEY || '').trim();
+}
+
+function hasAnyAiImageKey() {
+  return Boolean(getGeminiApiKey() || getOpenAiApiKey());
+}
+
+function getAiImageProviderPreference() {
+  const pref = String(process.env.AI_IMAGE_PROVIDER || 'auto').trim().toLowerCase();
+  if (['auto', 'gemini', 'openai'].includes(pref)) return pref;
+  return 'auto';
 }
 
 function getNanoBananaModelChain() {
@@ -36,17 +54,33 @@ function getNanoBananaModelChain() {
   return custom ? [custom, ...defaults.filter((m) => m !== custom)] : defaults;
 }
 
+function getOpenAiImageModelChain() {
+  const custom = String(process.env.OPENAI_IMAGE_MODEL || '').trim();
+  const defaults = ['gpt-image-1', 'gpt-image-1-mini'];
+  return custom ? [custom, ...defaults.filter((m) => m !== custom)] : defaults;
+}
+
 function getVisionModel() {
   return String(process.env.GEMINI_VISION_MODEL || 'gemini-2.5-flash').trim();
 }
 
 function getAiEngineStatus() {
-  const key = getGeminiApiKey();
+  const geminiKey = getGeminiApiKey();
+  const openaiKey = getOpenAiApiKey();
+  const pref = getAiImageProviderPreference();
+  const provider = pref === 'openai' || (!geminiKey && openaiKey)
+    ? 'openai_gpt_image'
+    : 'google_nano_banana';
+
   return {
-    provider: 'google_nano_banana',
-    enabled: Boolean(key),
-    primaryModel: getNanoBananaModelChain()[0],
+    provider,
+    preference: pref,
+    enabled: Boolean(geminiKey || openaiKey),
+    geminiEnabled: Boolean(geminiKey),
+    openaiEnabled: Boolean(openaiKey),
+    primaryModel: provider === 'openai_gpt_image' ? getOpenAiImageModelChain()[0] : getNanoBananaModelChain()[0],
     models: getNanoBananaModelChain(),
+    openaiModels: getOpenAiImageModelChain(),
     visionModel: getVisionModel()
   };
 }
@@ -82,6 +116,19 @@ function readImageAsInlinePart(filePathOrDataUri) {
   return null;
 }
 
+function readImageAsBufferAsset(filePathOrDataUri, fallbackName = 'image.png') {
+  const part = readImageAsInlinePart(filePathOrDataUri);
+  if (!part?.inlineData?.data) return null;
+  const mimeType = part.inlineData.mimeType || 'image/png';
+  const ext = mimeType.includes('png') ? '.png' : (mimeType.includes('webp') ? '.webp' : '.jpg');
+  const filename = fallbackName.replace(/\.[^.]+$/, '') + ext;
+  return {
+    mimeType,
+    filename,
+    buffer: Buffer.from(part.inlineData.data, 'base64')
+  };
+}
+
 function normalizeImageWithFfmpeg(inputPath, outputPath, width, height) {
   return new Promise((resolve, reject) => {
     const ffmpegBin = detectFfmpegBin();
@@ -98,16 +145,26 @@ function normalizeImageWithFfmpeg(inputPath, outputPath, width, height) {
   });
 }
 
+function parseReferenceStyleJson(rawText) {
+  const cleaned = String(rawText || '').replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+  if (!cleaned) return null;
+  const parsed = JSON.parse(cleaned);
+  return {
+    originalSubject: String(parsed.originalSubject || '').slice(0, 220),
+    visualStyle: String(parsed.visualStyle || '').slice(0, 260),
+    layoutStructure: String(parsed.layoutStructure || '').slice(0, 260),
+    colorMood: String(parsed.colorMood || '').slice(0, 180),
+    typographyStyle: String(parsed.typographyStyle || '').slice(0, 180),
+    analyzedAt: new Date().toISOString()
+  };
+}
+
 /**
- * Analiza con Gemini Vision una imagen de flyer de referencia subida por el usuario
- * para identificar:
- *  - qué se publicita originalmente (para removerlo al 100%)
- *  - el estilo gráfico, iluminación, composición, colores y tipografía
+ * Analiza con Gemini Vision (o OpenAI Vision de respaldo) una imagen de flyer de referencia
+ * subida por el usuario para identificar qué se publicita originalmente y su estilo visual.
  */
 async function analyzeReferenceFlyerWithGemini(imagePath) {
-  const apiKey = getGeminiApiKey();
-  if (!apiKey || !imagePath || !fs.existsSync(imagePath)) return null;
-
+  if (!imagePath || !fs.existsSync(imagePath)) return null;
   const imgPart = readImageAsInlinePart(imagePath);
   if (!imgPart) return null;
 
@@ -123,37 +180,64 @@ async function analyzeReferenceFlyerWithGemini(imagePath) {
     '}'
   ].join('\n');
 
-  try {
-    const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(getVisionModel())}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(25000),
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [imgPart, { text: prompt }] }],
-        generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
-      })
-    });
-    if (!resp.ok) return null;
-    const data = await resp.json();
-    const rawText = (data?.candidates?.[0]?.content?.parts || [])
-      .map((p) => p.text || '')
-      .join('')
-      .trim();
-    if (!rawText) return null;
-    const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-    const parsed = JSON.parse(cleaned);
-    return {
-      originalSubject: String(parsed.originalSubject || '').slice(0, 220),
-      visualStyle: String(parsed.visualStyle || '').slice(0, 260),
-      layoutStructure: String(parsed.layoutStructure || '').slice(0, 260),
-      colorMood: String(parsed.colorMood || '').slice(0, 180),
-      typographyStyle: String(parsed.typographyStyle || '').slice(0, 180),
-      analyzedAt: new Date().toISOString()
-    };
-  } catch {
-    return null;
+  const geminiKey = getGeminiApiKey();
+  if (geminiKey) {
+    try {
+      const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(getVisionModel())}:generateContent?key=${encodeURIComponent(geminiKey)}`;
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(25000),
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [imgPart, { text: prompt }] }],
+          generationConfig: { temperature: 0.2, responseMimeType: 'application/json' }
+        })
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        const rawText = (data?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
+        const parsed = parseReferenceStyleJson(rawText);
+        if (parsed) return parsed;
+      }
+    } catch {}
   }
+
+  const openaiKey = getOpenAiApiKey();
+  if (openaiKey) {
+    try {
+      const dataUrl = `data:${imgPart.inlineData.mimeType};base64,${imgPart.inlineData.data}`;
+      const resp = await fetch(`${OPENAI_API_BASE}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${openaiKey}`
+        },
+        signal: AbortSignal.timeout(25000),
+        body: JSON.stringify({
+          model: process.env.OPENAI_VISION_MODEL || 'gpt-4o-mini',
+          temperature: 0.2,
+          response_format: { type: 'json_object' },
+          messages: [
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: prompt },
+                { type: 'image_url', image_url: { url: dataUrl } }
+              ]
+            }
+          ]
+        })
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        const rawText = data?.choices?.[0]?.message?.content || '';
+        const parsed = parseReferenceStyleJson(rawText);
+        if (parsed) return parsed;
+      }
+    } catch {}
+  }
+
+  return null;
 }
 
 function buildNanoBananaPrompt({
@@ -255,7 +339,20 @@ function buildNanoBananaPrompt({
   return lines.filter(Boolean).join('\n');
 }
 
-async function callGeminiImageModel({ apiKey, model, parts, aspectRatio }) {
+function classifyQuotaError(status, errText) {
+  const txt = String(errText || '');
+  const isQuotaZero = status === 429 && (
+    /limit:\s*0\b/i.test(txt) ||
+    /FreeTier/i.test(txt) ||
+    /check your plan and billing details/i.test(txt) ||
+    /exceeded your current quota/i.test(txt)
+  );
+  const retryMatch = txt.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/i) || txt.match(/retry in\s+(\d+(?:\.\d+)?)s/i);
+  const retryMs = retryMatch ? Math.round(Number(retryMatch[1]) * 1000) : 0;
+  return { isQuotaZero, retryMs };
+}
+
+async function callGeminiImageModel({ apiKey, model, parts, aspectRatio, fetchImpl = fetch }) {
   const url = `${GEMINI_API_BASE}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
   const payload = {
@@ -266,7 +363,7 @@ async function callGeminiImageModel({ apiKey, model, parts, aspectRatio }) {
     }
   };
 
-  let resp = await fetch(url, {
+  let resp = await fetchImpl(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     signal: AbortSignal.timeout(90000),
@@ -282,7 +379,7 @@ async function callGeminiImageModel({ apiKey, model, parts, aspectRatio }) {
         imageConfig: { aspectRatio: '3:4' }
       }
     };
-    resp = await fetch(url, {
+    resp = await fetchImpl(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(90000),
@@ -294,7 +391,7 @@ async function callGeminiImageModel({ apiKey, model, parts, aspectRatio }) {
   if (!resp.ok && resp.status === 400) {
     const txt = await resp.text().catch(() => '');
     if (/imageConfig|aspectRatio/i.test(txt)) {
-      resp = await fetch(url, {
+      resp = await fetchImpl(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: AbortSignal.timeout(90000),
@@ -310,8 +407,11 @@ async function callGeminiImageModel({ apiKey, model, parts, aspectRatio }) {
 
   if (!resp.ok) {
     const errText = await resp.text().catch(() => '');
+    const { isQuotaZero, retryMs } = classifyQuotaError(resp.status, errText);
     const err = new Error(`Gemini ${model} HTTP ${resp.status}: ${errText.slice(0, 280)}`);
     err.status = resp.status;
+    err.isQuotaZero = isQuotaZero;
+    err.retryMs = retryMs;
     throw err;
   }
 
@@ -325,6 +425,7 @@ async function callGeminiImageModel({ apiKey, model, parts, aspectRatio }) {
 
   const inline = imgPart.inlineData || imgPart.inline_data;
   return {
+    provider: 'google_nano_banana',
     model,
     mimeType: inline.mimeType || inline.mime_type || 'image/png',
     buffer: Buffer.from(inline.data, 'base64')
@@ -332,8 +433,83 @@ async function callGeminiImageModel({ apiKey, model, parts, aspectRatio }) {
 }
 
 /**
- * Genera una imagen de flyer con Google Nano Banana y la guarda normalizada
- * en JPEG exacto (1080x1920 para Story/Reel, 1080x1350 para Feed).
+ * Respaldo automático con OpenAI Image Generation (`gpt-image-1` / `gpt-image-1-mini`):
+ * - Si hay imagen de referencia ("Mis Templates") o logo, usa /v1/images/edits enviando las imágenes.
+ * - Si es generación libre sin imágenes adjuntas, usa /v1/images/generations.
+ */
+async function callOpenAiImageModel({ apiKey, model, prompt, imageAssets = [], fetchImpl = fetch }) {
+  const size = '1024x1536';
+  const quality = String(process.env.OPENAI_IMAGE_QUALITY || 'medium').trim();
+  let resp;
+
+  if (imageAssets.length > 0) {
+    const fd = new FormData();
+    fd.append('model', model);
+    fd.append('prompt', prompt);
+    fd.append('size', size);
+    fd.append('quality', quality);
+    for (const asset of imageAssets) {
+      const blob = new Blob([asset.buffer], { type: asset.mimeType || 'image/png' });
+      fd.append(imageAssets.length > 1 ? 'image[]' : 'image', blob, asset.filename || 'reference.png');
+    }
+    resp = await fetchImpl(`${OPENAI_API_BASE}/images/edits`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(110000),
+      body: fd
+    });
+  } else {
+    resp = await fetchImpl(`${OPENAI_API_BASE}/images/generations`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`
+      },
+      signal: AbortSignal.timeout(110000),
+      body: JSON.stringify({
+        model,
+        prompt,
+        size,
+        quality
+      })
+    });
+  }
+
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '');
+    const err = new Error(`OpenAI ${model} HTTP ${resp.status}: ${errText.slice(0, 280)}`);
+    err.status = resp.status;
+    throw err;
+  }
+
+  const data = await resp.json();
+  const item = data?.data?.[0];
+  if (item?.b64_json) {
+    return {
+      provider: 'openai_gpt_image',
+      model,
+      mimeType: 'image/png',
+      buffer: Buffer.from(item.b64_json, 'base64')
+    };
+  }
+  if (item?.url) {
+    const dl = await fetchImpl(item.url, { signal: AbortSignal.timeout(30000) });
+    if (!dl.ok) throw new Error(`No se pudo descargar la imagen generada por OpenAI (${dl.status})`);
+    return {
+      provider: 'openai_gpt_image',
+      model,
+      mimeType: dl.headers.get('content-type') || 'image/png',
+      buffer: Buffer.from(await dl.arrayBuffer())
+    };
+  }
+
+  throw new Error(`OpenAI ${model} no devolvió imagen en la respuesta.`);
+}
+
+/**
+ * Genera una imagen de flyer con Google Nano Banana (y respaldo automático OpenAI gpt-image-1
+ * si Gemini no tiene cuota/facturación) y la guarda normalizada en JPEG exacto
+ * (1080x1920 para Story/Reel, 1080x1350 para Feed).
  */
 async function generateFlyerWithNanoBanana({
   brand,
@@ -346,12 +522,16 @@ async function generateFlyerWithNanoBanana({
   customTopic = '',
   angles = [],
   outPath,
-  onProgress = () => {}
+  onProgress = () => {},
+  fetchImpl = fetch
 }) {
-  const apiKey = getGeminiApiKey();
-  if (!apiKey) {
-    const err = new Error('Falta configurar GEMINI_API_KEY (Google Nano Banana) en el servidor de Trimix para generar flyers profesionales con IA.');
-    err.code = 'GEMINI_API_KEY_MISSING';
+  const geminiKey = getGeminiApiKey();
+  const openaiKey = getOpenAiApiKey();
+  const pref = getAiImageProviderPreference();
+
+  if (!geminiKey && !openaiKey) {
+    const err = new Error('Falta configurar GEMINI_API_KEY (Google Nano Banana con facturación) o OPENAI_API_KEY en el servidor de Trimix.');
+    err.code = 'AI_IMAGE_KEY_MISSING';
     throw err;
   }
 
@@ -361,19 +541,24 @@ async function generateFlyerWithNanoBanana({
   const aspectRatio = isStory ? '9:16' : '4:5';
 
   const parts = [];
+  const imageAssets = [];
   let hasRefImg = false;
   if (referenceTemplate?.referenceImagePath) {
     const refPart = readImageAsInlinePart(referenceTemplate.referenceImagePath);
-    if (refPart) {
+    const refAsset = readImageAsBufferAsset(referenceTemplate.referenceImagePath, 'reference.png');
+    if (refPart && refAsset) {
       parts.push(refPart);
+      imageAssets.push(refAsset);
       hasRefImg = true;
     }
   }
 
   let hasLogo = false;
   const logoPart = readImageAsInlinePart(logoDataUri);
-  if (logoPart) {
+  const logoAsset = readImageAsBufferAsset(logoDataUri, 'logo.png');
+  if (logoPart && logoAsset) {
     parts.push(logoPart);
+    imageAssets.push(logoAsset);
     hasLogo = true;
   }
 
@@ -390,24 +575,65 @@ async function generateFlyerWithNanoBanana({
   });
   parts.push({ text: prompt });
 
-  const models = getNanoBananaModelChain();
   let generated = null;
-  let lastError = null;
+  let lastGeminiError = null;
+  let lastOpenAiError = null;
 
-  for (const model of models) {
-    try {
-      onProgress(`Imaginando y diseñando con Google Nano Banana (${model})...`);
-      generated = await callGeminiImageModel({ apiKey, model, parts, aspectRatio });
-      break;
-    } catch (err) {
-      lastError = err;
-      // Si la clave es inválida (401/403), no seguir probando otros modelos
-      if (err.status === 401 || err.status === 403) throw err;
+  // 1) Intentar Google Nano Banana primero (salvo que AI_IMAGE_PROVIDER=openai)
+  if (geminiKey && pref !== 'openai') {
+    const models = getNanoBananaModelChain();
+    for (const model of models) {
+      try {
+        onProgress(`Imaginando y diseñando con Google Nano Banana (${model})...`);
+        generated = await callGeminiImageModel({ apiKey: geminiKey, model, parts, aspectRatio, fetchImpl });
+        break;
+      } catch (err) {
+        lastGeminiError = err;
+        // Reintento corto solo si fue un rate-limit temporal (NO cuota 0 del plan gratuito)
+        if (err.status === 429 && !err.isQuotaZero && err.retryMs > 0 && err.retryMs <= 12000) {
+          onProgress(`Límite temporal en ${model}, reintentando en ${Math.ceil(err.retryMs / 1000)}s...`);
+          await new Promise((r) => setTimeout(r, err.retryMs));
+          try {
+            generated = await callGeminiImageModel({ apiKey: geminiKey, model, parts, aspectRatio, fetchImpl });
+            break;
+          } catch (retryErr) {
+            lastGeminiError = retryErr;
+          }
+        }
+        // Si es 401/403 (clave inválida), salir del bucle Gemini y pasar a respaldo OpenAI si existe
+        if (err.status === 401 || err.status === 403) break;
+      }
+    }
+  }
+
+  // 2) Respaldo automático con OpenAI gpt-image-1 si Gemini no tiene cuota/facturación o no está configurado
+  if (!generated && openaiKey && pref !== 'gemini') {
+    if (lastGeminiError) {
+      onProgress('Google Nano Banana sin cuota disponible en este momento — activando respaldo automático OpenAI Image (gpt-image-1)...');
+    }
+    const openaiModels = getOpenAiImageModelChain();
+    for (const model of openaiModels) {
+      try {
+        onProgress(`Diseñando flyer publicitario con OpenAI (${model})...`);
+        generated = await callOpenAiImageModel({ apiKey: openaiKey, model, prompt, imageAssets, fetchImpl });
+        break;
+      } catch (err) {
+        lastOpenAiError = err;
+        if (err.status === 401 || err.status === 403) break;
+      }
     }
   }
 
   if (!generated) {
-    throw lastError || new Error('No se pudo generar la imagen con Google Nano Banana.');
+    if (lastGeminiError && (lastGeminiError.status === 429 || lastGeminiError.isQuotaZero) && !openaiKey) {
+      const err = new Error(
+        'Tu clave GEMINI_API_KEY está sin cuota para generar imágenes en Google AI Studio (el nivel gratuito tiene límite 0 para Nano Banana). Activa la facturación en https://aistudio.google.com/usage o agrega OPENAI_API_KEY en Railway para usar tus créditos de OpenAI automáticamente.'
+      );
+      err.code = 'GEMINI_QUOTA_EXCEEDED';
+      err.status = 429;
+      throw err;
+    }
+    throw lastOpenAiError || lastGeminiError || new Error('No se pudo generar la imagen con IA.');
   }
 
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
@@ -428,6 +654,7 @@ async function generateFlyerWithNanoBanana({
 
   return {
     outPath,
+    provider: generated.provider,
     model: generated.model,
     usedReferenceTemplate: hasRefImg ? referenceTemplate.id : null
   };
@@ -435,7 +662,10 @@ async function generateFlyerWithNanoBanana({
 
 module.exports = {
   getGeminiApiKey,
+  getOpenAiApiKey,
+  hasAnyAiImageKey,
   getNanoBananaModelChain,
+  getOpenAiImageModelChain,
   getAiEngineStatus,
   analyzeReferenceFlyerWithGemini,
   buildNanoBananaPrompt,

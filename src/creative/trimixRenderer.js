@@ -17,7 +17,7 @@ const { execFile } = require('node:child_process');
 const { chromium } = require('playwright-core');
 const { resolveTemplateForSlot } = require('./templateCatalog');
 const { buildDailyBatchForBrand } = require('../analyzer/contentStrategy');
-const { generateFlyerWithNanoBanana, getGeminiApiKey } = require('./nanoBananaEngine');
+const { generateFlyerWithNanoBanana, hasAnyAiImageKey, getAiEngineStatus } = require('./nanoBananaEngine');
 
 const PALETTES = {
   trimixPink: { name: 'Rosado Energético 3D', a: '#ec4899', b: '#8b5cf6', dot: '#f472b6', soft: '#fdf2f8', text: '#db2777', badgeBg: '#fce7f3', badgeText: '#be185d' },
@@ -407,10 +407,11 @@ async function generateTrimixBatch({
     selectBatchTopics(brand, dayOffset, productIndex, customTopic);
 
   const allowOffline = process.env.TRIMIX_ALLOW_OFFLINE_RENDER === '1';
-  const hasGeminiKey = Boolean(getGeminiApiKey());
-  if (!imageGenerator && !hasGeminiKey && !allowOffline) {
-    const err = new Error('Falta configurar GEMINI_API_KEY (Google Nano Banana) en el servidor de Trimix para generar flyers con IA.');
-    err.code = 'GEMINI_API_KEY_MISSING';
+  const hasAiKey = hasAnyAiImageKey();
+  const engineStatus = getAiEngineStatus();
+  if (!imageGenerator && !hasAiKey && !allowOffline) {
+    const err = new Error('Falta configurar GEMINI_API_KEY (Google Nano Banana con facturación) o OPENAI_API_KEY en el servidor de Trimix.');
+    err.code = 'AI_IMAGE_KEY_MISSING';
     throw err;
   }
 
@@ -428,7 +429,7 @@ async function generateTrimixBatch({
     batchId,
     brandId: brand.id,
     brandName: brand.name,
-    aiEngine: hasGeminiKey ? 'google_nano_banana' : 'offline_test',
+    aiEngine: hasAiKey ? engineStatus.provider : 'offline_test',
     featuredProduct,
     customTopic: activeCustomTopic || '',
     contentAngles: angles,
@@ -456,7 +457,7 @@ async function generateTrimixBatch({
     if (typeof imageGenerator === 'function') {
       return imageGenerator({ brand, topic, productOfTheDay, format, slideIndex, referenceTemplate: refTpl, logoDataUri, customTopic: activeCustomTopic, angles, outPath });
     }
-    if (hasGeminiKey) {
+    if (hasAiKey) {
       return generateFlyerWithNanoBanana({
         brand,
         topic,
