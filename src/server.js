@@ -35,7 +35,7 @@ const userStore = require('./auth/userStore');
 const mercadoPago = require('./billing/mercadoPago');
 const { analyzeConnectedPage } = require('./analyzer/pageAnalyzer');
 const { CONTENT_ANGLE_OPTIONS, sanitizeContentAngles } = require('./analyzer/contentStrategy');
-const { renderBrandKitAsset, buildTemplateInfoPreviewHtml } = require('./creative/trimixRenderer');
+const { renderBrandKitAsset, buildTemplateInfoPreviewHtml, renderTemplateThumbnailJpeg } = require('./creative/trimixRenderer');
 const { getAiEngineStatus } = require('./creative/nanoBananaEngine');
 const {
   listCategories,
@@ -172,6 +172,29 @@ app.get('/assets/trimix-fb-cover-1640x624.png', async (_req, res) => {
     return res.status(500).json({ ok: false, error: err.message });
   }
 });
+
+// Miniaturas JPG reales de las 18 plantillas HTML Pro (usa docs/assets/templates o renderiza y cachea en disco)
+const TEMPLATE_THUMBS_CACHE_DIR = path.join(DATA_DIR, 'template-thumbs');
+app.get('/assets/templates/:file', async (req, res) => {
+  try {
+    const safeFile = path.basename(String(req.params.file || ''));
+    if (!safeFile.endsWith('.jpg')) return res.status(404).end();
+    const staticPath = path.join(DOCS_DIR, 'assets', 'templates', safeFile);
+    if (fs.existsSync(staticPath)) {
+      res.setHeader('Cache-Control', 'public, max-age=604800');
+      return res.sendFile(staticPath);
+    }
+    const tplId = safeFile.replace(/\.jpg$/i, '');
+    const tpl = getTemplateById(tplId, null);
+    if (!tpl || tpl.isCustom) return res.status(404).end();
+    const cachedPath = path.join(TEMPLATE_THUMBS_CACHE_DIR, safeFile);
+    await renderTemplateThumbnailJpeg(tpl, cachedPath);
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+    return res.sendFile(cachedPath);
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: err.message });
+  }
+});
 app.get('/api/download/android', handleAndroidApkDownload);
 app.post('/api/events/app-download', (_req, res) => res.json({ ok: true }));
 
@@ -190,7 +213,12 @@ app.get('/api/auth/config', (_req, res) => {
     appleRedirectUri: APPLE_REDIRECT_URI,
     mercadoPagoEnabled: Boolean(MP_ACCESS_TOKEN),
     androidDownloadUrl: '/descargar-android',
-    aiEngine: getAiEngineStatus(),
+    aiEngine: {
+      provider: 'html_playwright_free',
+      enabled: true,
+      primaryModel: 'Trimix HTML Pro (100% Gratis)',
+      templatesCount: 18
+    },
     oauth: socialOAuth.getPublicOAuthConfig(PUBLIC_BASE_URL)
   });
 });
@@ -418,9 +446,7 @@ app.post('/api/plans/cancel-subscription', requireUser, async (req, res) => {
   const user = userStore.getUserById(req.actor.user.id);
   if (!user) return res.status(404).json({ ok: false, error: 'Usuario no encontrado.' });
   if (user.mpPreapprovalId && MP_ACCESS_TOKEN) {
-    try {
-      await mercadoPago.cancelPreapprovalInMp({ preapprovalId: user.mpPreapprovalId, accessToken: MP_ACCESS_TOKEN });
-    } catch {}
+    await mercadoPago.cancelPreapprovalOnMp({ preapprovalId: user.mpPreapprovalId, accessToken: MP_ACCESS_TOKEN }).catch(() => {});
   }
   const updated = userStore.updateSubscriptionStatusFromMp({
     userId: user.id,
@@ -456,15 +482,21 @@ app.get('/api/content-angles', (_req, res) => {
   res.json({ ok: true, options: CONTENT_ANGLE_OPTIONS });
 });
 
-// Catálogo de "Mis Templates" subidos por el usuario + estado del motor IA Google Nano Banana
+// Catálogo de 18 Plantillas HTML Pro (100% Gratis vía Playwright) + Mis Templates
 app.get('/api/templates', (req, res) => {
   const actor = resolveActor(req);
+  const category = String(req.query.category || '').trim();
   const q = String(req.query.q || '').trim();
-  const templates = listTemplates({ q, ownerId: actor.ownerId });
+  const templates = listTemplates({ category, q, ownerId: actor.ownerId });
   res.json({
     ok: true,
     total: templates.length,
-    aiEngine: getAiEngineStatus(),
+    aiEngine: {
+      provider: 'html_playwright_free',
+      enabled: true,
+      primaryModel: 'Trimix HTML Pro (100% Gratis)',
+      templatesCount: 18
+    },
     categories: listCategories(actor.ownerId),
     templates
   });
@@ -566,8 +598,8 @@ app.post('/api/analyzer', async (req, res) => {
       logoUrl: a.logoUrl || existing?.logoUrl || '/assets/trimix-symbol.png',
       palette: a.palette,
       templateCategory: a.templateCategory,
-      storyTemplateId: existing?.storyTemplateId?.startsWith('custom_') ? existing.storyTemplateId : 'ai-auto',
-      feedTemplateId: existing?.feedTemplateId?.startsWith('custom_') ? existing.feedTemplateId : 'ai-auto',
+      storyTemplateId: existing?.storyTemplateId && existing.storyTemplateId !== 'ai-auto' ? existing.storyTemplateId : 'glass-pink',
+      feedTemplateId: existing?.feedTemplateId && existing.feedTemplateId !== 'ai-auto' ? existing.feedTemplateId : 'glass-pink',
       customTopic: req.body?.customTopic !== undefined ? String(req.body.customTopic || '').trim() : (existing?.customTopic || ''),
       contentAngles: sanitizeContentAngles(req.body?.contentAngles || existing?.contentAngles || a.contentAngles),
       contentCustomPrompt: req.body?.contentCustomPrompt !== undefined ? String(req.body.contentCustomPrompt || '') : (existing?.contentCustomPrompt || ''),
