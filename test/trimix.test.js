@@ -104,6 +104,16 @@ test('Public User Auth and Page Analyzer isolate tenants and generate tailored t
   assert.equal(admGate.allowVideoReels, true);
   deleteUserAccount(adm.user.id);
 
+  const adm2 = upsertGoogleUser({ googleSub: 'g_admin_test_2', email: 'josselinesepulveda947@gmail.com', name: 'Admin Josseline' });
+  assert.equal(adm2.user.isUnlimited, true);
+  assert.equal(adm2.user.isAdmin, true);
+  assert.equal(adm2.user.subscription.status, 'admin_unlimited');
+  assert.equal(getPlan(adm2.user.planId, adm2.user).isUnlimited, true);
+  const admGate2 = assertPlanAllowsAction(adm2.user, { targets: ['facebook', 'instagram'], mode: 'publish', scheduleRequested: true });
+  assert.equal(admGate2.ok, true);
+  assert.equal(admGate2.allowVideoReels, true);
+  deleteUserAccount(adm2.user.id);
+
   assert.deepEqual(parseExternalReference('usr_1::pro::chk_1'), { userId: 'usr_1', planId: 'pro', checkoutId: 'chk_1' });
   assert.equal(verifyMercadoPagoSignature({ headers: {}, dataId: '123', secret: '' }), true);
 

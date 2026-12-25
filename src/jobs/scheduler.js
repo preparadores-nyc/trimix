@@ -410,7 +410,7 @@ function startDailyScheduler() {
         const ownerId = brand.ownerId || 'guest';
         if (ownerId === 'guest') continue;
         const user = getUserById(ownerId);
-        const plan = getPlan(user?.planId || 'trial');
+        const plan = getPlan(user?.planId || 'trial', user);
         if (!plan.allowAutoSchedule) continue;
         const { dateKey, hm } = getLocalClock(sc.timezone || 'America/Santiago');
         if (hm === sc.time && sc.lastRunDate !== dateKey) {
