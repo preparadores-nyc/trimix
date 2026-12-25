@@ -14,6 +14,18 @@ let pollTimer = null;
 let myTemplates = [];
 let contentAngleOptions = [];
 let aiEngineStatus = { enabled: false, primaryModel: 'gemini-3.1-flash-image-preview' };
+let activeView = 'inicio';
+
+const VIEW_META = {
+  inicio: { title: 'Inicio', stepIndex: 0 },
+  'paso-conectar': { title: 'Paso 1 · Conectar redes', stepIndex: 1 },
+  'paso-negocio': { title: 'Paso 2 · Analizar negocio', stepIndex: 2 },
+  'paso-tema': { title: 'Paso 3 · Tema y enfoque', stepIndex: 3 },
+  'paso-estilo': { title: 'Paso 4 · Estilo visual IA', stepIndex: 4 },
+  'paso-publicar': { title: 'Paso 5 · Generar y publicar', stepIndex: 5 },
+  planes: { title: 'Planes', stepIndex: 0 },
+  android: { title: 'App Android', stepIndex: 0 }
+};
 
 const $ = (id) => document.getElementById(id);
 function escHtml(v) {
@@ -39,14 +51,77 @@ async function api(path, opts = {}) {
   return json;
 }
 
-// Efecto 3D interactivo en Hero
+// =========================================================================
+// NAVEGACIÓN DE PÁGINAS Y FLUJO LINEAL PASO A PASO
+// =========================================================================
+function closeMobileSidebar() {
+  $('sideDrawer')?.classList.remove('open');
+  $('drawerBackdrop')?.classList.remove('open');
+}
+
+function navigateTo(viewId, pushHash = true) {
+  const target = VIEW_META[viewId] ? viewId : 'inicio';
+  activeView = target;
+
+  document.querySelectorAll('.page-view').forEach((v) => {
+    v.classList.toggle('active', v.id === `view-${target}`);
+  });
+  document.querySelectorAll('.nav-item[data-view]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.view === target);
+  });
+
+  const meta = VIEW_META[target];
+  if ($('topbarViewTitle')) $('topbarViewTitle').textContent = meta.title;
+
+  const progBar = $('wizardProgressBar');
+  const progFill = $('wizardProgressFill');
+  if (progBar && progFill) {
+    if (meta.stepIndex > 0) {
+      progBar.style.display = 'block';
+      progFill.style.width = `${(meta.stepIndex / 5) * 100}%`;
+    } else {
+      progBar.style.display = 'none';
+    }
+  }
+
+  if (target === 'paso-publicar') {
+    updateLaunchSummary();
+  }
+
+  closeMobileSidebar();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (pushHash && window.location.hash !== `#${target}`) {
+    window.history.replaceState(null, '', `#${target}`);
+  }
+}
+
+document.querySelectorAll('[data-view]').forEach((el) => {
+  el.addEventListener('click', (e) => {
+    e.preventDefault();
+    navigateTo(el.dataset.view);
+  });
+});
+
+window.addEventListener('hashchange', () => {
+  const h = window.location.hash.replace(/^#/, '');
+  if (VIEW_META[h] && h !== activeView) navigateTo(h, false);
+});
+
+$('btnMenuDrawer')?.addEventListener('click', () => {
+  $('sideDrawer')?.classList.add('open');
+  $('drawerBackdrop')?.classList.add('open');
+});
+$('btnCloseDrawer')?.addEventListener('click', closeMobileSidebar);
+$('drawerBackdrop')?.addEventListener('click', closeMobileSidebar);
+
+// Efecto 3D sutil en el emblema de Inicio
 const wrap3d = $('hero3dWrap');
 const stage3d = $('hero3dStage');
 if (wrap3d && stage3d) {
   wrap3d.addEventListener('mousemove', (e) => {
     const r = wrap3d.getBoundingClientRect();
-    const dx = ((e.clientX - r.left) / r.width - 0.5) * 24;
-    const dy = ((e.clientY - r.top) / r.height - 0.5) * -20;
+    const dx = ((e.clientX - r.left) / r.width - 0.5) * 20;
+    const dy = ((e.clientY - r.top) / r.height - 0.5) * -18;
     stage3d.style.animation = 'none';
     stage3d.style.transform = `rotateY(${dx}deg) rotateX(${dy}deg)`;
   });
@@ -56,44 +131,9 @@ if (wrap3d && stage3d) {
   });
 }
 
-// Menú lateral limpio (3 pasos)
-function closeSideDrawer() {
-  $('sideDrawer')?.classList.remove('open');
-  $('drawerBackdrop')?.classList.remove('open');
-}
-$('btnMenuDrawer')?.addEventListener('click', () => {
-  $('sideDrawer')?.classList.add('open');
-  $('drawerBackdrop')?.classList.add('open');
-});
-$('btnCloseDrawer')?.addEventListener('click', closeSideDrawer);
-$('drawerBackdrop')?.addEventListener('click', closeSideDrawer);
-$('btnDrawerAccount')?.addEventListener('click', () => {
-  closeSideDrawer();
-  $('authModal')?.classList.add('open');
-});
-document.querySelectorAll('[data-drawer-close]').forEach((el) => {
-  el.addEventListener('click', closeSideDrawer);
-});
-document.querySelectorAll('[data-step-tab]').forEach((el) => {
-  el.addEventListener('click', () => {
-    const tabBtn = document.querySelector(`.stab[data-stab="${el.dataset.stepTab}"]`);
-    if (tabBtn) tabBtn.click();
-  });
-});
-
-// Tabs del Estudio (3 pasos limpios)
-document.querySelectorAll('.stab').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.stab').forEach((b) => b.classList.remove('active'));
-    document.querySelectorAll('.spanel').forEach((p) => p.classList.remove('active'));
-    btn.classList.add('active');
-    $(`spanel-${btn.dataset.stab}`)?.classList.add('active');
-    if (btn.dataset.stab === 'generar') {
-      updateLaunchSummary();
-    }
-  });
-});
-
+// =========================================================================
+// ESTADO DE CANALES, MARCA Y PROGRESO DE PASOS
+// =========================================================================
 function selectedChannels() {
   const arr = [];
   if ($('chkIg')?.checked) arr.push('instagram');
@@ -108,11 +148,79 @@ function selectedChannels() {
       const tile = $(`tile-${k.toLowerCase()}`);
       if (tile && chk) tile.classList.toggle('on', chk.checked);
     });
+    updateLaunchSummary();
   });
 });
 
 function getActiveBrandObj() {
   return brands.find((x) => x.id === activeBrandId) || brands[0] || null;
+}
+
+function resolveStyleName(brand) {
+  const sid = brand?.storyTemplateId || 'ai-auto';
+  if (sid && String(sid).startsWith('custom_')) {
+    const found = myTemplates.find((t) => t.id === sid);
+    if (found) return `Mi Template · ${found.name}`;
+  }
+  return 'Google Nano Banana Libre';
+}
+
+function updateSidebarStepCompletion(b) {
+  const hasOAuth = Boolean(b?.credentials?.facebook?.oauthConnected || b?.credentials?.instagram?.oauthConnected);
+  const hasProducts = Boolean(Array.isArray(b?.products) && b.products.length > 0);
+  const hasTopicOrAngles = Boolean(b?.customTopic || (Array.isArray(b?.contentAngles) && b.contentAngles.length > 0));
+  const hasStyle = true;
+
+  const states = [
+    { view: 'paso-conectar', numId: 'stepNum-conectar', num: '1', done: hasOAuth },
+    { view: 'paso-negocio', numId: 'stepNum-negocio', num: '2', done: hasProducts },
+    { view: 'paso-tema', numId: 'stepNum-tema', num: '3', done: hasProducts || hasTopicOrAngles },
+    { view: 'paso-estilo', numId: 'stepNum-estilo', num: '4', done: hasStyle && (hasOAuth || hasProducts) }
+  ];
+
+  for (const s of states) {
+    const btn = document.querySelector(`.nav-item[data-view="${s.view}"]`);
+    const badge = $(s.numId);
+    if (btn) btn.classList.toggle('done', s.done);
+    if (badge) badge.textContent = s.done ? '✓' : s.num;
+  }
+}
+
+function updateAiEngineUi() {
+  const enabled = Boolean(aiEngineStatus?.enabled || authConfig?.aiEngine?.enabled);
+  const badge = $('aiEngineBadge');
+  if (badge) {
+    badge.textContent = 'Google Nano Banana IA';
+    badge.className = 'status-pill ok';
+  }
+  if ($('aiKeyWarningBox')) {
+    $('aiKeyWarningBox').style.display = enabled ? 'none' : 'block';
+  }
+}
+
+function updateLaunchSummary() {
+  const b = getActiveBrandObj();
+  if (!b) return;
+  if ($('sumBrandName')) $('sumBrandName').textContent = b.name || 'Tu Marca';
+  if ($('sumStyleName')) $('sumStyleName').textContent = resolveStyleName(b);
+
+  const channels = selectedChannels().map((c) => (c === 'instagram' ? 'Instagram' : 'Facebook'));
+  if ($('sumChannelsName')) $('sumChannelsName').textContent = channels.join(' · ');
+
+  const customTopicVal = ($('customTopicInput')?.value || b.customTopic || '').trim();
+  const focusVal = $('productFocusSelect')?.value || 'auto';
+  const prods = Array.isArray(b.products) ? b.products : [];
+  let topicLabel = 'Rotación diaria automática';
+  if (customTopicVal) {
+    topicLabel = customTopicVal;
+  } else if (focusVal !== 'auto' && prods[Number(focusVal)]) {
+    topicLabel = prods[Number(focusVal)].name;
+  } else if (prods.length) {
+    const daySeed = Math.floor(Date.now() / 86400000);
+    const todayP = prods[Math.abs(daySeed) % prods.length];
+    topicLabel = `Hoy: ${todayP.name}`;
+  }
+  if ($('sumTopicName')) $('sumTopicName').textContent = topicLabel;
 }
 
 async function loadMyTemplatesAndAngles(force = false) {
@@ -130,101 +238,51 @@ async function loadMyTemplatesAndAngles(force = false) {
   } catch {}
 }
 
-function resolveStyleName(brand) {
-  const sid = brand?.storyTemplateId || 'ai-auto';
-  if (sid && String(sid).startsWith('custom_')) {
-    const found = myTemplates.find((t) => t.id === sid);
-    if (found) return `⭐ ${found.name}`;
-  }
-  return '✨ IA Nano Banana Libre';
-}
-
-function updateAiEngineUi() {
-  const enabled = Boolean(aiEngineStatus?.enabled || authConfig?.aiEngine?.enabled);
-  const badge = $('aiEngineBadge');
-  if (badge) {
-    badge.textContent = enabled ? '✨ Nano Banana IA Activo' : '⚠️ Falta GEMINI_API_KEY';
-    badge.className = enabled ? 'badge ok' : 'badge warn';
-  }
-  if ($('aiKeyWarningBox')) {
-    $('aiKeyWarningBox').style.display = enabled ? 'none' : 'block';
-  }
-}
-
-function updateLaunchSummary() {
-  const b = getActiveBrandObj();
-  if (!b) return;
-  if ($('sumBrandName')) $('sumBrandName').textContent = b.name || 'Tu Marca';
-  if ($('sumStyleName')) $('sumStyleName').textContent = resolveStyleName(b);
-
-  const customTopicVal = ($('customTopicInput')?.value || b.customTopic || '').trim();
-  const focusVal = $('productFocusSelect')?.value || 'auto';
-  const prods = Array.isArray(b.products) ? b.products : [];
-  let topicLabel = '🔄 Rotación diaria automática';
-  if (customTopicVal) {
-    topicLabel = `🎯 "${customTopicVal}"`;
-  } else if (focusVal !== 'auto' && prods[Number(focusVal)]) {
-    topicLabel = `📦 ${prods[Number(focusVal)].name}`;
-  } else if (prods.length) {
-    const daySeed = Math.floor(Date.now() / 86400000);
-    const todayP = prods[Math.abs(daySeed) % prods.length];
-    topicLabel = `🔄 Hoy: ${todayP.name} (1 nuevo cada día)`;
-  }
-  if ($('sumTopicName')) $('sumTopicName').textContent = topicLabel;
-}
-
+// =========================================================================
+// RENDERERS POR PASO
+// =========================================================================
 function renderMultiPagesPanel() {
-  const grid = $('multiPagesGrid');
-  if (!grid) return;
+  const list = $('multiPagesGrid');
+  if (!list) return;
   const active = getActiveBrandObj();
   const oauthPagesCount = active?.credentials?.facebook?.oauthPages?.length || 0;
   if ($('btnSyncAllMetaPages')) {
     $('btnSyncAllMetaPages').style.display = oauthPagesCount > 1 ? 'inline-flex' : 'none';
   }
 
-  grid.innerHTML = brands.map((b) => {
+  list.innerHTML = brands.map((b) => {
     const isAct = b.id === activeBrandId;
     const c = b.credentials || {};
     const fbName = c.facebook?.oauthPageName || b.name || 'Sin nombre';
     const igHandle = c.instagram?.oauthUsername || '';
     const statusBadge = c.facebook?.oauthConnected && c.instagram?.oauthConnected
-      ? '<span class="badge ok">✅ FB + IG</span>'
+      ? '<span class="badge ok">Facebook + Instagram</span>'
       : c.facebook?.oauthConnected
-        ? '<span class="badge warn">⚠️ Solo FB</span>'
-        : '<span class="badge">⏳ Sin OAuth</span>';
+        ? '<span class="badge warn">Solo Facebook</span>'
+        : '<span class="badge">Pendiente de conexión</span>';
     const prodsCount = Array.isArray(b.products) ? b.products.length : 0;
     const styleName = resolveStyleName(b);
+
     return `
-      <div class="mp-card ${isAct ? 'active' : ''}">
-        <div class="mp-card-head">
-          <div>
-            <strong style="font-size:13.5px;display:block;">${isAct ? '● ' : ''}${escHtml(fbName)}</strong>
-            <div style="font-size:11.5px;color:var(--muted);">${igHandle ? escHtml(igHandle) : 'Instagram sin vincular'}</div>
-          </div>
+      <div class="page-row ${isAct ? 'active' : ''}">
+        <div class="page-row-info">
+          <strong>${escHtml(fbName)}</strong>
+          <span>${igHandle ? `${escHtml(igHandle)} · ` : ''}${prodsCount} productos · ${escHtml(styleName)}</span>
+        </div>
+        <div class="inline-actions">
           ${statusBadge}
-        </div>
-        <div class="mp-card-meta">
-          <div>📦 <strong>${prodsCount}</strong> productos · ${escHtml(styleName)}</div>
-        </div>
-        <div class="mp-card-actions">
-          <button type="button" class="pill-nav" style="font-size:11.5px;padding:4px 9px;" data-mp-select="${escHtml(b.id)}">${isAct ? '✓ Activa' : 'Usar'}</button>
-          <button type="button" class="pill-nav pink" style="font-size:11.5px;padding:4px 9px;" data-mp-style="${escHtml(b.id)}">✨ Tema y Estilo</button>
+          <button type="button" class="${isAct ? 'btn-primary' : 'btn-subtle'} btn-sm" data-mp-select="${escHtml(b.id)}">
+            ${isAct ? 'Seleccionada' : 'Seleccionar'}
+          </button>
         </div>
       </div>
     `;
   }).join('');
 
-  grid.querySelectorAll('[data-mp-select]').forEach((btn) => {
+  list.querySelectorAll('[data-mp-select]').forEach((btn) => {
     btn.addEventListener('click', () => {
       activeBrandId = btn.dataset.mpSelect;
       refreshSessionAndBrands();
-    });
-  });
-  grid.querySelectorAll('[data-mp-style]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      activeBrandId = btn.dataset.mpStyle;
-      await refreshSessionAndBrands();
-      document.querySelector('.stab[data-stab="estilo"]')?.click();
     });
   });
 }
@@ -236,21 +294,15 @@ function renderDeepProfileBox(b) {
   const dp = b?.deepProfile;
   const prods = Array.isArray(b?.products) ? b.products : [];
 
-  if (!dp && !prods.length) {
-    box.style.display = 'none';
-    if (prodBox) prodBox.style.display = 'none';
-    return;
-  }
-
   if (dp) {
-    const sourcesTxt = (dp.sources || []).length ? dp.sources.join(' + ') : 'Perfil analizado';
+    const sourcesTxt = (dp.sources || []).length ? dp.sources.join(' · ') : 'Perfil analizado';
     box.style.display = 'block';
     box.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-        <strong>🧠 Perfil analizado</strong>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <strong>Resumen detectado de ${escHtml(b.name || 'tu negocio')}</strong>
         <span class="badge ok">${escHtml(sourcesTxt)} · ${prods.length} productos</span>
       </div>
-      <div style="margin-top:5px;color:var(--muted);font-size:12px;">${escHtml(dp.summary || '')}</div>
+      <p class="muted-sub" style="margin-top:6px;">${escHtml(dp.summary || '')}</p>
     `;
   } else {
     box.style.display = 'none';
@@ -262,18 +314,16 @@ function renderDeepProfileBox(b) {
       const todayIdx = Math.abs(daySeed) % prods.length;
       prodBox.style.display = 'block';
       prodBox.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-          <strong style="font-size:12.5px;">📦 Productos detectados (${prods.length})</strong>
-          <button type="button" class="pill-nav" style="font-size:11px;" data-jump-estilo="1">Elegir tema / estilo →</button>
-        </div>
-        <div class="deep-tags-row">
-          ${prods.slice(0, 10).map((p, i) => `<span class="deep-chip ${i === todayIdx ? 'pink' : ''}">${i === todayIdx ? '🔥 ' : ''}${escHtml(p.name)}${p.price ? ` · ${escHtml(p.price)}` : ''}</span>`).join('')}
-          ${prods.length > 10 ? `<span class="deep-chip">+${prods.length - 10} más</span>` : ''}
+        <strong style="font-size:13px;display:block;">Productos detectados (${prods.length}) — rotación automática de uno por día</strong>
+        <div class="chips-flow">
+          ${prods.slice(0, 14).map((p, i) => `
+            <span class="soft-chip ${i === todayIdx ? 'highlight' : ''}">
+              ${i === todayIdx ? 'Hoy · ' : ''}${escHtml(p.name)}${p.price ? ` (${escHtml(p.price)})` : ''}
+            </span>
+          `).join('')}
+          ${prods.length > 14 ? `<span class="soft-chip">+${prods.length - 14} más</span>` : ''}
         </div>
       `;
-      prodBox.querySelector('[data-jump-estilo]')?.addEventListener('click', () => {
-        document.querySelector('.stab[data-stab="estilo"]')?.click();
-      });
     } else {
       prodBox.style.display = 'none';
     }
@@ -286,12 +336,8 @@ function renderContentAndTopicTab(b) {
   const rotBox = $('dailyRotationBox');
   const sel = $('productFocusSelect');
 
-  if ($('customTopicInput')) {
-    $('customTopicInput').value = b.customTopic || '';
-  }
-  if ($('contentCustomPrompt')) {
-    $('contentCustomPrompt').value = b.contentCustomPrompt || '';
-  }
+  if ($('customTopicInput')) $('customTopicInput').value = b.customTopic || '';
+  if ($('contentCustomPrompt')) $('contentCustomPrompt').value = b.contentCustomPrompt || '';
 
   const selected = new Set(Array.isArray(b.contentAngles) && b.contentAngles.length
     ? b.contentAngles
@@ -301,17 +347,18 @@ function renderContentAndTopicTab(b) {
     grid.innerHTML = contentAngleOptions.map((opt) => {
       const checked = selected.has(opt.id);
       return `
-        <label class="angle-card compact ${checked ? 'selected' : ''}" data-angle-id="${escHtml(opt.id)}">
+        <label class="angle-option ${checked ? 'selected' : ''}">
           <input type="checkbox" value="${escHtml(opt.id)}" ${checked ? 'checked' : ''} />
           <div>
-            <strong>${opt.icon || '✨'} ${escHtml(opt.label)}</strong>
+            <strong>${escHtml(opt.label)}</strong>
+            <span>${escHtml(opt.desc)}</span>
           </div>
         </label>
       `;
     }).join('');
-    grid.querySelectorAll('.angle-card input').forEach((inp) => {
+    grid.querySelectorAll('.angle-option input').forEach((inp) => {
       inp.addEventListener('change', () => {
-        inp.closest('.angle-card')?.classList.toggle('selected', inp.checked);
+        inp.closest('.angle-option')?.classList.toggle('selected', inp.checked);
       });
     });
   }
@@ -325,7 +372,7 @@ function renderContentAndTopicTab(b) {
     const prevVal = sel.value || 'auto';
     const todayP = prods[todayIdx];
     sel.innerHTML = [
-      `<option value="auto">🔄 Automático — Hoy: ${escHtml(todayP?.name || 'Rotación diaria')} (1 nuevo cada día)</option>`,
+      `<option value="auto">Automático — hoy: ${escHtml(todayP?.name || 'rotación diaria')}</option>`,
       ...prods.map((p, i) => `<option value="${i}">${i + 1}. ${escHtml(p.name)}${p.price ? ` (${escHtml(p.price)})` : ''}</option>`)
     ].join('');
     if ([...sel.options].some((o) => o.value === prevVal)) sel.value = prevVal;
@@ -333,19 +380,20 @@ function renderContentAndTopicTab(b) {
 
   if (rotBox) {
     if (!prods.length) {
-      rotBox.innerHTML = `<div style="font-size:12px;color:var(--muted);">Aún no hay productos detectados. Analiza tu página en el Paso 1 o agrega uno abajo.</div>`;
+      rotBox.innerHTML = '<p class="muted-sub">Aún no hay productos cargados. Analiza tu página en el Paso 2 o agrega uno manualmente abajo.</p>';
     } else {
       rotBox.innerHTML = prods.map((p, i) => {
         const isToday = i === todayIdx;
         const isNext = prods.length > 1 && i === nextIdx;
         return `
-          <div class="prod-item-row ${isToday ? 'today' : ''}">
-            <div style="flex:1;min-width:0;">
-              <strong style="font-size:12.5px;">${i + 1}. ${escHtml(p.name)} ${p.price ? `<span style="color:var(--pink);">(${escHtml(p.price)})</span>` : ''}</strong>
+          <div class="rotation-row ${isToday ? 'today' : ''}">
+            <div>
+              <strong>${i + 1}. ${escHtml(p.name)}</strong>
+              ${p.price ? `<span class="accent-text" style="margin-left:6px;font-weight:600;">${escHtml(p.price)}</span>` : ''}
             </div>
-            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-              ${isToday ? '<span class="badge ok">🔥 HOY</span>' : isNext ? '<span class="badge warn">MAÑANA</span>' : ''}
-              <button type="button" class="pill-nav" style="font-size:10.5px;padding:2px 7px;" data-del-prod="${i}">✕</button>
+            <div class="inline-actions">
+              ${isToday ? '<span class="badge ok">Hoy</span>' : isNext ? '<span class="badge warn">Mañana</span>' : ''}
+              <button type="button" class="text-btn danger" data-del-prod="${i}">Quitar</button>
             </div>
           </div>
         `;
@@ -387,24 +435,20 @@ function renderMyTemplatesGallery() {
   const activeTplId = (b?.storyTemplateId && String(b.storyTemplateId).startsWith('custom_')) ? b.storyTemplateId : 'ai-auto';
   const isAiAuto = activeTplId === 'ai-auto';
 
-  if ($('tplActiveStyleBadge')) {
-    $('tplActiveStyleBadge').textContent = resolveStyleName(b);
-  }
-  if ($('aiAutoStyleCard')) {
-    $('aiAutoStyleCard').classList.toggle('active', isAiAuto);
-  }
+  if ($('aiAutoStyleCard')) $('aiAutoStyleCard').classList.toggle('active', isAiAuto);
   if ($('btnUseAiAuto')) {
-    $('btnUseAiAuto').textContent = isAiAuto ? '✓ Usando IA Libre' : 'Usar IA Libre';
+    $('btnUseAiAuto').textContent = isAiAuto ? 'Activo' : 'Usar IA libre';
+    $('btnUseAiAuto').className = isAiAuto ? 'btn-primary btn-sm' : 'btn-subtle btn-sm';
   }
   if ($('tplCountBadge')) {
-    $('tplCountBadge').textContent = `${myTemplates.length} template${myTemplates.length === 1 ? '' : 's'}`;
+    $('tplCountBadge').textContent = `${myTemplates.length} guardado${myTemplates.length === 1 ? '' : 's'}`;
   }
 
   if (!myTemplates.length) {
     grid.innerHTML = `
-      <div class="empty-my-tpls">
-        <strong>Aún no subes templates propios</strong>
-        <p>Puedes generar ya mismo con <strong>✨ IA Nano Banana Libre</strong>, o subir arriba una imagen de flyer cuyo estilo quieras que la IA imite reemplazando lo publicitado ahí por tu tema/producto.</p>
+      <div class="empty-state-clean">
+        <strong>Todavía no subes templates propios</strong>
+        Puedes continuar con Google Nano Banana en modo libre, o subir arriba una imagen de flyer de referencia para que la IA replique su estilo con tu tema.
       </div>
     `;
     return;
@@ -415,24 +459,20 @@ function renderMyTemplatesGallery() {
     const imgSrc = t.referenceImageUrl ? `${API_BASE}${t.referenceImageUrl}` : `${API_BASE}/api/templates/${encodeURIComponent(t.id)}/thumb.svg`;
     const subj = t.aiStyleGuide?.originalSubject || '';
     return `
-      <article class="tpl-card ${isSel ? 'sel-story' : ''}">
-        <div class="tpl-thumb-wrap ref-img-wrap">
-          <div class="tpl-selected-tags">
-            ${isSel ? '<span class="tpl-sel-pill">✓ Estilo Activo</span>' : '<span class="tpl-sel-pill" style="background:#0d1117;">⭐ Mi Template</span>'}
-          </div>
+      <article class="my-tpl-item ${isSel ? 'active' : ''}">
+        <div class="my-tpl-thumb">
+          <span class="my-tpl-tag ${isSel ? 'active' : ''}">${isSel ? 'Estilo activo' : 'Mi Template'}</span>
           <img src="${imgSrc}" alt="${escHtml(t.name)}" loading="lazy" />
         </div>
-        <div class="tpl-body">
-          <div class="tpl-title-row">
+        <div class="my-tpl-meta">
+          <div class="my-tpl-meta-head">
             <strong>${escHtml(t.name)}</strong>
-            <button type="button" class="pill-nav" style="padding:2px 7px;font-size:10.5px;color:#dc2626;border-color:#fca5a5;" data-del-custom="${escHtml(t.id)}">🗑️</button>
+            <button type="button" class="text-btn danger" style="font-size:12px;" data-del-custom="${escHtml(t.id)}">Eliminar</button>
           </div>
-          <div class="tpl-desc">${subj ? `Se reemplazará: ${escHtml(subj)}` : escHtml(t.tagline || 'Nano Banana recrea este estilo con tu tema.')}</div>
-          <div style="margin-top:8px;">
-            <button type="button" class="tpl-act-btn ${isSel ? 'active' : ''}" style="width:100%;" data-use-tpl="${escHtml(t.id)}">
-              ${isSel ? '✓ Activo para Historias y Feed' : '✨ Usar este estilo IA'}
-            </button>
-          </div>
+          <p>${subj ? `Contenido original a reemplazar: ${escHtml(subj)}` : escHtml(t.tagline || 'Replica este estilo visual con el tema de tu marca.')}</p>
+          <button type="button" class="${isSel ? 'btn-primary' : 'btn-dark'} btn-sm" style="width:100%;justify-content:center;" data-use-tpl="${escHtml(t.id)}">
+            ${isSel ? 'Estilo seleccionado' : 'Usar este estilo'}
+          </button>
         </div>
       </article>
     `;
@@ -442,8 +482,7 @@ function renderMyTemplatesGallery() {
     btn.addEventListener('click', () => saveBrandStyleSelection(btn.dataset.useTpl));
   });
   grid.querySelectorAll('[data-del-custom]').forEach((btn) => {
-    btn.addEventListener('click', async (e) => {
-      e.stopPropagation();
+    btn.addEventListener('click', async () => {
       if (!confirm('¿Eliminar este template de Mis Templates?')) return;
       await api(`/api/templates/custom/${encodeURIComponent(btn.dataset.delCustom)}`, { method: 'DELETE' });
       if (activeTplId === btn.dataset.delCustom) {
@@ -460,6 +499,9 @@ $('btnUseAiAuto')?.addEventListener('click', () => saveBrandStyleSelection('ai-a
 $('customTopicInput')?.addEventListener('input', updateLaunchSummary);
 $('productFocusSelect')?.addEventListener('change', updateLaunchSummary);
 
+// =========================================================================
+// SESIÓN Y MARCAS
+// =========================================================================
 async function refreshSessionAndBrands() {
   const [cfgRes, plansRes, me] = await Promise.all([
     api('/api/auth/config').catch(() => ({})),
@@ -475,40 +517,36 @@ async function refreshSessionAndBrands() {
 
   updateAiEngineUi();
 
-  const planLabel = `${currentPlan.name}${currentUser && !me.isGuest ? ` · ${currentUser.name}` : ''}`;
-  $('navPlanBadge').textContent = currentPlan.isUnlimited ? 'Admin ∞' : currentPlan.name;
-  $('navPlanBadge').className = currentPlan.isUnlimited ? 'badge ok' : 'badge warn';
-  $('studioPlanChip').textContent = `Plan: ${planLabel}`;
-  $('btnOpenAuth').textContent = me.isGuest ? 'Mi Cuenta' : currentUser.name.split(' ')[0];
+  // Plan solo se muestra dentro de la página "Planes" y en el modal de cuenta
+  const planLabel = currentPlan.isUnlimited ? 'Admin Ilimitado' : currentPlan.name;
+  if ($('studioPlanChip')) $('studioPlanChip').textContent = planLabel;
 
-  if ($('drawerUserName')) $('drawerUserName').textContent = me.isGuest ? 'Visitante' : currentUser.name;
-  if ($('drawerUserEmail')) $('drawerUserEmail').textContent = me.isGuest ? 'Inicia sesión para guardar tu marca' : currentUser.email;
-  if ($('drawerPlanBadge')) {
-    $('drawerPlanBadge').textContent = currentPlan.isUnlimited ? '👑 Admin Ilimitado' : currentPlan.name;
-    $('drawerPlanBadge').className = currentPlan.isUnlimited ? 'badge ok' : 'badge warn';
-  }
+  if ($('btnTopAccount')) $('btnTopAccount').textContent = me.isGuest ? 'Iniciar sesión' : currentUser.name.split(' ')[0];
+  if ($('drawerUserName')) $('drawerUserName').textContent = me.isGuest ? 'Iniciar sesión' : currentUser.name;
+  if ($('drawerUserEmail')) $('drawerUserEmail').textContent = me.isGuest ? 'Google, Apple o correo' : currentUser.email;
+  if ($('sidebarAvatar')) $('sidebarAvatar').textContent = me.isGuest ? 'T' : (currentUser.name || 'U').trim().charAt(0).toUpperCase();
 
   if (me.isGuest) {
-    $('authUserBox').innerHTML = `<span class="badge warn">Modo Visitante (10 días de prueba al registrarte)</span>`;
+    $('authUserBox').innerHTML = '';
     $('authLoggedOutForms').style.display = 'block';
     $('authLoggedInPanel').style.display = 'none';
   } else {
     const sub = currentUser.subscription || {};
-    const quotaTxt = currentPlan.isUnlimited ? 'Ilimitado (Producción)' : `${currentUser.usage?.batches || 0} / ${currentPlan.monthlyBatches}`;
-    const statusTxt = currentPlan.isUnlimited ? 'Administrador sin cobro activo' : `${sub.status || 'trial'} (${sub.daysRemaining || 0} días restantes)`;
-    $('authUserBox').innerHTML = `<span class="badge ok">${currentUser.email}</span> <button id="btnLogout" class="pill-nav" style="margin-left:8px;padding:4px 10px;">Cerrar sesión</button>`;
+    const quotaTxt = currentPlan.isUnlimited ? 'Ilimitado' : `${currentUser.usage?.batches || 0} / ${currentPlan.monthlyBatches} lotes este mes`;
+    const statusTxt = currentPlan.isUnlimited ? 'Cuenta administradora activa' : `${sub.status || 'activo'} (${sub.daysRemaining || 0} días restantes)`;
+    $('authUserBox').innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;"><span class="badge ok">${escHtml(currentUser.email)}</span><button id="btnLogout" type="button" class="text-btn">Cerrar sesión</button></div>`;
     $('authLoggedOutForms').style.display = 'none';
     $('authLoggedInPanel').style.display = 'block';
     $('accountPlanSummary').innerHTML = `
-      <strong>Plan activo:</strong> ${currentPlan.name} (${currentPlan.billingLabel})<br/>
-      <strong>Estado:</strong> ${statusTxt}<br/>
-      <strong>Lotes este mes:</strong> ${quotaTxt}
+      <strong>${escHtml(currentUser.name)}</strong><br/>
+      Estado: ${escHtml(statusTxt)}<br/>
+      Uso: ${escHtml(quotaTxt)}
     `;
     $('btnCancelSub').style.display = currentUser.autoRenew ? 'inline-flex' : 'none';
     const ords = me.orders || [];
     $('ordersHistoryBox').innerHTML = ords.length
-      ? `<strong>Últimos pagos:</strong><br/>` + ords.slice(0, 4).map((o) => `• ${o.planId.toUpperCase()} — $${Number(o.amountClp || 0).toLocaleString('es-CL')} CLP (${new Date(o.createdAt).toLocaleDateString('es-CL')})`).join('<br/>')
-      : 'Sin pagos registrados aún.';
+      ? `<strong>Historial de pagos</strong><br/>` + ords.slice(0, 4).map((o) => `• ${o.planId.toUpperCase()} — $${Number(o.amountClp || 0).toLocaleString('es-CL')} CLP (${new Date(o.createdAt).toLocaleDateString('es-CL')})`).join('<br/>')
+      : '';
 
     $('btnLogout')?.addEventListener('click', async () => {
       authToken = '';
@@ -527,7 +565,6 @@ async function refreshSessionAndBrands() {
   const b = getActiveBrandObj();
   if (b) {
     if ($('mName')) $('mName').value = b.name || '';
-    if ($('mBadge')) $('mBadge').value = b.uniqueBadge || '';
     if ($('mWeb')) $('mWeb').value = b.website || '';
     if ($('mWa')) $('mWa').value = b.whatsapp || '';
     if ($('anWa') && !$('anWa').value) $('anWa').value = b.whatsapp || '';
@@ -537,26 +574,24 @@ async function refreshSessionAndBrands() {
     const c = b.credentials || {};
     if ($('connBadgesRow')) {
       const fbLabel = c.facebook?.oauthConnected
-        ? `OAuth · ${c.facebook.oauthPageName || c.facebook.oauthUserName || 'Conectada'}`
-        : c.facebook?.oauthUserConnected
-          ? `Sin Páginas (${c.facebook.oauthUserName || 'Personal'})`
-          : 'Sin conectar';
+        ? `Facebook · ${c.facebook.oauthPageName || 'Conectada'}`
+        : 'Facebook sin conectar';
       const igLabel = c.instagram?.oauthConnected
-        ? `OAuth · ${c.instagram.oauthUsername || 'Conectada'}`
-        : 'Sin conectar';
+        ? `Instagram · ${c.instagram.oauthUsername || 'Conectada'}`
+        : 'Instagram sin conectar';
       $('connBadgesRow').innerHTML = `
-        <span class="badge ${c.facebook?.oauthConnected ? 'ok' : c.facebook?.oauthUserConnected ? 'warn' : ''}">📘 FB: ${escHtml(fbLabel)}</span>
-        <span class="badge ${c.instagram?.oauthConnected ? 'ok' : ''}">📸 IG: ${escHtml(igLabel)}</span>
+        <span class="badge ${c.facebook?.oauthConnected ? 'ok' : ''}">${escHtml(fbLabel)}</span>
+        <span class="badge ${c.instagram?.oauthConnected ? 'ok' : ''}">${escHtml(igLabel)}</span>
       `;
     }
 
     const compat = c.compatibility;
     if (compat && $('compatStatusBox')) {
-      $('compatStatusBox').className = `compat-box ${compat.overallStatus || 'pending'}`;
-      $('compatHeadline').textContent = compat.headline || '';
+      $('compatStatusBox').className = `status-callout ${compat.overallStatus || 'pending'}`;
+      $('compatHeadline').textContent = (compat.headline || '').replace(/^[^\wÁÉÍÓÚÑ¡¿]+/u, '');
       $('compatDetail').textContent = compat.detail || '';
       $('compatChecklist').innerHTML = (compat.checks || [])
-        .map((ck) => `<div>${ck.ok ? '✅' : ck.level === 'error' ? '❌' : ck.level === 'warn' ? '⚠️' : '⏳'} <strong>${escHtml(ck.label)}:</strong> ${escHtml(ck.note)}</div>`)
+        .map((ck) => `<div>${ck.ok ? '✓' : '·'} <strong>${escHtml(ck.label)}:</strong> ${escHtml(ck.note)}</div>`)
         .join('');
     }
 
@@ -567,35 +602,31 @@ async function refreshSessionAndBrands() {
         $('metaPageSelectWrap').style.display = 'block';
         if ($('metaPagesHeader')) {
           $('metaPagesHeader').textContent = pages.length
-            ? `Páginas detectadas (${pages.length}) · Elige cuál usar:`
-            : `Facebook conectado (${c.facebook?.oauthUserName || 'Usuario'}) · 0 Páginas`;
+            ? `Páginas detectadas (${pages.length})`
+            : `Cuenta Facebook conectada (${c.facebook?.oauthUserName || 'Usuario'}) · 0 páginas`;
         }
         if ($('metaPagesList')) {
           if (!pages.length) {
-            $('metaPagesList').innerHTML = `
-              <div style="padding:10px;border-radius:6px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:12px;">
-                <strong>❌ Sin Página de Facebook.</strong> Crea una Página de negocio para publicar automáticamente.
-              </div>
-            `;
+            $('metaPagesList').innerHTML = '<p class="muted-sub">Esta cuenta no administra una Página de Facebook. Crea una Página de negocio para habilitar la publicación.</p>';
           } else {
             $('metaPagesList').innerHTML = pages.map((p) => {
               const selected = p.id === c.facebook?.oauthPageId;
               const badge = p.statusCode === 'ready_both'
-                ? '<span class="badge ok">✅ FB + IG</span>'
+                ? '<span class="badge ok">Facebook + Instagram</span>'
                 : p.statusCode === 'fb_only'
-                  ? '<span class="badge warn">⚠️ Solo FB</span>'
-                  : '<span class="badge err">❌ Sin permiso</span>';
+                  ? '<span class="badge warn">Solo Facebook</span>'
+                  : '<span class="badge err">Sin permiso</span>';
               return `
-                <button type="button" class="meta-page-choice" data-page-id="${escHtml(p.id)}" style="text-align:left;padding:9px 11px;border-radius:8px;border:1.5px solid ${selected ? 'var(--pink)' : 'var(--border)'};background:${selected ? '#fff1f8' : '#fff'};cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="meta-page-btn ${selected ? 'selected' : ''}" data-page-id="${escHtml(p.id)}">
                   <div>
-                    <strong style="font-size:13px;color:var(--ink);">${selected ? '● ' : ''}${escHtml(p.name)}</strong>
-                    <div style="font-size:11.5px;color:var(--muted);">${p.igUsername ? escHtml(p.igUsername) : 'Sin Instagram vinculado'}</div>
+                    <strong style="font-size:13.5px;color:var(--ink);">${escHtml(p.name)}</strong>
+                    <div class="muted-sub" style="font-size:12px;">${p.igUsername ? escHtml(p.igUsername) : 'Sin Instagram vinculado'}</div>
                   </div>
                   ${badge}
                 </button>
               `;
             }).join('');
-            $('metaPagesList').querySelectorAll('.meta-page-choice').forEach((btn) => {
+            $('metaPagesList').querySelectorAll('.meta-page-btn').forEach((btn) => {
               btn.addEventListener('click', async () => {
                 const pageId = btn.dataset.pageId;
                 if (!pageId || !activeBrandId) return;
@@ -614,18 +645,22 @@ async function refreshSessionAndBrands() {
     renderDeepProfileBox(b);
     renderContentAndTopicTab(b);
     renderMyTemplatesGallery();
+    updateSidebarStepCompletion(b);
     updateLaunchSummary();
   }
 }
 
+// =========================================================================
+// ACCIONES DE USUARIO
+// =========================================================================
 $('btnAddPageWorkspace')?.addEventListener('click', async () => {
-  const name = prompt('Nombre de la nueva página / negocio:');
+  const name = prompt('Nombre de la nueva página o negocio:');
   if (!name) return;
   try {
     const res = await api('/api/brands', { method: 'POST', body: JSON.stringify({ name }) });
     activeBrandId = res.brand.id;
     await refreshSessionAndBrands();
-    $('credsMsg').textContent = `✅ Espacio "${res.brand.name}" creado. Ahora conecta su Facebook / Instagram arriba.`;
+    $('credsMsg').textContent = `Espacio "${res.brand.name}" creado. Ahora conecta su cuenta Meta.`;
   } catch (err) {
     alert(err.message);
   }
@@ -636,7 +671,7 @@ $('btnSyncAllMetaPages')?.addEventListener('click', async () => {
   $('btnSyncAllMetaPages').disabled = true;
   try {
     const res = await api(`/api/brands/${activeBrandId}/oauth/sync-pages`, { method: 'POST' });
-    $('credsMsg').textContent = `✅ ${res.synced?.length || 0} páginas separadas en espacios propios.`;
+    $('credsMsg').textContent = `${res.synced?.length || 0} páginas separadas correctamente.`;
     await refreshSessionAndBrands();
   } catch (err) {
     alert(err.message);
@@ -649,7 +684,7 @@ $('btnSaveContentStrategy')?.addEventListener('click', async () => {
   if (!activeBrandId) return;
   const checked = [...document.querySelectorAll('#contentAnglesGrid input[type="checkbox"]:checked')].map((i) => i.value);
   if (!checked.length) {
-    $('contentStrategyMsg').textContent = '⚠️ Selecciona al menos un enfoque.';
+    $('contentStrategyMsg').textContent = 'Selecciona al menos un enfoque de contenido.';
     return;
   }
   const customTopic = $('customTopicInput')?.value?.trim() || '';
@@ -664,11 +699,11 @@ $('btnSaveContentStrategy')?.addEventListener('click', async () => {
       })
     });
     $('contentStrategyMsg').textContent = customTopic
-      ? `✅ Guardado. Los flyers hablarán de: "${customTopic}".`
-      : '✅ Guardado. Rotaremos 1 producto distinto cada día con tus enfoques.';
+      ? `Tema guardado: "${customTopic}".`
+      : 'Configuración guardada (rotación diaria automática).';
     await refreshSessionAndBrands();
   } catch (err) {
-    $('contentStrategyMsg').textContent = `❌ ${err.message}`;
+    $('contentStrategyMsg').textContent = err.message;
   }
 });
 
@@ -693,8 +728,8 @@ $('btnAddProductManual')?.addEventListener('click', async () => {
       description: desc || `${name} con atención directa en ${b.name}`,
       features: desc ? [desc] : [`Servicio profesional de ${name}`],
       howToOrder: [
-        `Ingresa a ${b.website || 'nuestra web'}${b.whatsapp ? ` o escríbenos al ${b.whatsapp}` : ''}`,
-        `Indícanos que solicitas "${name}"`,
+        `Ingresa a ${b.website || 'nuestra web'}${b.whatsapp ? ` o escribe al ${b.whatsapp}` : ''}`,
+        `Indica que solicitas "${name}"`,
         'Recibe confirmación rápida y entrega lista'
       ],
       benefits: [`Atención dedicada para ${name}`, 'Proceso claro y 100% online'],
@@ -712,24 +747,23 @@ $('btnAddProductManual')?.addEventListener('click', async () => {
 $('btnCreateCustomTpl')?.addEventListener('click', async () => {
   const file = $('customTplFile')?.files?.[0];
   if (!file) {
-    $('customTplMsg').textContent = '⚠️ Selecciona primero una imagen de flyer de referencia (PNG, JPG o WEBP).';
+    $('customTplMsg').textContent = 'Selecciona primero una imagen de flyer de referencia (PNG, JPG o WEBP).';
     return;
   }
   $('btnCreateCustomTpl').disabled = true;
-  $('customTplMsg').textContent = '✨ Analizando estilo de tu imagen con IA para Mis Templates...';
+  $('customTplMsg').textContent = 'Analizando estilo visual de tu imagen con IA...';
   try {
     const fd = new FormData();
     fd.append('image', file);
     fd.append('name', $('customTplName')?.value?.trim() || file.name.replace(/\.[^.]+$/, ''));
     const res = await api('/api/templates/custom', { method: 'POST', body: fd });
     await loadMyTemplatesAndAngles(true);
-    // Activarlo automáticamente para la página actual
     await saveBrandStyleSelection(res.template.id);
     if ($('customTplName')) $('customTplName').value = '';
     if ($('customTplFile')) $('customTplFile').value = '';
-    $('customTplMsg').textContent = `✅ "${res.template.name}" guardado en Mis Templates y activado. Nano Banana quitará lo publicitado ahí y regenerará con tu tema.`;
+    $('customTplMsg').textContent = `"${res.template.name}" guardado en Mis Templates y seleccionado como estilo activo.`;
   } catch (err) {
-    $('customTplMsg').textContent = `❌ ${err.message}`;
+    $('customTplMsg').textContent = err.message;
   } finally {
     $('btnCreateCustomTpl').disabled = false;
   }
@@ -740,19 +774,19 @@ $('brandSelect')?.addEventListener('change', (e) => {
   refreshSessionAndBrands();
 });
 
-// Checkout Mercado Pago
+// Checkout Mercado Pago (exclusivo de la vista Planes)
 function openCheckoutForPlan(planId) {
   if (!authToken) {
     $('authModal').classList.add('open');
-    $('authMsg').textContent = 'Inicia sesión con Google, Apple o correo para suscribir este plan.';
+    $('authMsg').textContent = 'Inicia sesión para activar tu suscripción.';
     return;
   }
   const p = plansList.find((x) => x.id === planId) || { id: planId, name: planId, billingLabel: '' };
   selectedCheckoutPlanId = p.id;
   $('checkoutPlanDetails').innerHTML = `
-    <strong style="font-size:17px;">${escHtml(p.name)}</strong><br/>
-    <span style="font-size:14px;font-weight:800;color:var(--pink);">${escHtml(p.billingLabel)}</span>
-    <div style="font-size:12px;color:var(--muted);margin-top:4px;">Pago seguro con Mercado Pago Chile.</div>
+    <strong>${escHtml(p.name)}</strong><br/>
+    <span class="accent-text" style="font-weight:700;">${escHtml(p.billingLabel)}</span><br/>
+    <span class="muted-sub">Pago seguro mediante Mercado Pago Chile.</span>
   `;
   $('checkoutMsg').textContent = '';
   $('checkoutModal').classList.add('open');
@@ -764,7 +798,7 @@ document.querySelectorAll('.btn-choose-plan').forEach((btn) => {
 $('btnCloseCheckout')?.addEventListener('click', () => $('checkoutModal').classList.remove('open'));
 
 async function startMpCheckout(billingType) {
-  $('checkoutMsg').textContent = 'Conectando con Mercado Pago Chile...';
+  $('checkoutMsg').textContent = 'Conectando con Mercado Pago...';
   try {
     const res = await api('/api/plans/checkout', {
       method: 'POST',
@@ -777,17 +811,22 @@ async function startMpCheckout(billingType) {
     $('checkoutModal').classList.remove('open');
     await refreshSessionAndBrands();
   } catch (err) {
-    $('checkoutMsg').textContent = `⚠️ ${err.message}`;
+    $('checkoutMsg').textContent = err.message;
   }
 }
 
 $('btnPaySub')?.addEventListener('click', () => startMpCheckout('subscription'));
 $('btnPayOnce')?.addEventListener('click', () => startMpCheckout('one_time'));
 
-// Google & Apple Sign-In
+// Auth modal triggers
+const openAuthModal = () => $('authModal')?.classList.add('open');
+$('btnOpenAuth')?.addEventListener('click', openAuthModal);
+$('btnTopAccount')?.addEventListener('click', openAuthModal);
+$('btnCloseAuth')?.addEventListener('click', () => $('authModal')?.classList.remove('open'));
+
 $('btnGoogleAuth')?.addEventListener('click', () => {
   if (!authConfig.googleAuthEnabled || !authConfig.googleClientId || !window.google?.accounts?.oauth2) {
-    $('authMsg').textContent = 'Acceso rápido con Google pendiente; puedes ingresar abajo con correo.';
+    $('authMsg').textContent = 'Acceso con Google no disponible en este momento; puedes ingresar con correo.';
     return;
   }
   const client = window.google.accounts.oauth2.initTokenClient({
@@ -823,7 +862,7 @@ window.addEventListener('message', async (evt) => {
 
 $('btnAppleAuth')?.addEventListener('click', async () => {
   if (!authConfig.appleWebEnabled || !authConfig.appleClientId || !window.AppleID?.auth) {
-    $('authMsg').textContent = 'Acceso con Apple web pendiente; usa Google o correo por ahora.';
+    $('authMsg').textContent = 'Acceso con Apple web pendiente; usa Google o correo.';
     return;
   }
   try {
@@ -853,9 +892,6 @@ $('btnAppleAuth')?.addEventListener('click', async () => {
     $('authMsg').textContent = err.message || 'No se completó Apple Sign-In.';
   }
 });
-
-$('btnOpenAuth')?.addEventListener('click', () => $('authModal').classList.add('open'));
-$('btnCloseAuth')?.addEventListener('click', () => $('authModal').classList.remove('open'));
 
 $('btnRegister')?.addEventListener('click', async () => {
   try {
@@ -895,9 +931,9 @@ $('btnLogin')?.addEventListener('click', async () => {
 });
 
 $('btnCancelSub')?.addEventListener('click', async () => {
-  if (!confirm('¿Cancelar la renovación automática de tu plan en Mercado Pago?')) return;
+  if (!confirm('¿Cancelar la renovación automática en Mercado Pago?')) return;
   const res = await api('/api/plans/cancel-subscription', { method: 'POST' });
-  $('authMsg').textContent = res.message || 'Suscripción cancelada.';
+  $('authMsg').textContent = res.message || 'Renovación cancelada.';
   await refreshSessionAndBrands();
 });
 
@@ -913,7 +949,7 @@ $('btnDeleteAccount')?.addEventListener('click', async () => {
 // Meta OAuth oficial
 function startOfficialOAuthPopup(platform) {
   const url = `${API_BASE}/api/oauth/${encodeURIComponent(platform)}/start?brandId=${encodeURIComponent(activeBrandId)}&channel=web${authToken ? `&token=${encodeURIComponent(authToken)}` : ''}`;
-  $('credsMsg').textContent = `🔗 Abriendo autorización oficial OAuth de ${platform.toUpperCase()}...`;
+  $('credsMsg').textContent = `Abriendo autorización oficial de ${platform === 'instagram' ? 'Instagram' : 'Facebook'}...`;
   const pop = window.open(url, 'trimix_oauth_popup', 'width=540,height=720,menubar=no,toolbar=no,status=no');
   if (!pop) window.location.href = url;
 }
@@ -921,10 +957,10 @@ function startOfficialOAuthPopup(platform) {
 async function handleOAuthDonePayload(data) {
   if (!data || data.type !== 'trimix_oauth_done') return;
   if (data.ok) {
-    $('credsMsg').textContent = `✅ ${data.accountLabel || data.platform} conectado por OAuth.`;
+    $('credsMsg').textContent = `${data.accountLabel || data.platform} conectado correctamente.`;
     await refreshSessionAndBrands();
   } else {
-    $('credsMsg').textContent = `⚠️ ${data.error || 'No se completó la autorización OAuth.'}`;
+    $('credsMsg').textContent = data.error || 'No se completó la autorización OAuth.';
   }
 }
 
@@ -954,9 +990,10 @@ document.querySelectorAll('.btn-direct-connect').forEach((btn) => {
   });
 });
 
+// Analizar negocio
 $('btnAnalyze')?.addEventListener('click', async () => {
   $('btnAnalyze').disabled = true;
-  $('analyzeResult').textContent = '🧠 Analizando página, web y catálogo de productos...';
+  $('analyzeResult').textContent = 'Analizando página, sitio web y productos...';
   try {
     const res = await api('/api/analyzer', {
       method: 'POST',
@@ -969,15 +1006,41 @@ $('btnAnalyze')?.addEventListener('click', async () => {
       })
     });
     const prodsCount = Number(res.analyzed?.products?.length || 0);
-    $('analyzeResult').innerHTML = `✅ <strong>${escHtml(res.analyzed.name)}</strong> analizada · <strong>${prodsCount} productos detectados</strong> para rotación diaria.`;
+    $('analyzeResult').textContent = `Análisis completo · ${prodsCount} productos detectados.`;
     await refreshSessionAndBrands();
   } catch (err) {
-    $('analyzeResult').textContent = `❌ ${err.message}`;
+    $('analyzeResult').textContent = err.message;
   } finally {
     $('btnAnalyze').disabled = false;
   }
 });
 
+// Identidad y logo
+$('btnSaveBrand')?.addEventListener('click', async () => {
+  try {
+    await api('/api/brands', {
+      method: 'POST',
+      body: JSON.stringify({
+        id: activeBrandId,
+        name: $('mName')?.value?.trim() || '',
+        website: $('mWeb')?.value?.trim() || '',
+        whatsapp: $('mWa')?.value?.trim() || ''
+      })
+    });
+    const f = $('mLogoFile')?.files?.[0];
+    if (f) {
+      const fd = new FormData();
+      fd.append('logo', f);
+      await api(`/api/brands/${activeBrandId}/logo`, { method: 'POST', body: fd });
+    }
+    $('brandMsg').textContent = 'Identidad actualizada.';
+    await refreshSessionAndBrands();
+  } catch (err) {
+    $('brandMsg').textContent = err.message;
+  }
+});
+
+// Generación y publicación 3+1
 function renderBatchPreviews(job) {
   if (!job?.manifest) return;
   const m = job.manifest;
@@ -987,16 +1050,16 @@ function renderBatchPreviews(job) {
     if ($('captionProductBadge')) {
       const fp = m.featuredProduct;
       $('captionProductBadge').textContent = fp?.isCustomTopic
-        ? `🎯 Tema: ${fp.name}`
+        ? `Tema: ${fp.name}`
         : fp
-          ? `📦 Hoy: ${fp.name}${fp.nextProductName ? ` · Mañana: ${fp.nextProductName}` : ''}`
-          : '✨ Listo para publicar';
+          ? `Producto de hoy: ${fp.name}${fp.nextProductName ? ` · Mañana: ${fp.nextProductName}` : ''}`
+          : '';
     }
   }
   const cards = [];
   for (const s of m.stories || []) {
     cards.push(`
-      <div class="media-3d">
+      <div class="media-card">
         <img src="${API_BASE}/api/batches/${job.id}/${s.fileName}?t=${Date.now()}" alt="${escHtml(s.title)}" />
         <span>Historia ${s.index}/3 · ${escHtml(s.title)}</span>
       </div>
@@ -1004,7 +1067,7 @@ function renderBatchPreviews(job) {
   }
   if (m.feedFlyer) {
     cards.push(`
-      <div class="media-3d">
+      <div class="media-card">
         <img src="${API_BASE}/api/batches/${job.id}/${m.feedFlyer.fileName}?t=${Date.now()}" alt="Flyer Feed" />
         <span>Feed 4:5 · ${escHtml(m.feedFlyer.title)}</span>
       </div>
@@ -1012,9 +1075,9 @@ function renderBatchPreviews(job) {
   }
   if (m.feedReel) {
     cards.push(`
-      <div class="media-3d">
+      <div class="media-card">
         <video controls playsinline src="${API_BASE}/api/batches/${job.id}/${m.feedReel.fileName}?t=${Date.now()}"></video>
-        <span>Video Reel MP4 (IA)</span>
+        <span>Video Reel MP4</span>
       </div>
     `);
   }
@@ -1028,10 +1091,10 @@ async function pollJob(jobId) {
     $('consoleBox').innerHTML = (job.logs || []).map((l) => `<div>${escHtml(l)}</div>`).join('');
     $('consoleBox').scrollTop = $('consoleBox').scrollHeight;
     $('jobStatusLine').textContent = job.status === 'completed'
-      ? '✅ ¡Flyers profesionales generados con IA Nano Banana!'
+      ? 'Lote generado con Google Nano Banana.'
       : job.status === 'failed'
-        ? '❌ No se pudo completar la generación (revisa el detalle abajo).'
-        : `⏳ Generando con Google Nano Banana (${job.status.toUpperCase()})...`;
+        ? 'No se pudo completar la generación.'
+        : `Generando contenido con IA (${job.status})...`;
     if (job.manifest) renderBatchPreviews(job);
     $('twoFaModal').classList.toggle('open', job.status === 'waiting_2fa');
     if (job.status === 'running' || job.status === 'waiting_2fa') {
@@ -1054,7 +1117,7 @@ async function launchJob(mode) {
 
   $('btnPreview').disabled = true;
   $('btnPublish').disabled = true;
-  $('consoleBox').textContent = '✨ Enviando tu brief creativo a Google Nano Banana IA...';
+  $('consoleBox').textContent = 'Enviando brief creativo a Google Nano Banana...';
   try {
     const { job } = await api('/api/jobs/run', {
       method: 'POST',
@@ -1072,7 +1135,9 @@ async function launchJob(mode) {
     $('consoleBox').textContent = err.message;
     $('btnPreview').disabled = false;
     $('btnPublish').disabled = false;
-    if (err.recommendedPlan) openCheckoutForPlan(err.recommendedPlan);
+    if (err.recommendedPlan) {
+      navigateTo('planes');
+    }
   }
 }
 
@@ -1084,8 +1149,8 @@ $('btnCopyCaption')?.addEventListener('click', async () => {
   if (!txt) return;
   try {
     await navigator.clipboard.writeText(txt);
-    $('btnCopyCaption').textContent = '✅ ¡Copiado!';
-    setTimeout(() => { $('btnCopyCaption').textContent = '📋 Copiar descripción'; }, 1800);
+    $('btnCopyCaption').textContent = 'Copiado';
+    setTimeout(() => { $('btnCopyCaption').textContent = 'Copiar texto'; }, 1800);
   } catch {}
 });
 
@@ -1103,33 +1168,9 @@ $('btnSaveSchedule')?.addEventListener('click', async () => {
       method: 'POST',
       body: JSON.stringify({ enabled: $('schedEnabled').value === 'true', time: $('schedTime').value, targets: selectedChannels() })
     });
-    $('schedMsg').textContent = '✅ Horario diario guardado.';
+    $('schedMsg').textContent = 'Horario diario guardado.';
   } catch (err) {
-    $('schedMsg').textContent = `⚠️ ${err.message}`;
-  }
-});
-
-$('btnSaveBrand')?.addEventListener('click', async () => {
-  try {
-    await api('/api/brands', {
-      method: 'POST',
-      body: JSON.stringify({
-        id: activeBrandId,
-        name: $('mName')?.value?.trim() || '',
-        website: $('mWeb')?.value?.trim() || '',
-        whatsapp: $('mWa')?.value?.trim() || ''
-      })
-    });
-    const f = $('mLogoFile')?.files?.[0];
-    if (f) {
-      const fd = new FormData();
-      fd.append('logo', f);
-      await api(`/api/brands/${activeBrandId}/logo`, { method: 'POST', body: fd });
-    }
-    $('brandMsg').textContent = '✅ Datos guardados.';
-    await refreshSessionAndBrands();
-  } catch (err) {
-    $('brandMsg').textContent = `❌ ${err.message}`;
+    $('schedMsg').textContent = err.message;
   }
 });
 
@@ -1137,11 +1178,13 @@ $('btnDlAndroid')?.addEventListener('click', () => {
   fetch(`${API_BASE}/api/events/app-download`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ platform: 'ANDROID_APK', source: 'landing' })
+    body: JSON.stringify({ platform: 'ANDROID_APK', source: 'dashboard' })
   }).catch(() => {});
 });
 
 (async () => {
+  const initialHash = window.location.hash.replace(/^#/, '');
+  navigateTo(VIEW_META[initialHash] ? initialHash : 'inicio', false);
   await refreshSessionAndBrands().catch(() => {});
   const qs = new URLSearchParams(window.location.search);
   if (qs.get('mp_status') && authToken) {
