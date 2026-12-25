@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 
@@ -467,4 +468,75 @@ test('Product extractor identifies real products from HTML and rotates a NEW pro
   const cap = buildCaption(prodBrand, p0.feedTopic, p0.productOfTheDay, p0.angles);
   assert.match(cap, /🔥|🚀/);
   assert.ok(cap.toLowerCase().includes(p0.featuredProduct.name.toLowerCase()));
+});
+
+test('Nano Banana 429 quota automatically falls back to OpenAI gpt-image-1 (including Mis Templates edits)', async () => {
+  const { generateFlyerWithNanoBanana } = require('../src/creative/nanoBananaEngine');
+  const prevGemini = process.env.GEMINI_API_KEY;
+  const prevOpenAi = process.env.OPENAI_API_KEY;
+  const prevPref = process.env.AI_IMAGE_PROVIDER;
+  const samplePng = path.join(__dirname, '..', 'docs', 'assets', 'trimix-symbol.png');
+  const sampleB64 = fs.readFileSync(samplePng).toString('base64');
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trimix-fallback-'));
+
+  try {
+    // Caso 1: Gemini devuelve 429 (limit: 0) y existe OPENAI_API_KEY -> cae a OpenAI /v1/images/edits
+    process.env.GEMINI_API_KEY = 'fake-gemini-free-tier';
+    process.env.OPENAI_API_KEY = 'fake-openai-credits';
+    delete process.env.AI_IMAGE_PROVIDER;
+
+    const hitUrls = [];
+    const mockFetch = async (url) => {
+      hitUrls.push(String(url));
+      if (String(url).includes('generativelanguage.googleapis.com')) {
+        return {
+          ok: false,
+          status: 429,
+          text: async () => '{"error":{"code":429,"message":"You exceeded your current quota, please check your plan and billing details. limit: 0"}}'
+        };
+      }
+      if (String(url).includes('api.openai.com/v1/images/edits')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ data: [{ b64_json: sampleB64 }] })
+        };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const outPath = path.join(outDir, 'story-1.jpg');
+    const res = await generateFlyerWithNanoBanana({
+      brand: { name: 'Trimix Demo', website: 'trimix.cl' },
+      topic: { headline: 'Promo Hoy', accent: '2x1', ctaLabel: 'PEDIR' },
+      format: 'story',
+      slideIndex: 0,
+      referenceTemplate: { id: 'custom_1', name: 'flyer trimix', referenceImagePath: samplePng },
+      outPath,
+      fetchImpl: mockFetch
+    });
+
+    assert.equal(res.provider, 'openai_gpt_image');
+    assert.equal(res.model, 'gpt-image-1');
+    assert.equal(fs.existsSync(outPath), true);
+    assert.ok(hitUrls.some((u) => u.includes('generativelanguage.googleapis.com')));
+    assert.ok(hitUrls.some((u) => u.includes('api.openai.com/v1/images/edits')));
+
+    // Caso 2: Gemini devuelve 429 y NO hay OPENAI_API_KEY -> mensaje claro en español
+    delete process.env.OPENAI_API_KEY;
+    await assert.rejects(
+      () => generateFlyerWithNanoBanana({
+        brand: { name: 'Trimix Demo', website: 'trimix.cl' },
+        topic: { headline: 'Promo Hoy', accent: '2x1' },
+        format: 'feed',
+        outPath: path.join(outDir, 'feed.jpg'),
+        fetchImpl: mockFetch
+      }),
+      /nivel gratuito tiene límite 0 para Nano Banana.*OPENAI_API_KEY/i
+    );
+  } finally {
+    if (prevGemini === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = prevGemini;
+    if (prevOpenAi === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = prevOpenAi;
+    if (prevPref === undefined) delete process.env.AI_IMAGE_PROVIDER; else process.env.AI_IMAGE_PROVIDER = prevPref;
+  }
 });
