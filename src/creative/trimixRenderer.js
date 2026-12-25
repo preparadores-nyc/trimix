@@ -17,7 +17,7 @@ const { execFile } = require('node:child_process');
 const { chromium } = require('playwright-core');
 const { resolveTemplateForSlot } = require('./templateCatalog');
 const { buildDailyBatchForBrand } = require('../analyzer/contentStrategy');
-const { generateFlyerWithNanoBanana, hasAnyAiImageKey, getAiEngineStatus } = require('./nanoBananaEngine');
+const { buildHtmlFlyer } = require('./htmlTemplates');
 
 const PALETTES = {
   trimixPink: { name: 'Rosado Energético 3D', a: '#ec4899', b: '#8b5cf6', dot: '#f472b6', soft: '#fdf2f8', text: '#db2777', badgeBg: '#fce7f3', badgeText: '#be185d' },
@@ -292,59 +292,54 @@ function selectBatchTopics(brand, dayOffset = 0, productIndex = null, customTopi
 }
 
 /**
- * Vista previa de referencia HTML ligera para inspeccionar un template subido en "Mis Templates"
- * (NO se usa para los flyers finales, que se generan con IA Google Nano Banana).
+ * Vista previa HTML real del template seleccionado con los datos de la marca activa.
  */
 function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story') {
-  const isStory = format !== 'feed';
-  const W = 1080;
-  const H = isStory ? 1920 : 1350;
-  const guide = tpl?.aiStyleGuide || {};
-  const refImg = tpl?.referenceImageUrl || '';
-  return `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><style>
-    *{box-sizing:border-box;margin:0;padding:0}
-    html,body{width:${W}px;height:${H}px;overflow:hidden;font-family:system-ui,-apple-system,sans-serif;background:#09090b;color:#fff;}
-    .wrap{position:relative;width:100%;height:100%;display:flex;flex-direction:column;justify-content:flex-end;padding:64px;}
-    .bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:${refImg ? '0.88' : '0.2'};}
-    .scrim{position:absolute;inset:0;background:linear-gradient(180deg,rgba(9,9,11,0.18) 0%,rgba(9,9,11,0.52) 55%,rgba(9,9,11,0.95) 100%);}
-    .card{position:relative;z-index:2;background:rgba(15,23,42,0.88);border:2px solid rgba(236,72,153,0.7);border-radius:28px;padding:38px;backdrop-filter:blur(16px);}
-    .pill{display:inline-block;background:#ec4899;color:#fff;font-size:20px;font-weight:900;padding:8px 18px;border-radius:999px;letter-spacing:1px;text-transform:uppercase;}
-    h1{font-size:46px;font-weight:900;margin-top:18px;line-height:1.1;}
-    p{font-size:24px;color:#e2e8f0;margin-top:14px;line-height:1.45;}
-  </style></head><body>
-    <div class="wrap">
-      ${refImg ? `<img class="bg" src="${escapeHtml(refImg)}" alt="Referencia"/>` : ''}
-      <div class="scrim"></div>
-      <div class="card">
-        <span class="pill">✨ GOOGLE NANO BANANA · ESTILO REFERENCIA</span>
-        <h1>${escapeHtml(tpl?.name || 'Mi Template IA')}</h1>
-        <p>Al generar tu lote para <strong>${escapeHtml(brand?.name || 'Tu Marca')}</strong>, Google Nano Banana elimina el contenido original de esta imagen${guide.originalSubject ? ` (${escapeHtml(guide.originalSubject)})` : ''} y regenera tus flyers en este mismo estilo profesional.</p>
-      </div>
-    </div>
-  </body></html>`;
+  const safeBrand = brand || { name: 'Tu Marca', website: 'trimix.cl', whatsapp: '+56 9 1234 5678' };
+  const sampleTopic = (Array.isArray(safeBrand.topics) && safeBrand.topics[0]) || {
+    tag: 'DESTACADO HOY',
+    headline: safeBrand.customTopic || safeBrand.name || 'Impulsa tu marca',
+    accent: 'Resultados reales hoy',
+    detailDescription: safeBrand.deepProfile?.summary || 'Diseño profesional listo para publicar automáticamente en Instagram y Facebook.',
+    ctaLabel: 'SOLICITAR AHORA',
+    cards: [
+      { title: 'Diseño profesional', desc: 'Adaptado a tu identidad de marca' },
+      { title: 'Atención directa', desc: 'Respuesta rápida y sin fricción' },
+      { title: 'Listo para publicar', desc: 'Historias 9:16, Feed 4:5 y Reel' }
+    ]
+  };
+  let refDataUri = '';
+  if (tpl?.isCustom && tpl.referenceImagePath && fs.existsSync(tpl.referenceImagePath)) {
+    const ext = path.extname(tpl.referenceImagePath).toLowerCase() === '.png' ? 'png' : 'jpeg';
+    refDataUri = `data:image/${ext};base64,${fs.readFileSync(tpl.referenceImagePath).toString('base64')}`;
+  }
+  const enrichedTpl = refDataUri ? { ...tpl, referenceImageDataUri: refDataUri } : tpl;
+  return buildHtmlFlyer({
+    brand: safeBrand,
+    topic: sampleTopic,
+    productOfTheDay: Array.isArray(safeBrand.products) ? safeBrand.products[0] : null,
+    template: enrichedTpl,
+    format,
+    slideIndex: 0,
+    logoDataUri: safeBrand.logoUrl || '',
+    customTopic: safeBrand.customTopic || ''
+  });
 }
 
-/**
- * Renderizado offline de respaldo EXCLUSIVAMENTE para tests unitarios sin GEMINI_API_KEY
- * (solo cuando process.env.TRIMIX_ALLOW_OFFLINE_RENDER === '1').
- */
-async function renderOfflineTestImage({ outPath, width, height, title, subtitle, brandName }) {
-  const browser = await chromium.launch({
-    headless: true,
-    executablePath: detectChromiumExecutable(),
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
+async function renderHtmlToJpegWithPage(page, { html, outPath, width, height }) {
+  await page.setViewportSize({ width, height });
+  await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 25000 });
+  // Esperar brevemente fuentes web si están disponibles (sin bloquear en entornos offline)
+  await page.evaluate(async () => {
+    try {
+      await Promise.race([
+        document.fonts?.ready,
+        new Promise((r) => setTimeout(r, 1400))
+      ]);
+    } catch {}
   });
-  try {
-    const page = await browser.newPage({ viewport: { width, height } });
-    await page.setContent(`<!doctype html><html><body style="margin:0;width:${width}px;height:${height}px;background:linear-gradient(135deg,#0f172a,#ec4899);color:#fff;font-family:system-ui;display:flex;flex-direction:column;justify-content:center;padding:80px;box-sizing:border-box;">
-      <div style="font-size:28px;font-weight:800;opacity:.85;">${escapeHtml(brandName)} · TEST OFFLINE</div>
-      <div style="font-size:74px;font-weight:900;margin-top:24px;line-height:1.08;">${escapeHtml(title)}</div>
-      <div style="font-size:32px;margin-top:24px;opacity:.9;">${escapeHtml(subtitle)}</div>
-    </body></html>`);
-    await page.screenshot({ path: outPath, type: 'jpeg', quality: 90 });
-  } finally {
-    await browser.close().catch(() => {});
-  }
+  await page.screenshot({ path: outPath, type: 'jpeg', quality: 92 });
+  return outPath;
 }
 
 /**
@@ -386,10 +381,10 @@ async function buildReelFromAiStories({ storyPaths, mp4Path }) {
 }
 
 /**
- * Genera un lote completo Trimix con IA Google Nano Banana + FFmpeg:
- *   - 3 Historias (1080x1920 JPEG) diseñadas por IA Nano Banana
- *   - 1 Flyer Feed (1080x1350 JPEG) diseñado por IA Nano Banana
- *   - 1 Video Reel MP4 vertical (1080x1920 H.264 + AAC) animado con las 3 Historias IA
+ * Genera un lote completo Trimix 100% Gratis con Plantillas HTML+CSS+SVG + Playwright + FFmpeg:
+ *   - 3 Historias (1080x1920 JPEG)
+ *   - 1 Flyer Feed (1080x1350 JPEG)
+ *   - 1 Video Reel MP4 vertical (1080x1920 H.264 + AAC) animado con las 3 Historias
  */
 async function generateTrimixBatch({
   brand,
@@ -406,30 +401,28 @@ async function generateTrimixBatch({
   const { storyTopics, feedTopic, featuredProduct, productOfTheDay, angles, customTopic: activeCustomTopic } =
     selectBatchTopics(brand, dayOffset, productIndex, customTopic);
 
-  const allowOffline = process.env.TRIMIX_ALLOW_OFFLINE_RENDER === '1';
-  const hasAiKey = hasAnyAiImageKey();
-  const engineStatus = getAiEngineStatus();
-  if (!imageGenerator && !hasAiKey && !allowOffline) {
-    const err = new Error('Falta configurar GEMINI_API_KEY (Google Nano Banana con facturación) o OPENAI_API_KEY en el servidor de Trimix.');
-    err.code = 'AI_IMAGE_KEY_MISSING';
-    throw err;
-  }
-
   const logoSrc = String(brand?.logoUrl || '').startsWith('/assets/')
     ? path.join(__dirname, '..', '..', 'docs', brand.logoUrl.replace(/^\/+/, ''))
     : (brand?.logoUrl || '');
   const logoDataUri = await resolveLogoDataUri(logoSrc);
 
-  const storyTpl = resolveTemplateForSlot(brand, 'story');
-  const feedTpl = resolveTemplateForSlot(brand, 'feed');
-  const storyRefTpl = storyTpl?.isCustom ? storyTpl : null;
-  const feedRefTpl = feedTpl?.isCustom ? feedTpl : null;
+  const rawStoryTpl = resolveTemplateForSlot(brand, 'story');
+  const rawFeedTpl = resolveTemplateForSlot(brand, 'feed');
+  const attachRefData = async (tpl) => {
+    if (tpl?.isCustom && tpl.referenceImagePath && fs.existsSync(tpl.referenceImagePath)) {
+      const refDataUri = await resolveLogoDataUri(tpl.referenceImagePath);
+      return { ...tpl, referenceImageDataUri: refDataUri };
+    }
+    return tpl;
+  };
+  const storyTpl = await attachRefData(rawStoryTpl);
+  const feedTpl = await attachRefData(rawFeedTpl);
 
   const manifest = {
     batchId,
     brandId: brand.id,
     brandName: brand.name,
-    aiEngine: hasAiKey ? engineStatus.provider : 'offline_test',
+    aiEngine: 'html_playwright_free',
     featuredProduct,
     customTopic: activeCustomTopic || '',
     contentAngles: angles,
@@ -447,80 +440,90 @@ async function generateTrimixBatch({
     onProgress(`Producto destacado de hoy (${featuredProduct.index + 1}/${featuredProduct.total}): ${featuredProduct.name}${featuredProduct.price ? ` · ${featuredProduct.price}` : ''} (Mañana: ${featuredProduct.nextProductName}).`);
   }
 
-  onProgress(
-    storyRefTpl
-      ? `Estilo activo: ⭐ "${storyRefTpl.name}" (Nano Banana quitará lo publicitado ahí y regenerará con tu tema).`
-      : 'Estilo activo: ✨ Google Nano Banana Libre (diseño publicitario profesional creado desde cero).'
-  );
+  onProgress(`Plantilla HTML Pro activa: "${storyTpl.name}" (motor HTML + Playwright 100% gratis, sin límites).`);
 
-  const runImage = async ({ topic, format, slideIndex, refTpl, outPath }) => {
-    if (typeof imageGenerator === 'function') {
-      return imageGenerator({ brand, topic, productOfTheDay, format, slideIndex, referenceTemplate: refTpl, logoDataUri, customTopic: activeCustomTopic, angles, outPath });
-    }
-    if (hasAiKey) {
-      return generateFlyerWithNanoBanana({
-        brand,
-        topic,
-        productOfTheDay,
-        format,
-        slideIndex,
-        referenceTemplate: refTpl,
-        logoDataUri,
-        customTopic: activeCustomTopic,
-        angles,
-        outPath,
-        onProgress
+  let browser = null;
+  let page = null;
+  const ensureBrowserPage = async () => {
+    if (!browser) {
+      browser = await chromium.launch({
+        headless: true,
+        executablePath: detectChromiumExecutable(),
+        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
       });
+      page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
     }
-    await renderOfflineTestImage({
+    return page;
+  };
+
+  const runImage = async ({ topic, format, slideIndex, tpl, outPath }) => {
+    if (typeof imageGenerator === 'function') {
+      return imageGenerator({ brand, topic, productOfTheDay, format, slideIndex, template: tpl, logoDataUri, customTopic: activeCustomTopic, angles, outPath });
+    }
+    const html = buildHtmlFlyer({
+      brand,
+      topic,
+      productOfTheDay,
+      template: tpl,
+      format,
+      slideIndex,
+      logoDataUri,
+      customTopic: activeCustomTopic
+    });
+    const p = await ensureBrowserPage();
+    await renderHtmlToJpegWithPage(p, {
+      html,
       outPath,
       width: 1080,
-      height: format === 'feed' ? 1350 : 1920,
-      title: `${topic.headline || ''} ${topic.accent || ''}`.trim(),
-      subtitle: topic.detailDescription || brand.name,
-      brandName: brand.name
+      height: format === 'feed' ? 1350 : 1920
     });
-    return { outPath, model: 'offline_test', usedReferenceTemplate: refTpl?.id || null };
+    return { outPath, model: `html:${tpl.id}`, templateId: tpl.id };
   };
 
-  // 1) 3 Historias 9:16 con IA Nano Banana
   const storyPaths = [];
-  for (let i = 0; i < storyTopics.length; i++) {
-    const topic = storyTopics[i];
-    const fileName = `story-${i + 1}.jpg`;
-    const outPath = path.join(outDir, fileName);
-    onProgress(`Generando Historia ${i + 1}/3 con IA Nano Banana (${topic.headline})...`);
-    const res = await runImage({ topic, format: 'story', slideIndex: i, refTpl: storyRefTpl, outPath });
-    storyPaths.push(outPath);
-    manifest.stories.push({
-      index: i + 1,
-      slug: topic.slug || `story-${i + 1}`,
-      title: `${topic.headline} ${topic.accent}`.trim(),
-      templateId: storyTpl.id,
-      templateName: storyTpl.name,
-      aiModel: res?.model || 'nano-banana',
-      fileName,
-      path: outPath
-    });
+  try {
+    // 1) 3 Historias 9:16
+    for (let i = 0; i < storyTopics.length; i++) {
+      const topic = storyTopics[i];
+      const fileName = `story-${i + 1}.jpg`;
+      const outPath = path.join(outDir, fileName);
+      onProgress(`Renderizando Historia ${i + 1}/3 (${storyTpl.name} · ${topic.headline})...`);
+      const res = await runImage({ topic, format: 'story', slideIndex: i, tpl: storyTpl, outPath });
+      storyPaths.push(outPath);
+      manifest.stories.push({
+        index: i + 1,
+        slug: topic.slug || `story-${i + 1}`,
+        title: `${topic.headline} ${topic.accent}`.trim(),
+        templateId: storyTpl.id,
+        templateName: storyTpl.name,
+        aiModel: res?.model || `html:${storyTpl.id}`,
+        fileName,
+        path: outPath
+      });
+    }
+
+    // 2) 1 Flyer Feed 4:5
+    const feedOutPath = path.join(outDir, 'feed-1.jpg');
+    onProgress(`Renderizando Flyer Feed 4:5 (${feedTpl.name} · ${feedTopic.headline})...`);
+    const feedRes = await runImage({ topic: feedTopic, format: 'feed', slideIndex: 0, tpl: feedTpl, outPath: feedOutPath });
+    manifest.feedFlyer = {
+      slug: feedTopic.slug || 'feed-1',
+      title: `${feedTopic.headline} ${feedTopic.accent}`.trim(),
+      templateId: feedTpl.id,
+      templateName: feedTpl.name,
+      aiModel: feedRes?.model || `html:${feedTpl.id}`,
+      fileName: 'feed-1.jpg',
+      path: feedOutPath
+    };
+  } finally {
+    if (browser) {
+      await browser.close().catch(() => {});
+    }
   }
 
-  // 2) 1 Flyer Feed 4:5 con IA Nano Banana
-  const feedOutPath = path.join(outDir, 'feed-1.jpg');
-  onProgress(`Generando Flyer Feed 4:5 con IA Nano Banana (${feedTopic.headline})...`);
-  const feedRes = await runImage({ topic: feedTopic, format: 'feed', slideIndex: 0, refTpl: feedRefTpl, outPath: feedOutPath });
-  manifest.feedFlyer = {
-    slug: feedTopic.slug || 'feed-1',
-    title: `${feedTopic.headline} ${feedTopic.accent}`.trim(),
-    templateId: feedTpl.id,
-    templateName: feedTpl.name,
-    aiModel: feedRes?.model || 'nano-banana',
-    fileName: 'feed-1.jpg',
-    path: feedOutPath
-  };
-
-  // 3) 1 Video Reel MP4 9:16 animado a partir de las 3 Historias IA
+  // 3) 1 Video Reel MP4 9:16 animado a partir de las 3 Historias
   if (includeVideo && storyPaths.length) {
-    onProgress('Ensamblando Video Reel MP4 vertical con las 3 piezas generadas por IA...');
+    onProgress('Ensamblando Video Reel MP4 vertical con las 3 Historias...');
     const mp4Path = path.join(outDir, 'reel-1.mp4');
     try {
       await buildReelFromAiStories({ storyPaths, mp4Path });
@@ -560,6 +563,91 @@ async function renderBrandKitAsset(kind, outPath) {
   return outPath;
 }
 
+let thumbQueue = Promise.resolve();
+let thumbBrowserPromise = null;
+let thumbBrowserIdleTimer = null;
+
+async function getSharedThumbBrowser() {
+  clearTimeout(thumbBrowserIdleTimer);
+  if (!thumbBrowserPromise) {
+    thumbBrowserPromise = chromium.launch({
+      headless: true,
+      executablePath: detectChromiumExecutable(),
+      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
+    }).catch((err) => {
+      thumbBrowserPromise = null;
+      throw err;
+    });
+  }
+  return thumbBrowserPromise;
+}
+
+function scheduleThumbBrowserClose() {
+  clearTimeout(thumbBrowserIdleTimer);
+  thumbBrowserIdleTimer = setTimeout(async () => {
+    const bp = thumbBrowserPromise;
+    thumbBrowserPromise = null;
+    if (bp) {
+      try {
+        const b = await bp;
+        await b.close();
+      } catch {}
+    }
+  }, 6000);
+}
+
+/**
+ * Renderiza y cachea en disco la miniatura JPG real (454x567) de una plantilla HTML Pro.
+ * Serializado sobre un único navegador Chromium para soportar ráfagas de 18 peticiones simultáneas en Railway.
+ */
+function renderTemplateThumbnailJpeg(tpl, outPath) {
+  const job = async () => {
+    if (fs.existsSync(outPath)) return outPath;
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    const logoDataUri = await resolveLogoDataUri(path.join(__dirname, '..', '..', 'docs', 'assets', 'trimix-symbol.png'));
+    const sampleBrand = { name: 'Trimix Studio', website: 'trimix.cl', whatsapp: '+56 9 1234 5678' };
+    const sampleTopic = {
+      tag: tpl.badge || 'DESTACADO HOY',
+      headline: tpl.name.split(' ').slice(0, 2).join(' '),
+      accent: 'Promo especial',
+      productPrice: '$19.990',
+      detailDescription: 'Diseño profesional listo para Instagram y Facebook con tu marca y tus productos.',
+      ctaLabel: 'SOLICITAR AHORA',
+      cards: [
+        { title: 'Listo en segundos', desc: 'Adaptado a tu negocio automáticamente' },
+        { title: 'Alta conversión', desc: 'Textos claros y diseño editorial' },
+        { title: '3 Historias + Reel', desc: 'Publicación directa en redes' }
+      ]
+    };
+    const html = buildHtmlFlyer({
+      brand: sampleBrand,
+      topic: sampleTopic,
+      template: tpl,
+      format: 'feed',
+      slideIndex: 0,
+      logoDataUri
+    });
+    const browser = await getSharedThumbBrowser();
+    const page = await browser.newPage({ viewport: { width: 1080, height: 1350 }, deviceScaleFactor: 0.42 });
+    try {
+      await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 25000 });
+      await page.evaluate(async () => {
+        try {
+          await Promise.race([document.fonts?.ready, new Promise((r) => setTimeout(r, 1200))]);
+        } catch {}
+      });
+      await page.screenshot({ path: outPath, type: 'jpeg', quality: 86 });
+    } finally {
+      await page.close().catch(() => {});
+      scheduleThumbBrowserClose();
+    }
+    return outPath;
+  };
+  const next = thumbQueue.then(job, job);
+  thumbQueue = next.catch(() => {});
+  return next;
+}
+
 module.exports = {
   PALETTES,
   detectChromiumExecutable,
@@ -569,5 +657,6 @@ module.exports = {
   buildTemplateInfoPreviewHtml,
   buildCaption,
   generateTrimixBatch,
-  renderBrandKitAsset
+  renderBrandKitAsset,
+  renderTemplateThumbnailJpeg
 };
