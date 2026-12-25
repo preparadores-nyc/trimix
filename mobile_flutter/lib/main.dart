@@ -54,11 +54,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
   List<dynamic> _plans = [];
   List<dynamic> _brands = [];
   List<dynamic> _templates = [];
-  List<dynamic> _templateCategories = [];
   List<dynamic> _contentAngleOptions = [];
-  String _tplCategory = 'all';
-  String _tplFormat = 'story';
-  String _tplQuery = '';
   String _activeBrandId = '';
   Map<String, dynamic>? _activeJob;
   Timer? _pollTimer;
@@ -75,7 +71,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
   final TextEditingController _anNameCtrl = TextEditingController();
   final TextEditingController _anNicheCtrl = TextEditingController();
   final TextEditingController _schedTimeCtrl = TextEditingController(text: '11:00');
-  final TextEditingController _tplSearchCtrl = TextEditingController();
+  final TextEditingController _customTopicCtrl = TextEditingController();
 
   @override
   void initState() {
@@ -101,7 +97,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
     _anNameCtrl.dispose();
     _anNicheCtrl.dispose();
     _schedTimeCtrl.dispose();
-    _tplSearchCtrl.dispose();
+    _customTopicCtrl.dispose();
     super.dispose();
   }
 
@@ -132,7 +128,6 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
         if (plJ['ok'] == true) _plans = (plJ['plans'] as List<dynamic>?) ?? [];
         if (tplJ['ok'] == true) {
           _templates = (tplJ['templates'] as List<dynamic>?) ?? [];
-          _templateCategories = (tplJ['categories'] as List<dynamic>?) ?? [];
         }
         if (angJ['ok'] == true) {
           _contentAngleOptions = (angJ['options'] as List<dynamic>?) ?? [];
@@ -324,11 +319,8 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                     child: OutlinedButton(
                       onPressed: () async {
                         final err = await _signInWithGoogle();
-                        if (err == null && ctx.mounted) {
-                          Navigator.pop(ctx);
-                        } else {
-                          setS(() => errMsg = err ?? '');
-                        }
+                        if (err == null && ctx.mounted) Navigator.pop(ctx);
+                        else setS(() => errMsg = err ?? '');
                       },
                       child: const Text('Continuar con Google'),
                     ),
@@ -340,11 +332,8 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
                       style: FilledButton.styleFrom(backgroundColor: const Color(0xFF111827)),
                       onPressed: () async {
                         final err = await _signInWithApple();
-                        if (err == null && ctx.mounted) {
-                          Navigator.pop(ctx);
-                        } else {
-                          setS(() => errMsg = err ?? '');
-                        }
+                        if (err == null && ctx.mounted) Navigator.pop(ctx);
+                        else setS(() => errMsg = err ?? '');
                       },
                       child: const Text('Continuar con Apple'),
                     ),
@@ -456,12 +445,10 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
       );
       final j = jsonDecode(resp.body) as Map<String, dynamic>;
       await _refreshSession();
-      final recCat = (j['analyzed']?['templateCategory'] ?? 'all').toString();
       final postsRead = j['analyzed']?['deepProfile']?['postsAnalyzed'] ?? 0;
       setState(() {
         if (j['ok'] == true) {
-          _tplCategory = recCat;
-          _statusMsg = '🧠 Análisis profundo listo ($postsRead posts leídos). Categoría sugerida: $recCat.';
+          _statusMsg = '🧠 Análisis profundo listo ($postsRead posts leídos).';
         } else {
           _statusMsg = (j['error'] ?? 'Error').toString();
         }
@@ -669,10 +656,16 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
       _statusMsg = mode == 'preview' ? 'Creando tus 3 Historias + Flyer...' : 'Publicando en tus redes conectadas...';
     });
     try {
+      final customTopic = _customTopicCtrl.text.trim();
       final resp = await http.post(
         Uri.parse('$_apiBase/api/jobs/run'),
         headers: _headers(),
-        body: jsonEncode({'brandId': _activeBrandId, 'mode': mode, 'targets': targets}),
+        body: jsonEncode({
+          'brandId': _activeBrandId,
+          'mode': mode,
+          'targets': targets,
+          if (customTopic.isNotEmpty) 'customTopic': customTopic,
+        }),
       );
       final j = jsonDecode(resp.body) as Map<String, dynamic>;
       if (j['ok'] == true) {
@@ -945,12 +938,9 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: const Color(0xFF18181B), visualDensity: VisualDensity.compact),
             onPressed: () {
-              setState(() {
-                _tplCategory = recCat;
-                _tabIndex = 1;
-              });
+              setState(() => _tabIndex = 1);
             },
-            child: Text('Explorar modelos de ${recCat.toUpperCase()} →', style: const TextStyle(fontSize: 12)),
+            child: const Text('Ver Estilo IA y Mis Templates →', style: TextStyle(fontSize: 12)),
           ),
         ],
       ),
@@ -984,10 +974,33 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('💬 ¿De qué quieres que hable el contenido?', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
+          const Text('🎯 Tema del flyer (opcional)', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
           const SizedBox(height: 4),
-          const Text('Selección múltiple: cada día rotamos un producto distinto aplicando estos enfoques.', style: TextStyle(fontSize: 11.5, color: Colors.black54)),
+          const Text('Escribe el tema que quieres hoy o déjalo vacío para rotar tus productos cada día.', style: TextStyle(fontSize: 11.5, color: Colors.black54)),
           const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _customTopicCtrl,
+                  decoration: const InputDecoration(
+                    hintText: 'Ej: Promo 2x1 hoy, Cómo solicitar...',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEC4899)),
+                onPressed: () => _saveBrandTemplates({'customTopic': _customTopicCtrl.text.trim()}),
+                child: const Text('Guardar', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          const Text('💬 Enfoque del contenido (múltiple)', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 6),
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -1137,126 +1150,69 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
 
   Widget _buildTemplatesTab() {
     final brand = _activeBrand();
-    final storyId = (brand?['storyTemplateId'] ?? 'energetic-trimix-3d').toString();
-    final feedId = (brand?['feedTemplateId'] ?? 'energetic-trimix-3d').toString();
-    final recCat = (brand?['deepProfile']?['recommendedCategory'] ?? brand?['templateCategory'] ?? '').toString();
-
-    final q = _tplQuery.trim().toLowerCase();
-    final filtered = _templates.where((raw) {
-      final t = raw as Map<String, dynamic>;
-      if (_tplCategory != 'all' && (t['category'] ?? '').toString() != _tplCategory) return false;
-      if (q.isNotEmpty) {
-        final hay = '${t['name']} ${t['category']} ${t['badge']} ${t['tagline']} ${t['archetype']}'.toLowerCase();
-        if (!hay.contains(q)) return false;
-      }
-      return true;
-    }).toList();
+    final storyId = (brand?['storyTemplateId'] ?? 'ai-auto').toString();
+    final isAiAuto = !storyId.startsWith('custom_');
 
     String resolveLabel(String id) {
-      if (id.startsWith('mix:')) return 'Mix Variado (${id.substring(4)})';
+      if (!id.startsWith('custom_')) return '✨ IA Nano Banana Libre';
       final found = _templates.cast<Map<String, dynamic>?>().firstWhere((x) => x?['id'] == id, orElse: () => null);
-      return (found?['name'] ?? id).toString();
+      return '⭐ ${(found?['name'] ?? 'Mi Template').toString()}';
     }
 
     return ListView(
       padding: const EdgeInsets.all(14),
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text('Galería de Modelos (${_templates.length})', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
-            ),
-            TextButton.icon(
-              onPressed: () {
-                final mixVal = 'mix:$_tplCategory';
-                _saveBrandTemplates({
-                  'templateCategory': _tplCategory == 'all' ? 'energeticos' : _tplCategory,
-                  'storyTemplateId': mixVal,
-                  'feedTemplateId': mixVal,
-                });
-              },
-              icon: const Icon(Icons.shuffle, size: 16),
-              label: const Text('Mix', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-            ),
-          ],
-        ),
+        const Text('✨ Estilo Visual IA (Nano Banana)', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 4),
+        const Text('Sin plantillas básicas: Google Nano Banana crea flyers publicitarios profesionales o imita tu propia imagen de referencia.', style: TextStyle(fontSize: 12, color: Colors.black54)),
+        const SizedBox(height: 12),
         Container(
-          padding: const EdgeInsets.all(10),
+          padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: const Color(0xFFFFF0F7),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFEC4899)),
+            color: isAiAuto ? const Color(0xFFFFF0F7) : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: isAiAuto ? const Color(0xFFEC4899) : const Color(0x2218181B), width: isAiAuto ? 2 : 1),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Row(
             children: [
-              Text('📱 Historias (9:16): ${resolveLabel(storyId)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 2),
-              Text('🖼️ Feed (4:5): ${resolveLabel(feedId)}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('✨ IA Nano Banana Libre', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
+                    SizedBox(height: 2),
+                    Text('Diseña flyers profesionales desde cero con tu marca, logo y tema.', style: TextStyle(fontSize: 11.5, color: Colors.black54)),
+                  ],
+                ),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEC4899)),
+                onPressed: () => _saveBrandTemplates({'storyTemplateId': 'ai-auto', 'feedTemplateId': 'ai-auto'}),
+                child: Text(isAiAuto ? '✓ Activo' : 'Usar', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
+              ),
             ],
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 16),
         Row(
           children: [
-            ChoiceChip(
-              label: const Text('📱 Historias 9:16'),
-              selected: _tplFormat == 'story',
-              onSelected: (_) => setState(() => _tplFormat = 'story'),
-            ),
-            const SizedBox(width: 8),
-            ChoiceChip(
-              label: const Text('🖼️ Feed 4:5'),
-              selected: _tplFormat == 'feed',
-              onSelected: (_) => setState(() => _tplFormat = 'feed'),
-            ),
+            Expanded(child: Text('⭐ Mis Templates (${_templates.length})', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900))),
+            Text(resolveLabel(storyId), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFFEC4899))),
           ],
         ),
         const SizedBox(height: 8),
-        TextField(
-          controller: _tplSearchCtrl,
-          onChanged: (v) => setState(() => _tplQuery = v),
-          decoration: const InputDecoration(
-            hintText: 'Buscar modelo: startup, sport, lujo, oferta...',
-            prefixIcon: Icon(Icons.search, size: 18),
-            isDense: true,
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 38,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: ChoiceChip(
-                  label: Text('Todas (${_templates.length})', style: const TextStyle(fontSize: 11.5)),
-                  selected: _tplCategory == 'all',
-                  onSelected: (_) => setState(() => _tplCategory = 'all'),
-                ),
-              ),
-              for (final rawCat in _templateCategories)
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    label: Text(
-                      '${rawCat['icon']} ${rawCat['name']}${recCat == rawCat['id'] ? ' ★' : ''}',
-                      style: const TextStyle(fontSize: 11.5),
-                    ),
-                    selected: _tplCategory == rawCat['id'],
-                    onSelected: (_) => setState(() => _tplCategory = rawCat['id'].toString()),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
         if (_templates.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(24),
-            child: Center(child: CircularProgressIndicator()),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0x2218181B)),
+            ),
+            child: const Text(
+              'Aún no subes templates propios. Sube tu imagen de flyer de referencia desde Trimix Web para que Nano Banana quite lo publicitado ahí y regenere en ese mismo estilo.',
+              style: TextStyle(fontSize: 12.5, color: Colors.black54),
+            ),
           )
         else
           GridView.builder(
@@ -1266,60 +1222,46 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
               crossAxisCount: 2,
               crossAxisSpacing: 10,
               mainAxisSpacing: 10,
-              childAspectRatio: 0.57,
+              childAspectRatio: 0.64,
             ),
-            itemCount: filtered.length,
+            itemCount: _templates.length,
             itemBuilder: (ctx, idx) {
-              final t = filtered[idx] as Map<String, dynamic>;
+              final t = _templates[idx] as Map<String, dynamic>;
               final id = t['id'].toString();
-              final isStorySel = storyId == id;
-              final isFeedSel = feedId == id;
+              final isSel = storyId == id;
+              final refUrl = (t['referenceImageUrl'] ?? '').toString();
               return Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: (isStorySel || isFeedSel) ? const Color(0xFFEC4899) : const Color(0x2218181B),
-                    width: (isStorySel || isFeedSel) ? 2 : 1,
-                  ),
+                  border: Border.all(color: isSel ? const Color(0xFFEC4899) : const Color(0x2218181B), width: isSel ? 2 : 1),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _buildMiniTemplateVisual(t, _tplFormat == 'story'),
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: refUrl.isNotEmpty
+                            ? Image.network('$_apiBase$refUrl', width: double.infinity, fit: BoxFit.cover)
+                            : _buildMiniTemplateVisual(t, true),
+                      ),
+                    ),
                     const SizedBox(height: 6),
                     Text((t['name'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
-                    Text((t['tagline'] ?? '').toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: Colors.black54)),
-                    const Spacer(),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: isStorySel ? const Color(0xFFEC4899) : const Color(0xFFFCE7F3),
-                              foregroundColor: isStorySel ? Colors.white : const Color(0xFFBE185D),
-                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                              minimumSize: const Size(0, 28),
-                            ),
-                            onPressed: () => _saveBrandTemplates({'storyTemplateId': id}),
-                            child: Text(isStorySel ? '✓ Hist.' : 'Hist.', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800)),
-                          ),
+                    const SizedBox(height: 4),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: isSel ? const Color(0xFFEC4899) : const Color(0xFF111827),
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          minimumSize: const Size(0, 30),
                         ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: isFeedSel ? const Color(0xFF111827) : const Color(0xFFF1F5F9),
-                              foregroundColor: isFeedSel ? Colors.white : const Color(0xFF111827),
-                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                              minimumSize: const Size(0, 28),
-                            ),
-                            onPressed: () => _saveBrandTemplates({'feedTemplateId': id}),
-                            child: Text(isFeedSel ? '✓ Feed' : 'Feed', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800)),
-                          ),
-                        ),
-                      ],
+                        onPressed: () => _saveBrandTemplates({'storyTemplateId': id, 'feedTemplateId': id}),
+                        child: Text(isSel ? '✓ Activo' : 'Usar estilo IA', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                      ),
                     ),
                   ],
                 ),
@@ -1373,8 +1315,8 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
               },
             ),
             ListTile(
-              leading: const Icon(Icons.grid_view_rounded),
-              title: const Text('Paso 2 · Elegir Modelo (60 Diseños)', style: TextStyle(fontWeight: FontWeight.w700)),
+              leading: const Icon(Icons.auto_awesome),
+              title: const Text('Paso 2 · Estilo IA y Mis Templates', style: TextStyle(fontWeight: FontWeight.w700)),
               onTap: () {
                 Navigator.pop(context);
                 setState(() => _tabIndex = 1);
@@ -1434,7 +1376,7 @@ class _TrimixHomeScreenState extends State<TrimixHomeScreen> with SingleTickerPr
         onDestinationSelected: (i) => setState(() => _tabIndex = i),
         destinations: const [
           NavigationDestination(icon: Icon(Icons.auto_awesome), label: 'Estudio 3+1'),
-          NavigationDestination(icon: Icon(Icons.grid_view_rounded), label: 'Modelos'),
+          NavigationDestination(icon: Icon(Icons.auto_awesome), label: 'Estilo IA'),
           NavigationDestination(icon: Icon(Icons.workspace_premium), label: 'Planes'),
           NavigationDestination(icon: Icon(Icons.link), label: 'Conectar'),
         ],
