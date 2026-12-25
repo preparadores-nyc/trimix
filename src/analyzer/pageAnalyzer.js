@@ -14,6 +14,7 @@
 const { getDecryptedBrandCredentials } = require('../vault/cryptoVault');
 const { recommendTemplatesForContext } = require('../creative/templateCatalog');
 const { buildDailyBatchForBrand, sanitizeContentAngles } = require('./contentStrategy');
+const { crawlSiteDeepWithPlaywright, isSocialDomain } = require('./deepPlaywrightCrawler');
 
 const GRAPH_VERSION = 'v21.0';
 
@@ -87,7 +88,7 @@ function isLikelyProductTitle(title) {
   const t = cleanProductTitle(title);
   if (t.length < 4 || t.length > 68) return false;
   if (/^[¿?]|[\?]$/.test(t)) return false;
-  if (/^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+\s+[A-ZÁÉÍÓÚÑ]\.$/.test(t)) return false; // Nombre de testimonio ej. "Camila V."
+  if (/^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+\s+[A-ZÁÉÍÓÚÑ]\.$/.test(t)) return false;
   if (NOISE_HEADING_RE.test(t)) return false;
   if (/pa[ií]s\s+nos\s+visitas|desde\s+nueva\s+york\s+para|todos\s+los\s+derechos|copyright|whatsapp|instagram|facebook|tiktok|listo\s+para\s+tramitar|qued[oó]\s+como\s+necesitabas/i.test(t)) return false;
   if (/^\d+[.,]?\d*%?$/.test(t)) return false;
@@ -208,7 +209,7 @@ function extractStructuredProductsFromHtml(html, baseUrl) {
 
   for (let i = 0; i < hMatches.length && products.length < 24; i++) {
     const cur = hMatches[i];
-    if (cur.level === 2 && hMatches.some((x) => x.level >= 3)) continue; // si hay h3/h4, los h2 suelen ser títulos de sección
+    if (cur.level === 2 && hMatches.some((x) => x.level >= 3)) continue;
     const name = cleanProductTitle(stripTags(cur.raw));
     if (!isLikelyProductTitle(name)) continue;
 
@@ -228,7 +229,7 @@ function extractStructuredProductsFromHtml(html, baseUrl) {
     }
 
     const desc = paras[0] || bullets.join(' · ') || '';
-    if (/^["“'«]/.test(desc.trim())) continue; // Testimonio citado, no producto
+    if (/^["“'«]/.test(desc.trim())) continue;
     const hasActionableCardSignal = Boolean(price || hrefMatch?.[1] || bullets.length >= 2 || desc.length >= 34);
     if (!hasActionableCardSignal || (desc.length < 18 && !price && bullets.length < 2)) continue;
 
@@ -293,7 +294,6 @@ function discoverProductLinksFromHtml(html, baseUrl, contextHint = '') {
     if (isChileBrand && isOtherCountry && !lowCtx.includes(lowPath.replace(/^\/+|\/.*$/g, ''))) {
       continue;
     }
-    // Priorizar sub-catálogo regional que coincida con el país de la marca (ej: /chile/ si la marca menciona Chile o +56)
     if (/^\/?(?:chile|cl)\/?$/i.test(lowPath) && (isChileBrand || !/colombia|mexico|peru/.test(lowCtx))) {
       score += 10;
     } else if (isOtherCountry && lowCtx.includes(lowPath.replace(/^\/+|\/.*$/g, ''))) {
@@ -327,7 +327,6 @@ function extractProductsFromMetaPosts(posts = [], domainDisplay = '') {
       .filter((l) => l.length >= 6);
     if (!lines.length) continue;
 
-    // Primera línea suele ser el título del servicio/producto anunciado en el post
     const firstLine = cleanProductTitle(lines[0].replace(/^(?:nuevo|servicio|producto|promo|oferta|disponible)[:\s\-–]+/i, ''));
     const candidateName = firstLine.split(/[—–|·!?]/)[0].trim();
     if (!isLikelyProductTitle(candidateName) || candidateName.split(/\s+/).length > 8) continue;
@@ -468,6 +467,7 @@ async function fetchConnectedMetaDeepData(brandId) {
         avatarUrl: d.picture?.data?.url || '',
         coverUrl: d.cover?.source || ''
       };
+      if (d.cover?.source) result.recentImages.push(d.cover.source);
     }
 
     let rawPosts = Array.isArray(postsRes.data?.data) ? postsRes.data.data : [];
@@ -618,7 +618,7 @@ function extractDeepInsights({ name, bioText, posts = [], headings = [], fullTex
 /**
  * Fusiona, limpia y enriquece todos los productos/servicios descubiertos (web, subpáginas, FB, IG).
  */
-function mergeAndEnrichProducts({ webProducts = [], subpageProducts = [], fbProductsText = '', postProducts = [], resolvedName, domainDisplay, summaryDesc, whatsapp, offers = [], highlights = [] }) {
+function mergeAndEnrichProducts({ existingProducts = [], pdfProducts = [], webProducts = [], subpageProducts = [], fbProductsText = '', postProducts = [], resolvedName, domainDisplay, summaryDesc, whatsapp, offers = [], highlights = [] }) {
   const map = new Map();
   const addProd = (p) => {
     const name = cleanProductTitle(p?.name || '');
@@ -628,7 +628,7 @@ function mergeAndEnrichProducts({ webProducts = [], subpageProducts = [], fbProd
     const existing = map.get(key);
     if (!existing) {
       map.set(key, {
-        id: slugifyId(name, map.size + 1),
+        id: p.id || slugifyId(name, map.size + 1),
         name,
         summary: p.summary || '',
         description: p.description || p.summary || '',
@@ -637,7 +637,9 @@ function mergeAndEnrichProducts({ webProducts = [], subpageProducts = [], fbProd
         howToOrder: Array.isArray(p.howToOrder) ? p.howToOrder.filter(Boolean).slice(0, 3) : [],
         benefits: Array.isArray(p.benefits) ? p.benefits.filter(Boolean).slice(0, 3) : [],
         ctaUrl: p.ctaUrl || domainDisplay,
-        source: p.source || 'detected'
+        source: p.source || 'detected',
+        ...(p.sourceDocId ? { sourceDocId: p.sourceDocId } : {}),
+        ...(p.sourceFile ? { sourceFile: p.sourceFile } : {})
       });
     } else {
       if (!existing.description || (p.description && p.description.length > existing.description.length)) {
@@ -648,10 +650,23 @@ function mergeAndEnrichProducts({ webProducts = [], subpageProducts = [], fbProd
       if (Array.isArray(p.features) && p.features.length > existing.features.length) {
         existing.features = p.features.slice(0, 4);
       }
+      if (Array.isArray(p.howToOrder) && p.howToOrder.length > existing.howToOrder.length) {
+        existing.howToOrder = p.howToOrder.slice(0, 3);
+      }
+      if (Array.isArray(p.benefits) && p.benefits.length > existing.benefits.length) {
+        existing.benefits = p.benefits.slice(0, 3);
+      }
+      if (p.source === 'pdf_catalog' && existing.source !== 'manual') {
+        existing.source = 'pdf_catalog';
+        if (p.sourceDocId) existing.sourceDocId = p.sourceDocId;
+        if (p.sourceFile) existing.sourceFile = p.sourceFile;
+      }
     }
   };
 
-  // Prioridad: subpáginas reales de productos -> tarjetas web -> campo FB products -> posts Meta
+  for (const p of existingProducts.filter((x) => x && (x.source === 'manual' || x.source === 'pdf_catalog'))) addProd(p);
+  for (const p of pdfProducts) addProd(p);
+
   for (const p of subpageProducts) addProd(p);
   for (const p of webProducts) addProd(p);
 
@@ -664,9 +679,8 @@ function mergeAndEnrichProducts({ webProducts = [], subpageProducts = [], fbProd
 
   for (const p of postProducts) addProd(p);
 
-  // Completar cada producto con pasos de solicitud y beneficios reales si faltan
   const defaultPrice = offers[0] || '';
-  const list = [...map.values()].slice(0, 24).map((p) => {
+  const list = [...map.values()].slice(0, 32).map((p) => {
     const cleanUrl = String(p.ctaUrl || domainDisplay).replace(/^https?:\/\//i, '').replace(/\/+$/, '');
     const price = p.price || defaultPrice;
     const features = p.features.length >= 2
@@ -702,7 +716,6 @@ function mergeAndEnrichProducts({ webProducts = [], subpageProducts = [], fbProd
     };
   });
 
-  // Respaldo garantizado si la cuenta es nueva y no tiene web ni posts aún
   if (!list.length) {
     list.push({
       id: slugifyId(resolvedName, 1),
@@ -733,14 +746,19 @@ function mergeAndEnrichProducts({ webProducts = [], subpageProducts = [], fbProd
   return list;
 }
 
-async function analyzeConnectedPage({ brandId = '', existingBrand = null, sourceUrl = '', platform = 'instagram', handle = '', businessName = '', niche = '', whatsapp = '', contentAngles = null, contentCustomPrompt = '' }) {
-  // 1) Lectura profunda desde páginas Meta conectadas por OAuth (FB + IG)
+async function analyzeConnectedPage({ brandId = '', existingBrand = null, sourceUrl = '', platform = 'instagram', handle = '', businessName = '', niche = '', whatsapp = '', contentAngles = null, contentCustomPrompt = '', usePlaywright = true }) {
   const metaDeep = await fetchConnectedMetaDeepData(brandId);
 
-  // 2) Descubrir URL de sitio web desde campo website de FB/IG O links mencionados en bio/posts
+  const existingDocs = Array.isArray(existingBrand?.businessDocs) ? existingBrand.businessDocs : [];
+  const pdfTextCombined = existingDocs.map((d) => d.rawTextExcerpt || d.businessSummary || '').filter(Boolean).join('\n');
+  const pdfProducts = existingDocs.flatMap((d) => Array.isArray(d.products) ? d.products : []);
+  const pdfDetectedWeb = existingDocs.map((d) => d.detectedWebsite).find(Boolean) || '';
+  const pdfDetectedWa = existingDocs.map((d) => d.detectedWhatsapp).find(Boolean) || '';
+
   const discoveredUrlsFromBio = extractUrlsFromText([
     metaDeep?.instagram?.website,
     metaDeep?.facebook?.website,
+    pdfDetectedWeb,
     metaDeep?.instagram?.biography,
     metaDeep?.facebook?.about,
     metaDeep?.facebook?.description,
@@ -755,18 +773,110 @@ async function analyzeConnectedPage({ brandId = '', existingBrand = null, source
   let title = '';
   let description = '';
   let ogImage = '';
+  let webLogoCandidate = '';
   let themeColor = '';
   let snippet = '';
   let headings = [];
   let webProducts = [];
   let subpageProducts = [];
   let crawledPagesCount = 0;
+  let crawledUrls = [];
+  let crawledFaqs = [];
+  let crawlEngine = metaDeep?.sources?.length ? 'meta_oauth' : 'none';
+  let playwrightWhatsapp = '';
 
-  const isWebSiteUrl = Boolean(cleanUrl && !/facebook\.com|instagram\.com|tiktok\.com/i.test(cleanUrl));
-  if (cleanUrl) {
+  const socialFallbackUrls = [];
+  if (metaDeep?.facebook?.id) socialFallbackUrls.push(`https://www.facebook.com/${metaDeep.facebook.id}`);
+  if (metaDeep?.instagram?.username) {
+    socialFallbackUrls.push(`https://www.instagram.com/${String(metaDeep.instagram.username).replace(/^@/, '')}/`);
+  }
+
+  let effectiveWebUrl = cleanUrl;
+  const isWebSiteUrlInitial = Boolean(cleanUrl && !isSocialDomain(cleanUrl));
+
+  let pwCrawl = null;
+  if (usePlaywright && (cleanUrl || (!metaDeep?.posts?.length && socialFallbackUrls.length))) {
+    const contextHint = `${businessName} ${metaDeep?.facebook?.name || ''} ${whatsapp} ${metaDeep?.facebook?.phone || ''} ${existingBrand?.name || ''}`;
+    pwCrawl = await crawlSiteDeepWithPlaywright({
+      url: cleanUrl || socialFallbackUrls[0] || '',
+      socialUrls: isWebSiteUrlInitial ? socialFallbackUrls : [],
+      contextHint,
+      maxSubpages: 6,
+      timeoutMs: 26000
+    }).catch(() => null);
+  }
+
+  if (pwCrawl?.ok && Array.isArray(pwCrawl.pages) && pwCrawl.pages.length) {
+    crawlEngine = 'playwright_deep';
+    crawledPagesCount = pwCrawl.pages.length;
+    crawledUrls = pwCrawl.crawledUrls || [];
+    playwrightWhatsapp = pwCrawl.detectedWhatsapp || '';
+    webLogoCandidate = pwCrawl.logoCandidate || '';
+    if (pwCrawl.primaryWebUrl) effectiveWebUrl = pwCrawl.primaryWebUrl;
+
+    const homePage = pwCrawl.pages.find((p) => p.kind === 'web_home') || pwCrawl.pages[0];
+    title = homePage.title || '';
+    description = homePage.description || '';
+    ogImage = homePage.ogImage || '';
+    themeColor = homePage.themeColor || '';
+
+    for (const p of pwCrawl.pages) {
+      if (Array.isArray(p.headings)) {
+        for (const h of p.headings) {
+          if (h?.text && headings.length < 48) headings.push(h.text);
+        }
+      }
+      if (Array.isArray(p.faqs)) {
+        for (const fq of p.faqs) {
+          if (crawledFaqs.length < 8) crawledFaqs.push(fq);
+        }
+      }
+      if (p.visibleText) {
+        snippet = `${snippet}\n${p.visibleText.slice(0, 2600)}`.trim().slice(0, 9500);
+      }
+
+      const domProducts = (Array.isArray(p.domCards) ? p.domCards : []).map((card, idx) => ({
+        id: slugifyId(card.name, idx + 1),
+        name: card.name,
+        summary: truncateWords(card.description, 140),
+        description: truncateWords(card.description, 240),
+        price: card.price || '',
+        features: Array.isArray(card.bullets) ? card.bullets.slice(0, 4) : [],
+        howToOrder: [],
+        benefits: [],
+        ctaUrl: card.ctaUrl || p.url,
+        source: 'playwright_web'
+      }));
+      const htmlProducts = p.html ? extractStructuredProductsFromHtml(p.html, p.url) : [];
+
+      if (p.kind === 'web_subpage') {
+        subpageProducts.push(...domProducts, ...htmlProducts);
+        const subH1 = p.headings?.find((h) => h.level === 1)?.text || p.anchor || p.title || '';
+        const cleanSubTitle = cleanProductTitle(subH1);
+        if (domProducts.length + htmlProducts.length < 3 && isLikelyProductTitle(cleanSubTitle)) {
+          subpageProducts.push({
+            id: slugifyId(cleanSubTitle),
+            name: cleanSubTitle,
+            summary: truncateWords(p.description || p.visibleText, 140),
+            description: truncateWords(p.description || p.visibleText, 240),
+            price: extractFirstPrice(`${p.description} ${p.visibleText.slice(0, 1200)}`),
+            features: [],
+            howToOrder: [],
+            benefits: [],
+            ctaUrl: p.url,
+            source: 'playwright_subpage'
+          });
+        }
+      } else if (p.kind === 'web_home') {
+        webProducts.push(...domProducts, ...htmlProducts);
+      }
+    }
+  } else if (cleanUrl) {
     const html = await safeFetchHtml(cleanUrl, 7500);
     if (html) {
+      crawlEngine = 'http_fetch';
       crawledPagesCount = 1;
+      crawledUrls = [cleanUrl];
       title = matchMeta(html, 'property', 'og:title') ||
         matchMeta(html, 'name', 'twitter:title') ||
         decodeHtmlEntities(html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] || '');
@@ -777,7 +887,7 @@ async function analyzeConnectedPage({ brandId = '', existingBrand = null, source
       headings = extractHeadings(html);
       snippet = stripTags(html).slice(0, 2600);
 
-      if (isWebSiteUrl) {
+      if (isWebSiteUrlInitial) {
         webProducts = extractStructuredProductsFromHtml(html, cleanUrl);
         const subLinks = discoverProductLinksFromHtml(html, cleanUrl, `${businessName} ${metaDeep?.facebook?.name || ''} ${whatsapp} ${metaDeep?.facebook?.phone || ''}`);
         if (subLinks.length) {
@@ -801,7 +911,6 @@ async function analyzeConnectedPage({ brandId = '', existingBrand = null, source
               const subBullets = extractListItems(subHtml).slice(0, 4);
               const subPlain = stripTags(subHtml).slice(0, 1800);
               const subPrice = extractFirstPrice(`${subDesc} ${subPlain}`);
-              // Si la subpágina ya es un catálogo con >= 3 tarjetas (ej. /chile/), usar sus tarjetas reales y NO agregar la portada como "producto"
               const pageProduct = (nestedCards.length < 3 && isLikelyProductTitle(subTitle))
                 ? {
                     id: slugifyId(subTitle),
@@ -827,6 +936,7 @@ async function analyzeConnectedPage({ brandId = '', existingBrand = null, source
           for (const r of subResults) {
             if (!r) continue;
             crawledPagesCount += 1;
+            crawledUrls.push(r.url);
             if (r.pageProduct) subpageProducts.push(r.pageProduct);
             for (const nc of r.nestedCards || []) subpageProducts.push(nc);
             if (r.subSnippet) snippet = `${snippet} ${r.subSnippet}`.slice(0, 5200);
@@ -835,6 +945,7 @@ async function analyzeConnectedPage({ brandId = '', existingBrand = null, source
       }
     }
   }
+  const isWebSiteUrl = Boolean(effectiveWebUrl && !isSocialDomain(effectiveWebUrl));
 
   const cleanedTitle = title
     .replace(/\(@[^)]+\)/g, '')
@@ -868,31 +979,36 @@ async function analyzeConnectedPage({ brandId = '', existingBrand = null, source
     ''
   ).trim();
 
-  const domainDisplay = cleanUrl
-    ? cleanUrl.replace(/^https?:\/\//i, '').replace(/\/.*$/, '')
+  const domainDisplay = effectiveWebUrl
+    ? effectiveWebUrl.replace(/^https?:\/\//i, '').replace(/\/.*$/, '')
     : (cleanHandle ? `${platform}.com/${cleanHandle}` : (existingBrand?.website || 'tumarca.cl'));
 
   const insights = extractDeepInsights({
     name: resolvedName,
-    bioText: `${resolvedCategoryLabel} ${metaBioCombined}`,
+    bioText: `${resolvedCategoryLabel} ${metaBioCombined} ${existingDocs.map((d) => d.businessSummary || '').join(' ')}`,
     posts: metaDeep?.posts || [],
     headings,
-    fullText: snippet
+    fullText: `${snippet}\n${pdfTextCombined.slice(0, 4000)}`
   });
 
-  const resolvedWhatsapp = String(whatsapp || metaDeep?.facebook?.phone || insights.detectedPhone || existingBrand?.whatsapp || '').trim();
-  const contextText = `${resolvedName} ${resolvedCategoryLabel} ${metaBioCombined} ${insights.keywords.join(' ')} ${snippet}`.trim();
+  const resolvedWhatsapp = String(whatsapp || playwrightWhatsapp || metaDeep?.facebook?.phone || pdfDetectedWa || insights.detectedPhone || existingBrand?.whatsapp || '').trim();
+  const contextText = `${resolvedName} ${resolvedCategoryLabel} ${metaBioCombined} ${insights.keywords.join(' ')} ${snippet} ${pdfTextCombined.slice(0, 2000)}`.trim();
   const palette = pickPaletteFromContext(contextText, themeColor);
 
-  const summaryDesc = metaBioCombined
-    ? truncateWords(metaBioCombined, 150)
+  const pdfSummaryFirst = existingDocs.map((d) => d.businessSummary).find(Boolean) || '';
+  const summaryDesc = (metaBioCombined || pdfSummaryFirst)
+    ? truncateWords(metaBioCombined || pdfSummaryFirst, 180)
     : `Automatiza tus publicaciones y clientes de ${resolvedName} sin esperas.`;
 
   const shortNiche = String(resolvedCategoryLabel || insights.recommendedCategory || 'MARCA AUTOMATIZADA').toUpperCase().slice(0, 28);
-  const resolvedLogo = metaDeep?.instagram?.avatarUrl || metaDeep?.facebook?.avatarUrl || ogImage || '';
+  const resolvedLogo = existingBrand?.logoCustom
+    ? existingBrand.logoUrl
+    : (metaDeep?.instagram?.avatarUrl || metaDeep?.facebook?.avatarUrl || webLogoCandidate || ogImage || existingBrand?.logoUrl || '');
 
   const postProducts = extractProductsFromMetaPosts(metaDeep?.posts || [], domainDisplay);
   const products = mergeAndEnrichProducts({
+    existingProducts: Array.isArray(existingBrand?.products) ? existingBrand.products : [],
+    pdfProducts,
     webProducts,
     subpageProducts,
     fbProductsText: metaDeep?.facebook?.productsText || '',
@@ -910,12 +1026,17 @@ async function analyzeConnectedPage({ brandId = '', existingBrand = null, source
 
   const deepProfile = {
     analyzedAt: new Date().toISOString(),
+    crawlEngine,
     sources: [
       ...(metaDeep?.sources || []),
-      ...(crawledPagesCount > 0 ? ['web_scrape'] : [])
+      ...(crawlEngine === 'playwright_deep' ? ['playwright_deep'] : (crawledPagesCount > 0 ? ['web_scrape'] : [])),
+      ...(existingDocs.length ? ['pdf_catalog'] : [])
     ],
-    discoveredWebsite: isWebSiteUrl ? cleanUrl : '',
+    discoveredWebsite: isWebSiteUrl ? effectiveWebUrl : '',
     crawledPagesCount,
+    crawledUrls: crawledUrls.slice(0, 10),
+    faqs: crawledFaqs.slice(0, 6),
+    pdfDocsCount: existingDocs.length,
     productsCount: products.length,
     facebookName: metaDeep?.facebook?.name || '',
     facebookCategory: metaDeep?.facebook?.category || '',
@@ -943,7 +1064,9 @@ async function analyzeConnectedPage({ brandId = '', existingBrand = null, source
     whatsapp: resolvedWhatsapp,
     palette,
     deepProfile,
+    businessDocs: existingDocs,
     products,
+    calendarConfig: existingBrand?.calendarConfig || {},
     contentAngles: resolvedAngles,
     contentCustomPrompt: resolvedCustomPrompt
   };
@@ -953,7 +1076,7 @@ async function analyzeConnectedPage({ brandId = '', existingBrand = null, source
   return {
     ok: true,
     analyzed: {
-      sourceUrl: cleanUrl,
+      sourceUrl: effectiveWebUrl || cleanUrl,
       platform: metaDeep?.sources?.length ? metaDeep.sources.join('+') : platform,
       name: resolvedName,
       description: summaryDesc,
