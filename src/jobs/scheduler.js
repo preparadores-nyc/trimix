@@ -21,8 +21,8 @@ function defaultBrands(ownerId = 'guest') {
       shortBadge: 'AUTOMATIZADO 24/7',
       uniqueBadge: 'TU MARCA · AUTOMATIZADO 24/7',
       pillWin: 'Rápido · Claro · Sin esperas',
-      website: 'tumarca.cl',
-      whatsapp: '+56 9 0000 0000',
+      website: '',
+      whatsapp: '',
       logoUrl: '/assets/trimix-symbol.png',
       logoCustom: false,
       palette: 'nycCoral',
@@ -158,8 +158,14 @@ function normalizeBrandRecord(b) {
       logoCustom = true;
     }
   }
+  const rawWeb = String(b.website || '').trim();
+  const cleanWeb = /^(?:https?:\/\/)?(?:www\.)?(?:tumarca\.cl|trimix\.cl)$/i.test(rawWeb) ? '' : rawWeb;
+  const rawWa = String(b.whatsapp || '').trim();
+  const cleanWa = (rawWa === '+56 9 0000 0000' || rawWa === '56900000000') ? '' : rawWa;
   return {
     ...b,
+    website: cleanWeb,
+    whatsapp: cleanWa,
     logoUrl: logoUrl || '/assets/trimix-symbol.png',
     logoCustom,
     products: Array.isArray(b.products) ? b.products : [],
@@ -300,12 +306,13 @@ function startTrimixBatchJob({
   const rawBrand = getBrand(brandId, ownerId);
   const resolvedBaseUrl = String(publicBaseUrl || resolveDefaultPublicBaseUrl()).replace(/\/+$/, '');
   if (!rawBrand) throw new Error('Marca no encontrada en tu cuenta.');
+  const hasExplicitCustomTopic = Object.prototype.hasOwnProperty.call(arguments[0] || {}, 'customTopic');
   const brand = {
     ...rawBrand,
     ...(templateCategory ? { templateCategory } : {}),
     ...(storyTemplateId ? { storyTemplateId } : {}),
     ...(feedTemplateId ? { feedTemplateId } : {}),
-    ...(customTopic ? { customTopic } : {})
+    ...(hasExplicitCustomTopic ? { customTopic: String(customTopic || '').trim() } : {})
   };
 
   const user = ownerId !== 'guest' ? getUserById(ownerId) : { id: 'guest', planId: 'trial', usage: { month: new Date().toISOString().slice(0, 7), batches: 0 } };

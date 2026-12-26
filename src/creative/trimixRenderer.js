@@ -17,7 +17,7 @@ const { execFile } = require('node:child_process');
 const { chromium } = require('playwright-core');
 const { DATA_DIR } = require('../vault/cryptoVault');
 const { resolveTemplateForSlot } = require('./templateCatalog');
-const { buildDailyBatchForBrand } = require('../analyzer/contentStrategy');
+const { buildDailyBatchForBrand, buildBrandGroundedTopics, cleanBrandDomain, cleanBrandWhatsapp } = require('../analyzer/contentStrategy');
 const { buildHtmlFlyer } = require('./htmlTemplates');
 
 const DOCS_ASSETS_DIR = path.join(__dirname, '..', '..', 'docs', 'assets');
@@ -114,16 +114,15 @@ async function resolveLogoDataUri(logoUrlOrData) {
 }
 
 function buildCaption(brand, topic, productOfTheDay = null, angles = []) {
-  const domain = String(topic.ctaUrl || productOfTheDay?.ctaUrl || brand.website || 'trimix-production.up.railway.app')
-    .replace(/^https?:\/\//i, '')
-    .replace(/\/+$/, '');
+  const domain = cleanBrandDomain(topic.ctaUrl || productOfTheDay?.ctaUrl || brand.website || brand.deepProfile?.discoveredWebsite || '');
+  const wa = cleanBrandWhatsapp(brand.whatsapp || '');
   const prodName = productOfTheDay?.name || topic.productName || `${topic.headline || ''} ${topic.accent || ''}`.trim();
   const prodSlugTag = `#${String(prodName).replace(/[^a-zA-Z0-9áéíóúñÁÉÍÓÚÑ]/g, '').slice(0, 24)}`;
-  const brandTag = `#${String(brand.name || 'Trimix').replace(/[^a-zA-Z0-9áéíóúñÁÉÍÓÚÑ]/g, '').slice(0, 22)}`;
+  const brandTag = `#${String(brand.name || 'Marca').replace(/[^a-zA-Z0-9áéíóúñÁÉÍÓÚÑ]/g, '').slice(0, 22)}`;
 
   const realTags = Array.isArray(brand.deepProfile?.hashtags) && brand.deepProfile.hashtags.length
     ? [...new Set([prodSlugTag, ...brand.deepProfile.hashtags.slice(0, 6)])].slice(0, 7).join(' ')
-    : `${prodSlugTag} ${brandTag} #OfertasChile #ServiciosOnline #EmprendimientoChile #CalidadGarantizada`;
+    : `${prodSlugTag} ${brandTag} #ServiciosOnline #EmprendimientoChile #CalidadGarantizada`;
 
   const features = Array.isArray(productOfTheDay?.features) && productOfTheDay.features.length
     ? productOfTheDay.features.slice(0, 4)
@@ -152,8 +151,8 @@ function buildCaption(brand, topic, productOfTheDay = null, angles = []) {
     ...(includeHowTo ? steps.map((s, idx) => `${['1️⃣', '2️⃣', '3️⃣'][idx] || '👉'} ${s}`) : []),
     '',
     '🚀 ¡No lo dejes pasar! Haz tu solicitud hoy mismo 👇',
-    `🌐 Web directa: https://${domain}`,
-    brand.whatsapp ? `💬 WhatsApp directo: ${brand.whatsapp} 📲` : '',
+    domain ? `🌐 Web directa: https://${domain}` : '',
+    wa ? `💬 WhatsApp directo: ${wa} 📲` : '',
     '❤️ Guarda este post, compártelo con quien lo necesite y escríbenos ahora mismo ✨🔥',
     '',
     realTags
@@ -284,11 +283,21 @@ function selectBatchTopics(brand, dayOffset = 0, productIndex = null, customTopi
     }
   }
 
-  // Fallback si la marca aún no tiene catálogo analizado
-  const topics = Array.isArray(brand.topics) && brand.topics.length ? brand.topics : [];
-  if (!topics.length) {
-    throw new Error('La marca no tiene tema ni productos configurados. Escribe un tema o analiza tu página.');
-  }
+  // Fallback si la marca aún no tiene catálogo analizado: nunca filtrar temas demo ("tumarca.cl" / "Resultados reales")
+  const rawTopics = Array.isArray(brand.topics) && brand.topics.length ? brand.topics : [];
+  const DEMO_SLUGS = new Set(['servicio-estrella', 'confianza-cliente', 'oferta-hoy']);
+  const isStaleDemoTopics = rawTopics.length > 0 && rawTopics.every((t) => DEMO_SLUGS.has(t?.slug) || /tumarca\.cl/i.test(String(t?.ctaUrl || '')));
+  const hasRealBrandInfo = Boolean(
+    (brand?.name && !['Tu Marca Aquí', 'Mi Marca'].includes(String(brand.name).trim())) ||
+    cleanBrandDomain(brand?.website) ||
+    cleanBrandWhatsapp(brand?.whatsapp) ||
+    (Array.isArray(brand?.businessDocs) && brand.businessDocs.length) ||
+    brand?.deepProfile?.summary
+  );
+  const topics = (!rawTopics.length || (isStaleDemoTopics && hasRealBrandInfo))
+    ? buildBrandGroundedTopics(brand)
+    : rawTopics;
+
   const daySeed = Math.floor(Date.now() / 86400000) + Number(dayOffset || 0);
   const featuredIdx = (productIndex !== null && productIndex !== undefined && Number.isFinite(Number(productIndex)))
     ? Math.abs(Math.floor(Number(productIndex))) % topics.length
@@ -297,14 +306,14 @@ function selectBatchTopics(brand, dayOffset = 0, productIndex = null, customTopi
   const featured = topics[featuredIdx];
   const nextTopic = topics[nextIdx];
 
-  const storyTopics = buildDailyStoryAngles(featured, brand);
+  const storyTopics = isStaleDemoTopics && hasRealBrandInfo ? topics.slice(0, 3) : buildDailyStoryAngles(featured, brand);
   const feedTopic = featured;
   const featuredProduct = {
     index: featuredIdx,
     total: topics.length,
     name: featured.productName || `${featured.headline || ''} ${featured.accent || ''}`.trim(),
     price: featured.productPrice || '',
-    url: featured.productUrl || featured.ctaUrl || brand.website || '',
+    url: cleanBrandDomain(featured.productUrl || featured.ctaUrl || brand.website || ''),
     nextProductName: nextTopic.productName || `${nextTopic.headline || ''} ${nextTopic.accent || ''}`.trim(),
     isCustomTopic: false
   };
@@ -313,20 +322,24 @@ function selectBatchTopics(brand, dayOffset = 0, productIndex = null, customTopi
 }
 
 /**
- * Vista previa HTML real del template seleccionado con los datos de la marca activa.
+ * Vista previa HTML real del template seleccionado con los datos reales de la marca activa.
  */
-function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story') {
-  const safeBrand = brand || { name: 'Tu Marca', website: 'trimix.cl', whatsapp: '+56 9 1234 5678' };
-  const sampleTopic = (Array.isArray(safeBrand.topics) && safeBrand.topics[0]) || {
-    tag: 'DESTACADO HOY',
+function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story', resolvedLogoDataUri = '') {
+  const safeBrand = brand || { name: 'Tu Marca', website: '', whatsapp: '' };
+  let batch = null;
+  try {
+    batch = selectBatchTopics(safeBrand, 0);
+  } catch {}
+  const sampleTopic = (format === 'feed' ? batch?.feedTopic : batch?.storyTopics?.[0]) || batch?.feedTopic || {
+    tag: `DESTACADO · ${safeBrand.name || 'TU MARCA'}`,
     headline: safeBrand.customTopic || safeBrand.name || 'Impulsa tu marca',
-    accent: 'Resultados reales hoy',
-    detailDescription: safeBrand.deepProfile?.summary || 'Diseño profesional listo para publicar automáticamente en Instagram y Facebook.',
+    accent: 'Disponible hoy',
+    detailDescription: safeBrand.deepProfile?.summary || 'Diseño profesional adaptado a tu página.',
     ctaLabel: 'SOLICITAR AHORA',
     cards: [
-      { title: 'Diseño profesional', desc: 'Adaptado a tu identidad de marca' },
-      { title: 'Atención directa', desc: 'Respuesta rápida y sin fricción' },
-      { title: 'Listo para publicar', desc: 'Historias 9:16, Feed 4:5 y Reel' }
+      { title: 'Atención directa', desc: `Respaldo oficial de ${safeBrand.name || 'tu marca'}` },
+      { title: 'Proceso claro', desc: 'Solicitud simple y rápida' },
+      { title: 'Disponible hoy', desc: cleanBrandDomain(safeBrand.website) || cleanBrandWhatsapp(safeBrand.whatsapp) || 'Consulta directa' }
     ]
   };
   let refDataUri = '';
@@ -335,15 +348,16 @@ function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story') {
     refDataUri = `data:image/${ext};base64,${fs.readFileSync(tpl.referenceImagePath).toString('base64')}`;
   }
   const enrichedTpl = refDataUri ? { ...tpl, referenceImageDataUri: refDataUri } : tpl;
+  const effectiveLogo = resolvedLogoDataUri || (safeBrand.logoCustom ? safeBrand.logoUrl : (safeBrand.logoUrl && safeBrand.logoUrl !== '/assets/trimix-symbol.png' ? safeBrand.logoUrl : ''));
   return buildHtmlFlyer({
     brand: safeBrand,
     topic: sampleTopic,
-    productOfTheDay: Array.isArray(safeBrand.products) ? safeBrand.products[0] : null,
+    productOfTheDay: batch?.productOfTheDay || (Array.isArray(safeBrand.products) ? safeBrand.products[0] : null),
     template: enrichedTpl,
     format,
     slideIndex: 0,
-    logoDataUri: safeBrand.logoUrl || '',
-    customTopic: safeBrand.customTopic || ''
+    logoDataUri: effectiveLogo,
+    customTopic: batch?.customTopic || safeBrand.customTopic || ''
   });
 }
 
@@ -437,9 +451,13 @@ async function generateTrimixBatch({
   const { storyTopics, feedTopic, featuredProduct, productOfTheDay, angles, customTopic: activeCustomTopic } =
     selectBatchTopics(brand, dayOffset, productIndex, customTopic);
 
-  const logoSrc = String(brand?.logoUrl || '').startsWith('/assets/')
-    ? path.join(__dirname, '..', '..', 'docs', brand.logoUrl.replace(/^\/+/, ''))
-    : (brand?.logoUrl || '');
+  const rawLogoSrc = String(brand?.logoUrl || '').trim();
+  const isDefaultTrimixSymbol = !brand?.logoCustom && rawLogoSrc === '/assets/trimix-symbol.png';
+  const logoSrc = isDefaultTrimixSymbol
+    ? ''
+    : (rawLogoSrc.startsWith('/assets/')
+      ? path.join(__dirname, '..', '..', 'docs', rawLogoSrc.replace(/^\/+/, ''))
+      : rawLogoSrc);
   const logoDataUri = await resolveLogoDataUri(logoSrc);
 
   const rawStoryTpl = resolveTemplateForSlot(brand, 'story');

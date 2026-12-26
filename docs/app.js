@@ -572,6 +572,7 @@ function renderContentAndTopicTab(b) {
   const disabledSet = new Set(Array.isArray(b.calendarConfig?.disabledProductIds) ? b.calendarConfig.disabledProductIds : []);
   const todayProd = getTodayProductFromBrand(b);
 
+  // Mapa rápido del próximo día en que sale cada producto en el calendario
   const nextDateByProdId = new Map();
   for (const day of cal) {
     if (day?.product?.id && !nextDateByProdId.has(day.product.id)) {
@@ -631,6 +632,7 @@ function renderContentAndTopicTab(b) {
         `;
       }).join('');
 
+      // Drag & Drop reordenamiento
       rotBox.querySelectorAll('.rotation-row').forEach((row) => {
         row.addEventListener('dragstart', (e) => {
           dragProdIndex = Number(row.dataset.prodIdx);
@@ -833,6 +835,7 @@ async function loadActiveBrandJobs(brandId) {
     return;
   }
 
+  // Mostrar el último lote de ESTA página (nunca mezclado con otras páginas)
   const latest = withManifest[0];
   renderBatchPreviews(latest);
   if ($('jobStatusLine')) {
@@ -910,6 +913,7 @@ async function refreshSessionAndBrands() {
 
   updateAiEngineUi();
 
+  // Plan solo se muestra dentro de la página "Planes" y en el modal de cuenta
   const planLabel = currentPlan.isUnlimited ? 'Admin Ilimitado' : currentPlan.name;
   if ($('studioPlanChip')) $('studioPlanChip').textContent = planLabel;
 
@@ -956,15 +960,16 @@ async function refreshSessionAndBrands() {
     const brandSwitched = lastRenderedBrandId !== b.id;
     lastRenderedBrandId = b.id;
 
-    if ($('mName')) $('mName').value = b.name || '';
-    if ($('mWeb')) $('mWeb').value = b.website || '';
-    if ($('mWa')) $('mWa').value = b.whatsapp || '';
+    if ($('mName')) $('mName').value = (b.name && b.name !== 'Tu Marca Aquí') ? b.name : '';
+    if ($('mWeb')) $('mWeb').value = (b.website && b.website !== 'tumarca.cl') ? b.website : '';
+    if ($('mWa')) $('mWa').value = (b.whatsapp && b.whatsapp !== '+56 9 0000 0000') ? b.whatsapp : '';
     if ($('anSource')) $('anSource').value = (b.website && b.website !== 'tumarca.cl') ? b.website : '';
     if ($('anWa')) $('anWa').value = (b.whatsapp && b.whatsapp !== '+56 9 0000 0000') ? b.whatsapp : '';
     if ($('schedEnabled')) $('schedEnabled').value = String(Boolean(b.schedule?.enabled));
     if ($('schedTime')) $('schedTime').value = b.schedule?.time || '11:00';
     if ($('schedBrandTitle')) $('schedBrandTitle').textContent = `Publicación automática diaria · ${b.name || 'Esta página'}`;
 
+    // Sincronizar canales seleccionados con los guardados para ESTA página
     const savedTargets = Array.isArray(b.schedule?.targets) && b.schedule.targets.length ? b.schedule.targets : ['instagram', 'facebook'];
     if ($('chkIg')) {
       $('chkIg').checked = savedTargets.includes('instagram');
@@ -1041,8 +1046,10 @@ async function refreshSessionAndBrands() {
               btn.addEventListener('click', async () => {
                 const pageId = btn.dataset.pageId;
                 if (!pageId || !activeBrandId) return;
+                if ($('credsMsg')) $('credsMsg').textContent = 'Cambiando página activa y leyendo su información real...';
                 await api(`/api/brands/${activeBrandId}/oauth/select-page`, { method: 'POST', body: JSON.stringify({ pageId }) }).catch(() => {});
                 await refreshSessionAndBrands();
+                setTimeout(() => { refreshSessionAndBrands().catch(() => {}); }, 4500);
               });
             });
           }
@@ -1428,8 +1435,9 @@ function startOfficialOAuthPopup(platform) {
 async function handleOAuthDonePayload(data) {
   if (!data || data.type !== 'trimix_oauth_done') return;
   if (data.ok) {
-    $('credsMsg').textContent = `${data.accountLabel || data.platform} conectado correctamente.`;
+    $('credsMsg').textContent = `${data.accountLabel || data.platform} conectado. Leyendo perfil y productos de tu página...`;
     await refreshSessionAndBrands();
+    setTimeout(() => { refreshSessionAndBrands().catch(() => {}); }, 4500);
   } else {
     $('credsMsg').textContent = data.error || 'No se completó la autorización OAuth.';
   }
@@ -1466,14 +1474,18 @@ $('btnAnalyze')?.addEventListener('click', async () => {
   $('btnAnalyze').disabled = true;
   $('analyzeResult').textContent = 'Navegando tu web y subpáginas con Playwright + Meta OAuth (puede tardar unos segundos)...';
   try {
+    const typedName = $('mName')?.value?.trim() || '';
+    const typedSource = $('anSource')?.value?.trim() || $('mWeb')?.value?.trim() || '';
+    const typedWa = $('anWa')?.value?.trim() || $('mWa')?.value?.trim() || '';
     const res = await api('/api/analyzer', {
       method: 'POST',
       body: JSON.stringify({
         brandId: activeBrandId,
         platform: $('anPlatform')?.value || 'instagram',
-        sourceUrl: $('anSource')?.value?.trim() || '',
-        handle: $('anSource')?.value?.trim() || '',
-        whatsapp: $('anWa')?.value?.trim() || ''
+        sourceUrl: typedSource,
+        handle: typedSource,
+        businessName: (typedName && typedName !== 'Tu Marca Aquí') ? typedName : '',
+        whatsapp: typedWa
       })
     });
     const prodsCount = Number(res.analyzed?.products?.length || 0);
@@ -1591,15 +1603,37 @@ async function launchJob(mode) {
 
   $('btnPreview').disabled = true;
   $('btnPublish').disabled = true;
-  $('consoleBox').textContent = 'Renderizando tus 3 Historias, 1 Flyer Feed y Video Reel...';
+  $('consoleBox').textContent = 'Sincronizando datos de tu página y renderizando tus 3 Historias, 1 Flyer Feed y Video Reel...';
   try {
+    // Auto-guardar cambios pendientes de Identidad (Paso 2) o Enfoque/Tema (Paso 3) antes de generar
+    const b = getActiveBrandObj();
+    if (b) {
+      const mNameVal = $('mName')?.value?.trim() || '';
+      const mWebVal = $('mWeb')?.value?.trim() || '';
+      const mWaVal = $('mWa')?.value?.trim() || '';
+      const promptVal = $('contentCustomPrompt')?.value?.trim() || '';
+      const checkedAngles = [...document.querySelectorAll('#contentAnglesGrid input[type="checkbox"]:checked')].map((i) => i.value);
+      const patch = {};
+      if (mNameVal && mNameVal !== b.name) patch.name = mNameVal;
+      if (mWebVal !== (b.website || '')) patch.website = mWebVal;
+      if (mWaVal !== (b.whatsapp || '')) patch.whatsapp = mWaVal;
+      if (customTopic !== (b.customTopic || '')) patch.customTopic = customTopic;
+      if (promptVal !== (b.contentCustomPrompt || '')) patch.contentCustomPrompt = promptVal;
+      if (checkedAngles.length && JSON.stringify(checkedAngles) !== JSON.stringify(b.contentAngles || [])) {
+        patch.contentAngles = checkedAngles;
+      }
+      if (Object.keys(patch).length) {
+        await api('/api/brands', { method: 'POST', body: JSON.stringify({ id: activeBrandId, ...patch }) }).catch(() => {});
+      }
+    }
+
     const { job } = await api('/api/jobs/run', {
       method: 'POST',
       body: JSON.stringify({
         brandId: activeBrandId,
         mode,
         targets,
-        ...(customTopic ? { customTopic } : {}),
+        customTopic,
         ...(productIndex !== null ? { productIndex } : {})
       })
     });

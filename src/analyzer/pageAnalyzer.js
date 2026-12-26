@@ -27,7 +27,7 @@ const STOPWORDS = new Set([
   'ahora', 'siempre', 'the', 'and', 'for', 'with', 'your', 'from', 'that', 'this', 'http', 'https', 'www'
 ]);
 
-const NOISE_HEADING_RE = /^(?:inicio|home|men[uú]|contacto|contactanos|cont[aá]ctanos|nosotros|quienes somos|qui[eé]nes somos|acerca|sobre nosotros|iniciar sesi[oó]n|registrarse|login|mi cuenta|carrito|checkout|buscar|privacidad|pol[ií]tica|t[eé]rminos|cookies|preguntas frecuentes|faq|testimonios|rese[nñ]as|lo que dicen|clientes|pa[ií]s|selecciona tu pa[ií]s|bienvenido|nuevo servicio disponible|descubre|s[ií]guenos|redes sociales|ubicaci[oó]n|horario|nuestros servicios|nuestros productos|c[oó]mo funciona|qu[eé] hacemos|elige tu servicio|completa el formulario|previsualiza|paga y recibe|vista previa protegida|tu documentaci[oó]n lista|beneficios|por qu[eé] elegirnos|garant[ií]a|soporte)/i;
+const NOISE_HEADING_RE = /^(?:inicio|home|men[uú]|contacto|contactanos|cont[aá]ctanos|nosotros|quienes somos|qui[eé]nes somos|acerca|sobre nosotros|misi[oó]n|visi[oó]n|valores|iniciar sesi[oó]n|registrarse|crear cuenta|log\s*in|sign\s*in|sign\s*up|login|mi cuenta|carrito|checkout|buscar|privacidad|pol[ií]tica|t[eé]rminos|cookies|preguntas frecuentes|faq|testimonios|rese[nñ]as|opiniones|lo que dicen|clientes|pa[ií]s|selecciona tu pa[ií]s|bienvenido|nuevo servicio disponible|descubre|s[ií]guenos|redes sociales|ubicaci[oó]n|direcci[oó]n|horario|nuestros servicios|nuestros productos|c[oó]mo funciona|qu[eé] hacemos|paso\s*\d|elige tu servicio|completa el formulario|previsualiza|paga y recibe|vista previa protegida|tu documentaci[oó]n lista|beneficios|por qu[eé] elegirnos|garant[ií]a|soporte|facebook|instagram|tiktok|meta)/i;
 
 const HTML_ENTITIES = {
   nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'",
@@ -88,7 +88,7 @@ function isLikelyProductTitle(title) {
   const t = cleanProductTitle(title);
   if (t.length < 4 || t.length > 68) return false;
   if (/^[¿?]|[\?]$/.test(t)) return false;
-  if (/^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+\s+[A-ZÁÉÍÓÚÑ]\.$/.test(t)) return false;
+  if (/^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]+\s+[A-ZÁÉÍÓÚÑ]\.$/.test(t)) return false; // Nombre de testimonio ej. "Camila V."
   if (NOISE_HEADING_RE.test(t)) return false;
   if (/pa[ií]s\s+nos\s+visitas|desde\s+nueva\s+york\s+para|todos\s+los\s+derechos|copyright|whatsapp|instagram|facebook|tiktok|listo\s+para\s+tramitar|qued[oó]\s+como\s+necesitabas/i.test(t)) return false;
   if (/^\d+[.,]?\d*%?$/.test(t)) return false;
@@ -209,7 +209,7 @@ function extractStructuredProductsFromHtml(html, baseUrl) {
 
   for (let i = 0; i < hMatches.length && products.length < 24; i++) {
     const cur = hMatches[i];
-    if (cur.level === 2 && hMatches.some((x) => x.level >= 3)) continue;
+    if (cur.level === 2 && hMatches.some((x) => x.level >= 3)) continue; // si hay h3/h4, los h2 suelen ser títulos de sección
     const name = cleanProductTitle(stripTags(cur.raw));
     if (!isLikelyProductTitle(name)) continue;
 
@@ -229,7 +229,7 @@ function extractStructuredProductsFromHtml(html, baseUrl) {
     }
 
     const desc = paras[0] || bullets.join(' · ') || '';
-    if (/^["“'«]/.test(desc.trim())) continue;
+    if (/^["“'«]/.test(desc.trim())) continue; // Testimonio citado, no producto
     const hasActionableCardSignal = Boolean(price || hrefMatch?.[1] || bullets.length >= 2 || desc.length >= 34);
     if (!hasActionableCardSignal || (desc.length < 18 && !price && bullets.length < 2)) continue;
 
@@ -294,6 +294,7 @@ function discoverProductLinksFromHtml(html, baseUrl, contextHint = '') {
     if (isChileBrand && isOtherCountry && !lowCtx.includes(lowPath.replace(/^\/+|\/.*$/g, ''))) {
       continue;
     }
+    // Priorizar sub-catálogo regional que coincida con el país de la marca (ej: /chile/ si la marca menciona Chile o +56)
     if (/^\/?(?:chile|cl)\/?$/i.test(lowPath) && (isChileBrand || !/colombia|mexico|peru/.test(lowCtx))) {
       score += 10;
     } else if (isOtherCountry && lowCtx.includes(lowPath.replace(/^\/+|\/.*$/g, ''))) {
@@ -327,6 +328,7 @@ function extractProductsFromMetaPosts(posts = [], domainDisplay = '') {
       .filter((l) => l.length >= 6);
     if (!lines.length) continue;
 
+    // Primera línea suele ser el título del servicio/producto anunciado en el post
     const firstLine = cleanProductTitle(lines[0].replace(/^(?:nuevo|servicio|producto|promo|oferta|disponible)[:\s\-–]+/i, ''));
     const candidateName = firstLine.split(/[—–|·!?]/)[0].trim();
     if (!isLikelyProductTitle(candidateName) || candidateName.split(/\s+/).length > 8) continue;
@@ -664,9 +666,11 @@ function mergeAndEnrichProducts({ existingProducts = [], pdfProducts = [], webPr
     }
   };
 
+  // Preservar productos manuales / orden previo del usuario primero, luego catálogo PDF oficial
   for (const p of existingProducts.filter((x) => x && (x.source === 'manual' || x.source === 'pdf_catalog'))) addProd(p);
   for (const p of pdfProducts) addProd(p);
 
+  // Luego: subpáginas reales Playwright/web -> tarjetas web -> campo FB products -> posts Meta
   for (const p of subpageProducts) addProd(p);
   for (const p of webProducts) addProd(p);
 
@@ -679,36 +683,43 @@ function mergeAndEnrichProducts({ existingProducts = [], pdfProducts = [], webPr
 
   for (const p of postProducts) addProd(p);
 
+  // Completar cada producto con pasos de solicitud y beneficios reales si faltan
   const defaultPrice = offers[0] || '';
+  const contactText = domainDisplay || whatsapp || resolvedName;
   const list = [...map.values()].slice(0, 32).map((p) => {
-    const cleanUrl = String(p.ctaUrl || domainDisplay).replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-    const price = p.price || defaultPrice;
+    const cleanUrl = String(p.ctaUrl || domainDisplay || '').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    const price = p.price || '';
+    const realDesc = p.description || p.summary || '';
     const features = p.features.length >= 2
       ? p.features
       : [
-          p.summary || `${p.name} preparado a medida por ${resolvedName}`,
-          price ? `Incluye opción destacada (${price}) con total transparencia` : `Atención 100% online y soporte personalizado en ${cleanUrl}`,
-          highlights[0] || `Entrega rápida y revisión directa antes de finalizar`
-        ];
+          ...p.features,
+          ...(realDesc ? [truncateWords(realDesc, 95)] : []),
+          ...(price ? [`Valor / promoción: ${price}`] : []),
+          ...(highlights.find((h) => h.length >= 16) ? [truncateWords(highlights[0], 95)] : []),
+          `Disponible directo en ${cleanUrl || contactText}`
+        ].filter(Boolean).slice(0, 3);
     const howToOrder = p.howToOrder.length >= 3
       ? p.howToOrder
       : [
-          `Ingresa a ${cleanUrl}${whatsapp ? ` o escribe al WhatsApp ${whatsapp}` : ''} y elige "${p.name}"`,
-          'Completa o envíanos los datos necesarios para tu pedido en minutos',
-          'Revisa la confirmación y recibe tu servicio/producto listo'
+          cleanUrl
+            ? `Ingresa a ${cleanUrl}${whatsapp ? ` o escribe al ${whatsapp}` : ''} y elige "${p.name}"`
+            : `Escríbenos${whatsapp ? ` al ${whatsapp}` : ` por mensaje directo en ${resolvedName}`} por "${p.name}"`,
+          'Indícanos tus datos o requerimientos para preparar tu solicitud',
+          'Confirma tu pedido y recibe atención directa de nuestro equipo'
         ];
     const benefits = p.benefits.length >= 2
       ? p.benefits
       : [
-          `Atención ágil y profesional para ${p.name} sin trámites engorrosos`,
-          price ? `Condiciones claras (${price}) y acompañamiento directo` : `Respaldo directo de ${resolvedName}`,
-          `Soporte rápido por ${whatsapp || cleanUrl}`
-        ];
+          ...(realDesc ? [truncateWords(realDesc, 95)] : [`Atención dedicada en ${p.name}`]),
+          price ? `Precio claro (${price}) sin sorpresas` : `Respaldo oficial de ${resolvedName}`,
+          `Contacto directo vía ${whatsapp || cleanUrl || resolvedName}`
+        ].slice(0, 3);
     return {
       ...p,
       price,
-      summary: p.summary || truncateWords(p.description || `${p.name} — servicio profesional de ${resolvedName}.`, 140),
-      description: p.description || p.summary || `${p.name} con atención directa, rápida y profesional en ${resolvedName}.`,
+      summary: p.summary || truncateWords(realDesc || `${p.name} — disponible en ${resolvedName}.`, 150),
+      description: realDesc || `${p.name} disponible en ${resolvedName}.`,
       features,
       howToOrder,
       benefits,
@@ -716,29 +727,30 @@ function mergeAndEnrichProducts({ existingProducts = [], pdfProducts = [], webPr
     };
   });
 
+  // Respaldo garantizado si la cuenta es nueva y no tiene web ni posts aún
   if (!list.length) {
     list.push({
       id: slugifyId(resolvedName, 1),
-      name: `Servicio Principal · ${resolvedName}`,
+      name: resolvedName,
       summary: summaryDesc,
       description: summaryDesc,
       price: defaultPrice,
       features: [
-        highlights[0] || `Propuesta principal de ${resolvedName} con calidad profesional`,
-        highlights[1] || `Proceso 100% digital, claro y sin esperas innecesarias`,
-        `Atención directa en ${domainDisplay}${whatsapp ? ` y WhatsApp ${whatsapp}` : ''}`
+        highlights[0] || truncateWords(summaryDesc, 95),
+        highlights[1] || `Atención personalizada de ${resolvedName}`,
+        `Contacto directo en ${contactText}${whatsapp && contactText !== whatsapp ? ` · ${whatsapp}` : ''}`
       ],
       howToOrder: [
-        `Ingresa a ${domainDisplay}${whatsapp ? ` o escríbenos al ${whatsapp}` : ''}`,
-        'Cuéntanos qué servicio o producto necesitas y tus datos clave',
+        domainDisplay ? `Ingresa a ${domainDisplay}${whatsapp ? ` o escríbenos al ${whatsapp}` : ''}` : `Escríbenos${whatsapp ? ` al ${whatsapp}` : ` por mensaje directo en ${resolvedName}`}`,
+        'Cuéntanos qué servicio o producto necesitas',
         'Recibe atención inmediata y confirmación de tu pedido'
       ],
       benefits: [
-        'Atención rápida y transparente desde el primer mensaje',
-        defaultPrice ? `Promoción disponible: ${defaultPrice}` : 'Calidad comprobada y soporte directo',
-        '100% online, simple y confiable'
+        highlights[0] || 'Atención directa y clara desde el primer mensaje',
+        defaultPrice ? `Promoción disponible: ${defaultPrice}` : `Calidad y respaldo de ${resolvedName}`,
+        'Proceso simple, rápido y confiable'
       ],
-      ctaUrl: domainDisplay,
+      ctaUrl: domainDisplay || '',
       source: 'fallback_brand'
     });
   }
@@ -747,14 +759,20 @@ function mergeAndEnrichProducts({ existingProducts = [], pdfProducts = [], webPr
 }
 
 async function analyzeConnectedPage({ brandId = '', existingBrand = null, sourceUrl = '', platform = 'instagram', handle = '', businessName = '', niche = '', whatsapp = '', contentAngles = null, contentCustomPrompt = '', usePlaywright = true }) {
+  // 1) Lectura profunda desde páginas Meta conectadas por OAuth (FB + IG)
   const metaDeep = await fetchConnectedMetaDeepData(brandId);
 
+  // 2) Documentos PDF de negocio ya cargados en ESTA página (fuente prioritaria de conocimiento)
   const existingDocs = Array.isArray(existingBrand?.businessDocs) ? existingBrand.businessDocs : [];
   const pdfTextCombined = existingDocs.map((d) => d.rawTextExcerpt || d.businessSummary || '').filter(Boolean).join('\n');
   const pdfProducts = existingDocs.flatMap((d) => Array.isArray(d.products) ? d.products : []);
   const pdfDetectedWeb = existingDocs.map((d) => d.detectedWebsite).find(Boolean) || '';
   const pdfDetectedWa = existingDocs.map((d) => d.detectedWhatsapp).find(Boolean) || '';
 
+  // 3) Descubrir URL de sitio web desde campo website de FB/IG, PDFs, existingBrand.website o links en bio/posts
+  const existingBrandWeb = existingBrand?.website && !/^(?:https?:\/\/)?(?:www\.)?(?:tumarca\.cl|trimix\.cl)$/i.test(String(existingBrand.website).trim())
+    ? String(existingBrand.website).trim()
+    : '';
   const discoveredUrlsFromBio = extractUrlsFromText([
     metaDeep?.instagram?.website,
     metaDeep?.facebook?.website,
@@ -765,8 +783,8 @@ async function analyzeConnectedPage({ brandId = '', existingBrand = null, source
     ...(metaDeep?.posts || []).slice(0, 12).map((p) => p.text)
   ].filter(Boolean).join('\n'));
 
-  const metaWeb = metaDeep?.instagram?.website || metaDeep?.facebook?.website || discoveredUrlsFromBio[0] || '';
-  const effectiveSource = String(sourceUrl || metaWeb || '').trim();
+  const metaWeb = metaDeep?.instagram?.website || metaDeep?.facebook?.website || discoveredUrlsFromBio[0] || pdfDetectedWeb || '';
+  const effectiveSource = String(sourceUrl || metaWeb || existingBrandWeb || '').trim();
   const effectiveHandle = String(handle || metaDeep?.instagram?.username || '').trim();
   const { cleanUrl, cleanHandle } = inferBrandFromTarget({ sourceUrl: effectiveSource, platform, handle: effectiveHandle });
 
@@ -794,6 +812,7 @@ async function analyzeConnectedPage({ brandId = '', existingBrand = null, source
   let effectiveWebUrl = cleanUrl;
   const isWebSiteUrlInitial = Boolean(cleanUrl && !isSocialDomain(cleanUrl));
 
+  // 4) Navegación profunda REAL con Playwright Chromium (renderiza SPA/JS, hace scroll y visita subpáginas)
   let pwCrawl = null;
   if (usePlaywright && (cleanUrl || (!metaDeep?.posts?.length && socialFallbackUrls.length))) {
     const contextHint = `${businessName} ${metaDeep?.facebook?.name || ''} ${whatsapp} ${metaDeep?.facebook?.phone || ''} ${existingBrand?.name || ''}`;
@@ -871,9 +890,10 @@ async function analyzeConnectedPage({ brandId = '', existingBrand = null, source
         webProducts.push(...domProducts, ...htmlProducts);
       }
     }
-  } else if (cleanUrl) {
+  } else if (cleanUrl && !isSocialDomain(cleanUrl)) {
+    // Fallback HTTP ligero solo para sitios web reales (evitar HTML de muro de login de FB/IG)
     const html = await safeFetchHtml(cleanUrl, 7500);
-    if (html) {
+    if (html && !/log in to facebook|iniciar sesi[oó]n en facebook|you must log in to continue/i.test(html.slice(0, 8000))) {
       crawlEngine = 'http_fetch';
       crawledPagesCount = 1;
       crawledUrls = [cleanUrl];
@@ -947,23 +967,31 @@ async function analyzeConnectedPage({ brandId = '', existingBrand = null, source
   }
   const isWebSiteUrl = Boolean(effectiveWebUrl && !isSocialDomain(effectiveWebUrl));
 
-  const cleanedTitle = title
+  const cleanedTitleRaw = title
     .replace(/\(@[^)]+\)/g, '')
     .replace(/[•|·\-–]\s*(Instagram|TikTok|Facebook).*$/i, '')
+    .replace(/^(?:iniciar sesi[oó]n|log in|login|sign in|inicio|home)\s*[-–|•:]?\s*/i, '')
+    .split(/\s*[|–—]\s*/)[0]
     .trim();
+  const cleanedTitle = /^(?:facebook|instagram|tiktok|log in|iniciar sesi[oó]n|error|404|403|access denied)$/i.test(cleanedTitleRaw)
+    ? ''
+    : cleanedTitleRaw;
 
   const existingValidName = existingBrand?.name && !['Tu Marca Aquí', 'Mi Marca'].includes(String(existingBrand.name).trim())
     ? String(existingBrand.name).trim()
     : '';
+  const cleanUserBusinessName = businessName && !['Tu Marca Aquí', 'Mi Marca'].includes(String(businessName).trim())
+    ? String(businessName).trim()
+    : '';
   const resolvedName = String(
-    businessName ||
+    cleanUserBusinessName ||
     metaDeep?.facebook?.name ||
     metaDeep?.instagram?.name ||
+    existingValidName ||
     cleanedTitle ||
     cleanHandle ||
-    existingValidName ||
     'Mi Marca'
-  ).slice(0, 40).trim();
+  ).slice(0, 44).trim();
 
   const metaBioCombined = [
     metaDeep?.instagram?.biography,
@@ -979,9 +1007,11 @@ async function analyzeConnectedPage({ brandId = '', existingBrand = null, source
     ''
   ).trim();
 
-  const domainDisplay = effectiveWebUrl
+  const domainDisplay = isWebSiteUrl
     ? effectiveWebUrl.replace(/^https?:\/\//i, '').replace(/\/.*$/, '')
-    : (cleanHandle ? `${platform}.com/${cleanHandle}` : (existingBrand?.website || 'tumarca.cl'));
+    : (existingBrandWeb
+      ? existingBrandWeb.replace(/^https?:\/\//i, '').replace(/\/.*$/, '')
+      : (cleanHandle ? `${platform}.com/${cleanHandle}` : ''));
 
   const insights = extractDeepInsights({
     name: resolvedName,
@@ -991,14 +1021,20 @@ async function analyzeConnectedPage({ brandId = '', existingBrand = null, source
     fullText: `${snippet}\n${pdfTextCombined.slice(0, 4000)}`
   });
 
-  const resolvedWhatsapp = String(whatsapp || playwrightWhatsapp || metaDeep?.facebook?.phone || pdfDetectedWa || insights.detectedPhone || existingBrand?.whatsapp || '').trim();
+  const existingValidWa = existingBrand?.whatsapp && String(existingBrand.whatsapp).trim() !== '+56 9 0000 0000'
+    ? String(existingBrand.whatsapp).trim()
+    : '';
+  const cleanInputWa = whatsapp && String(whatsapp).trim() !== '+56 9 0000 0000'
+    ? String(whatsapp).trim()
+    : '';
+  const resolvedWhatsapp = String(cleanInputWa || playwrightWhatsapp || metaDeep?.facebook?.phone || pdfDetectedWa || insights.detectedPhone || existingValidWa || '').trim();
   const contextText = `${resolvedName} ${resolvedCategoryLabel} ${metaBioCombined} ${insights.keywords.join(' ')} ${snippet} ${pdfTextCombined.slice(0, 2000)}`.trim();
   const palette = pickPaletteFromContext(contextText, themeColor);
 
   const pdfSummaryFirst = existingDocs.map((d) => d.businessSummary).find(Boolean) || '';
   const summaryDesc = (metaBioCombined || pdfSummaryFirst)
-    ? truncateWords(metaBioCombined || pdfSummaryFirst, 180)
-    : `Automatiza tus publicaciones y clientes de ${resolvedName} sin esperas.`;
+    ? truncateWords(pdfSummaryFirst && !metaBioCombined ? pdfSummaryFirst : `${metaBioCombined}${pdfSummaryFirst ? ` · ${pdfSummaryFirst}` : ''}`, 220)
+    : `Conoce los productos y servicios de ${resolvedName} con atención directa y profesional.`;
 
   const shortNiche = String(resolvedCategoryLabel || insights.recommendedCategory || 'MARCA AUTOMATIZADA').toUpperCase().slice(0, 28);
   const resolvedLogo = existingBrand?.logoCustom

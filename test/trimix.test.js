@@ -40,6 +40,7 @@ test('AES-256-GCM vault encrypts secrets and never leaks plaintext in summary', 
   assert.equal(summary.tiktok.configured, true);
   assert.equal(JSON.stringify(summary).includes('SuperSecretFBPassword99!'), false);
 
+  // Updating with bullet placeholder must preserve existing saved password
   saveBrandCredentials(brandId, {
     facebook: { email: 'user@demo.cl', password: '••••••••', pageName: 'Mi Pagina' }
   });
@@ -146,6 +147,7 @@ test('Renderer generates 3 Stories + 1 Feed + 1 Reel MP4 via Google Nano Banana 
     ]
   };
 
+  // Verificar que el prompt Nano Banana incluya el tema del cliente y las instrucciones de reemplazo de referencia
   const refPrompt = buildNanoBananaPrompt({
     brand,
     topic: { headline: 'Promo 2x1 Manicure Gel', accent: 'solo hoy', ctaLabel: 'AGENDAR' },
@@ -257,6 +259,7 @@ test('Official OAuth Vault stores tokens securely, selects pages, and builds sta
   assert.equal(switched.compatibility.overallStatus, 'ready');
   assert.equal(switched.facebook.oauthPages[0].statusCode, 'ready_both');
 
+  // Usuario conectado por OAuth SIN páginas administradas -> debe informar incompatibilidad clara
   saveBrandOAuth(brandId, 'facebook', {
     userId: 'fb_nopage',
     userName: 'Cuenta Sin Pagina',
@@ -272,6 +275,7 @@ test('Official OAuth Vault stores tokens securely, selects pages, and builds sta
   assert.equal(noPageSummary.facebook.oauthConnected, false);
   assert.equal(noPageSummary.compatibility.overallStatus, 'incompatible');
 
+  // Página sin permisos de publicación -> debe marcarse como No sirve
   saveBrandOAuth(brandId, 'facebook', {
     userId: 'fb_u2',
     userName: 'Usuario Parcial',
@@ -316,6 +320,7 @@ test('22 HTML+Canvas 3D Pro templates converted 1-to-1 from reference flyers + M
   assert.equal(TEMPLATES.length, 22);
 
   const { buildHtmlFlyer } = require('../src/creative/htmlTemplates');
+  // Verificar que todas las 22 plantillas renderizan HTML válido y eliminan emojis no solicitados
   for (const tpl of TEMPLATES) {
     const html = buildHtmlFlyer({
       brand: { name: 'Demo Pro', website: 'demo.cl', whatsapp: '+56 9 1111 2222' },
@@ -329,6 +334,7 @@ test('22 HTML+Canvas 3D Pro templates converted 1-to-1 from reference flyers + M
     assert.equal(html.includes('🚀'), false, `Template ${tpl.id} must not leak raw emojis`);
   }
 
+  // Verificar que Mis Templates NO hace trampa con fondo desenfocado de la referencia
   const customHtml = buildHtmlFlyer({
     brand: { name: 'Demo Pro', website: 'demo.cl' },
     topic: { headline: 'Servicio Pro', accent: 'Calidad real' },
@@ -475,10 +481,12 @@ test('Product extractor identifies real products from HTML and rotates a NEW pro
   assert.notEqual(day0.featuredProduct.name, day2.featuredProduct.name);
   assert.equal(day0.storyTopics.length, 3);
   assert.equal(day0.feedTopic.productName, day0.featuredProduct.name);
+  // Las 3 historias del día hablan del mismo producto del día (con 3 ángulos distintos)
   assert.equal(day0.storyTopics[0].productName, day0.featuredProduct.name);
   assert.equal(day0.storyTopics[1].productName, day0.featuredProduct.name);
   assert.equal(day0.storyTopics[2].productName, day0.featuredProduct.name);
 
+  // También verificar rotación usando brand.products + ángulos multi-selección + caption animado
   const prodBrand = {
     name: 'Preparadores Demo',
     website: 'demo.cl',
@@ -507,6 +515,7 @@ test('Nano Banana 429 quota automatically falls back to OpenAI gpt-image-1 (incl
   const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trimix-fallback-'));
 
   try {
+    // Caso 1: Gemini devuelve 429 (limit: 0) y existe OPENAI_API_KEY -> cae a OpenAI /v1/images/edits
     process.env.GEMINI_API_KEY = 'fake-gemini-free-tier';
     process.env.OPENAI_API_KEY = 'fake-openai-credits';
     delete process.env.AI_IMAGE_PROVIDER;
@@ -548,6 +557,7 @@ test('Nano Banana 429 quota automatically falls back to OpenAI gpt-image-1 (incl
     assert.ok(hitUrls.some((u) => u.includes('generativelanguage.googleapis.com')));
     assert.ok(hitUrls.some((u) => u.includes('api.openai.com/v1/images/edits')));
 
+    // Caso 2: Gemini devuelve 429 y NO hay OPENAI_API_KEY -> mensaje claro en español
     delete process.env.OPENAI_API_KEY;
     await assert.rejects(
       () => generateFlyerWithNanoBanana({
@@ -566,6 +576,7 @@ test('Nano Banana 429 quota automatically falls back to OpenAI gpt-image-1 (incl
   }
 });
 
+// Helper: genera un PDF real auténtico con Chromium headless para probar el parser PDF extremo a extremo
 async function buildRealCatalogPdfBuffer(htmlBody) {
   const { chromium } = require('playwright-core');
   const { detectChromiumExecutable } = require('../src/analyzer/deepPlaywrightCrawler');
@@ -588,6 +599,7 @@ test('Per-page isolation: saved logo, PDF catalog parsing, daily calendar order,
   const { crawlSiteDeepWithPlaywright } = require('../src/analyzer/deepPlaywrightCrawler');
   const { buildProductCalendar } = require('../src/analyzer/contentStrategy');
 
+  // 1) Parser PDF estructurado
   const parsedTxt = parseCatalogTextIntoStructuredData(`
     Catalogo Oficial Clinica Aura - Especialistas en estetica facial y laser en Santiago.
     Contacto WhatsApp +56 9 8877 6655 y web https://clinicaaura.cl
@@ -603,6 +615,7 @@ test('Per-page isolation: saved logo, PDF catalog parsing, daily calendar order,
   assert.match(parsedTxt.products[0].price, /\$35\.000/);
   assert.equal(parsedTxt.detectedWhatsapp, '+56 9 8877 6655');
 
+  // 2) Playwright deep crawler sobre sitio SPA + subpágina local real
   const siteServer = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     if (req.url === '/servicios') {
@@ -623,6 +636,7 @@ test('Per-page isolation: saved logo, PDF catalog parsing, daily calendar order,
   });
   await new Promise((resolve) => siteServer.listen(0, '127.0.0.1', resolve));
 
+  // 3) API End-to-End con 2 páginas aisladas del mismo usuario (logo, PDF, orden de calendario, jobs)
   const apiServer = http.createServer(app);
   await new Promise((resolve) => apiServer.listen(0, '127.0.0.1', resolve));
 
@@ -636,6 +650,7 @@ test('Per-page isolation: saved logo, PDF catalog parsing, daily calendar order,
   const authHeaders = { Authorization: `Bearer ${reg.token}` };
 
   try {
+    // Verificar Playwright crawl en vivo sobre sitio JS + subpágina /servicios
     const crawl = await crawlSiteDeepWithPlaywright({
       url: `http://127.0.0.1:${sitePort}/`,
       contextHint: 'Clinica Aura Chile',
@@ -648,6 +663,7 @@ test('Per-page isolation: saved logo, PDF catalog parsing, daily calendar order,
     const subSnap = crawl.pages.find((p) => p.url.includes('/servicios'));
     assert.ok(subSnap && subSnap.domCards.some((c) => /Botox Preventivo/i.test(c.name)), 'Playwright must extract JS-rendered product cards');
 
+    // Crear 2 páginas separadas: Página A y Página B
     const bA = await fetch(`${baseApi}/api/brands`, {
       method: 'POST',
       headers: { ...authHeaders, 'Content-Type': 'application/json' },
@@ -661,6 +677,7 @@ test('Per-page isolation: saved logo, PDF catalog parsing, daily calendar order,
     assert.equal(bA.ok, true);
     assert.equal(bB.ok, true);
 
+    // Subir logo SOLO a Página A -> debe guardarse como URL pública /api/logos/... SOLO en Página A
     const samplePng = path.join(__dirname, '..', 'docs', 'assets', 'trimix-symbol.png');
     const logoFd = new FormData();
     logoFd.append('logo', new Blob([fs.readFileSync(samplePng)], { type: 'image/png' }), 'logo-a.png');
@@ -673,6 +690,7 @@ test('Per-page isolation: saved logo, PDF catalog parsing, daily calendar order,
     assert.match(logoRes.brand.logoUrl, /^\/api\/logos\//);
     assert.equal(logoRes.brand.logoCustom, true);
 
+    // Subir PDF catálogo real SOLO a Página A
     const pdfBuf = await buildRealCatalogPdfBuffer(`
       <h1>Catalogo Oficial Pagina A Estetica</h1>
       <p>1. Hidrafacial Premium - $45.000 CLP</p>
@@ -694,6 +712,7 @@ test('Per-page isolation: saved logo, PDF catalog parsing, daily calendar order,
     assert.ok(pdfRes.doc.productsCount >= 3);
     assert.ok(pdfRes.brand.products.some((p) => /Hidrafacial Premium/i.test(p.name)));
 
+    // Verificar aislamiento estricto: Página B NO debe tener logo, PDF ni productos de Página A
     const listRes = await fetch(`${baseApi}/api/brands`, { headers: authHeaders }).then((r) => r.json());
     const freshA = listRes.brands.find((x) => x.id === bA.brand.id);
     const freshB = listRes.brands.find((x) => x.id === bB.brand.id);
@@ -703,6 +722,7 @@ test('Per-page isolation: saved logo, PDF catalog parsing, daily calendar order,
     assert.equal(freshB.businessDocs.length, 0);
     assert.equal(freshB.products.length, 0);
 
+    // Reordenar productos en Página A (mover el #3 al #1 y fijar #1 para hoy + fijar override en día 3)
     const reordered = [freshA.products[2], freshA.products[0], freshA.products[1]];
     const calBefore = buildProductCalendar(freshA, 7);
     const day3Date = calBefore[2].date;
@@ -723,6 +743,7 @@ test('Per-page isolation: saved logo, PDF catalog parsing, daily calendar order,
     assert.equal(ordRes.calendar[2].product.id, reordered[0].id, 'Day 3 must respect date override');
     assert.equal(ordRes.calendar[2].isOverride, true);
 
+    // Verificar que al eliminar el PDF de Página A se limpie correctamente
     const delPdf = await fetch(`${baseApi}/api/brands/${bA.brand.id}/pdf/${pdfRes.doc.id}`, {
       method: 'DELETE',
       headers: authHeaders
@@ -730,12 +751,170 @@ test('Per-page isolation: saved logo, PDF catalog parsing, daily calendar order,
     assert.equal(delPdf.ok, true);
     assert.equal(delPdf.brand.businessDocs.length, 0);
 
+    // Verificar aislamiento de GET /api/jobs?brandId=
     const jobsB = await fetch(`${baseApi}/api/jobs?brandId=${bB.brand.id}`, { headers: authHeaders }).then((r) => r.json());
     assert.equal(jobsB.ok, true);
     assert.equal(jobsB.jobs.length, 0);
   } finally {
     deleteUserAccount(reg.user.id);
     await new Promise((resolve) => siteServer.close(resolve));
+    await new Promise((resolve) => apiServer.close(resolve));
+  }
+});
+
+test('Flyer accuracy: zero demo leaks, login-wall rejection, saved logo on all 22 templates, and real page/PDF info in previews', async () => {
+  const { isLoginWallSnapshot } = require('../src/analyzer/deepPlaywrightCrawler');
+  const { buildHtmlFlyer } = require('../src/creative/htmlTemplates');
+
+  // 1) Muro de login de Facebook/Instagram debe descartarse siempre
+  assert.equal(isLoginWallSnapshot({
+    finalUrl: 'https://www.facebook.com/login/?next=https%3A%2F%2Fwww.facebook.com%2Fmipagina',
+    title: 'Log in to Facebook',
+    visibleText: 'Log into Facebook to start sharing and connecting with your friends. Create new account.'
+  }), true);
+  assert.equal(isLoginWallSnapshot({
+    finalUrl: 'https://www.instagram.com/accounts/login/',
+    title: 'Instagram',
+    visibleText: 'Sign up to see photos and videos from your friends.'
+  }), true);
+  assert.equal(isLoginWallSnapshot({
+    finalUrl: 'https://clinicaaura.cl/servicios',
+    title: 'Servicios · Clínica Aura',
+    visibleText: 'Ofrecemos limpieza facial profunda, láser soprano y tratamientos estéticos profesionales en Santiago.'
+  }), false);
+
+  // 2) TODAS las 22 plantillas deben renderizar el logo guardado de la página y sus datos reales (sin tumarca.cl / trimix.cl)
+  const fakeLogoUri = 'data:image/png;base64,LOGO_TEST_PAGE_ONLY';
+  const realBrand = {
+    id: 'clinica-aura-test',
+    name: 'Clínica Aura',
+    website: 'clinicaaura.cl',
+    whatsapp: '+56 9 8877 6655',
+    logoCustom: true,
+    logoUrl: fakeLogoUri,
+    products: [
+      {
+        id: 'limpieza-facial',
+        name: 'Limpieza Facial Profunda',
+        price: '$35.000 CLP',
+        description: 'Evaluación dermatológica, extracción ultrasónica y máscara LED hidratante.',
+        features: ['Evaluación dermatológica incluida', 'Extracción ultrasónica indolora', 'Máscara LED hidratante'],
+        howToOrder: ['Reserva online en clinicaaura.cl', 'Elige tu horario disponible', 'Asiste y disfruta tu sesión'],
+        benefits: ['Piel luminosa desde el día 1', 'Especialistas certificados', 'Equipos médicos de última generación'],
+        ctaUrl: 'clinicaaura.cl'
+      },
+      {
+        id: 'depilacion-laser',
+        name: 'Depilación Láser Soprano',
+        price: '$49.990 CLP',
+        description: 'Sesiones indoloras con tecnología trifásica.',
+        ctaUrl: 'clinicaaura.cl'
+      }
+    ]
+  };
+  const batch = selectBatchTopics(realBrand, 0, 0);
+  assert.equal(batch.featuredProduct.name, 'Limpieza Facial Profunda');
+
+  for (const tpl of TEMPLATES) {
+    const html = buildHtmlFlyer({
+      brand: realBrand,
+      topic: batch.storyTopics[0],
+      productOfTheDay: batch.productOfTheDay,
+      template: tpl,
+      format: 'story',
+      slideIndex: 0,
+      logoDataUri: fakeLogoUri
+    });
+    assert.equal(html.includes(fakeLogoUri), true, `Template ${tpl.id} MUST render the page saved logo`);
+    assert.equal(html.includes('Clínica Aura'), true, `Template ${tpl.id} MUST show real brand name`);
+    assert.equal(html.includes('clinicaaura.cl'), true, `Template ${tpl.id} MUST show real website`);
+    assert.equal(/tumarca\.cl|Resultados reales|trimix\.cl/i.test(html), false, `Template ${tpl.id} MUST NOT leak demo text`);
+  }
+
+  // 3) Si una marca aún no tiene web, nunca debe mostrar tumarca.cl ni trimix.cl ni trimix-production.up.railway.app
+  const noWebBrand = {
+    id: 'barber-solo-ig',
+    name: 'Barbería Norte',
+    website: 'tumarca.cl',
+    whatsapp: '+56 9 0000 0000',
+    deepProfile: { instagramUsername: '@barberianorte.cl', summary: 'Cortes clásicos, degradados y perfilado de barba en Providencia.' },
+    topics: [{ slug: 'servicio-estrella', headline: 'Resultados reales', accent: 'en menos de 2 min', ctaUrl: 'tumarca.cl' }]
+  };
+  const noWebBatch = selectBatchTopics(noWebBrand, 0);
+  const noWebHtml = buildHtmlFlyer({
+    brand: noWebBrand,
+    topic: noWebBatch.storyTopics[0],
+    productOfTheDay: noWebBatch.productOfTheDay,
+    template: TEMPLATES[0],
+    format: 'story'
+  });
+  assert.equal(/tumarca\.cl|trimix\.cl|Resultados reales|\+56 9 0000 0000/i.test(noWebHtml), false);
+  assert.equal(noWebHtml.includes('Barbería Norte'), true);
+  assert.equal(noWebHtml.includes('@barberianorte.cl'), true);
+  const noWebCap = buildCaption(noWebBrand, noWebBatch.feedTopic, noWebBatch.productOfTheDay, noWebBatch.angles);
+  assert.equal(/tumarca\.cl|trimix-production\.up\.railway\.app|\+56 9 0000 0000/i.test(noWebCap), false);
+
+  // 4) Endpoint /api/templates/:id/preview debe mostrar el producto real del PDF/catálogo y nunca datos demo
+  const apiServer = http.createServer(app);
+  await new Promise((resolve) => apiServer.listen(0, '127.0.0.1', resolve));
+  const apiPort = apiServer.address().port;
+  const baseApi = `http://127.0.0.1:${apiPort}`;
+  const regEmail = `accuracy_${Date.now()}@trimix.cl`;
+  const reg = registerUser({ name: 'Accuracy Owner', email: regEmail, password: 'Password123!' });
+  const authHeaders = { Authorization: `Bearer ${reg.token}` };
+  try {
+    const saved = await fetch(`${baseApi}/api/brands`, {
+      method: 'POST',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Café Cordillera',
+        website: 'cafecordillera.cl',
+        whatsapp: '+56 9 7766 5544',
+        products: [
+          {
+            id: 'espresso-andino',
+            name: 'Espresso Andino en Grano',
+            price: '$14.990 CLP',
+            description: 'Tostado artesanal de altura con notas de cacao y avellana.',
+            features: ['Tostado semanal en Chile', '100% Arábica de altura', 'Despacho en 24 horas'],
+            ctaUrl: 'cafecordillera.cl'
+          }
+        ]
+      })
+    }).then((r) => r.json());
+    assert.equal(saved.ok, true);
+
+    const prevHtml = await fetch(`${baseApi}/api/templates/glass-pink/preview?format=story&brandId=${encodeURIComponent(saved.brand.id)}`, {
+      headers: authHeaders
+    }).then((r) => r.text());
+    assert.equal(prevHtml.includes('Café Cordillera'), true);
+    assert.equal(prevHtml.includes('Espresso Andino en Grano'), true);
+    assert.equal(prevHtml.includes('$14.990 CLP'), true);
+    assert.equal(prevHtml.includes('cafecordillera.cl'), true);
+    assert.equal(/tumarca\.cl|Resultados reales/i.test(prevHtml), false);
+
+    // 5) Al seleccionar una página Meta OAuth en select-page, debe actualizar brand.name inmediatamente
+    saveBrandOAuth(saved.brand.id, 'facebook', {
+      userId: 'fb_u_acc',
+      userName: 'Owner',
+      pageId: 'pg_old',
+      pageName: 'Old Page',
+      pageAccessToken: 'EAAG_OLD',
+      pages: [
+        { id: 'pg_old', name: 'Old Page', accessToken: 'EAAG_OLD', igAccountId: 'ig_old', igUsername: '@old' },
+        { id: 'pg_new', name: 'Tostaduría Los Andes', accessToken: 'EAAG_NEW', igAccountId: 'ig_new', igUsername: '@tostaduriaandes' }
+      ]
+    });
+    const selRes = await fetch(`${baseApi}/api/brands/${saved.brand.id}/oauth/select-page`, {
+      method: 'POST',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pageId: 'pg_new' })
+    }).then((r) => r.json());
+    assert.equal(selRes.ok, true);
+    assert.equal(selRes.brand.name, 'Tostaduría Los Andes');
+    clearBrandOAuth(saved.brand.id, 'all');
+  } finally {
+    deleteUserAccount(reg.user.id);
     await new Promise((resolve) => apiServer.close(resolve));
   }
 });
