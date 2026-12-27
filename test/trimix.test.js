@@ -1120,3 +1120,67 @@ test('AI PDF & Page Analyzer: Gemini native PDF, OpenAI fallback, spatial tables
     if (prevOai === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = prevOai;
   }
 });
+
+test('Mutually exclusive topic modes (auto / custom all_days / custom per_day), clean captions without HOY DESTACAMOS, and UI cleanliness', () => {
+  const { getLocalDateKey, getWeekdayKeyForDate } = require('../src/analyzer/contentStrategy');
+  const todayKey = getLocalDateKey('America/Santiago', 0);
+  const todayWk = getWeekdayKeyForDate(todayKey);
+
+  const baseProducts = [
+    { id: 'p-ant', name: 'Certificado de Antecedentes', price: '$10.000', description: 'Formulario con nombre, RUT, correo y WhatsApp.', features: ['100% online'], ctaUrl: 'demo.cl' },
+    { id: 'p-os10', name: 'Certificado OS-10', price: '$35.000', description: 'Selección de versión e ingreso de datos.', features: ['Entrega ágil'], ctaUrl: 'demo.cl' }
+  ];
+
+  // 1) Modo AUTO: aunque exista un customTopic viejo guardado, NO se sobrepone — rota por productos
+  const autoBrand = {
+    name: 'Demo Chile',
+    website: 'demo.cl',
+    whatsapp: '+56 9 1111 2222',
+    topicMode: 'auto',
+    customScope: 'all_days',
+    customTopic: 'Tema viejo que NO debe sobreponerse',
+    products: baseProducts
+  };
+  const autoBatch = selectBatchTopics(autoBrand, 0, 1);
+  assert.equal(autoBatch.featuredProduct.name, 'Certificado OS-10');
+  assert.equal(autoBatch.featuredProduct.price, '$35.000');
+  assert.equal(autoBatch.featuredProduct.isCustomTopic, false);
+
+  // 2) Modo CUSTOM + all_days: usa exactamente el tema del cliente todos los días
+  const customAllBrand = {
+    ...autoBrand,
+    topicMode: 'custom',
+    customScope: 'all_days',
+    customTopic: 'Paquete Premium Arriendo — $35.000'
+  };
+  const allBatch0 = selectBatchTopics(customAllBrand, 0);
+  const allBatch1 = selectBatchTopics(customAllBrand, 1);
+  assert.equal(allBatch0.featuredProduct.name, 'Paquete Premium Arriendo');
+  assert.equal(allBatch0.featuredProduct.price, '$35.000');
+  assert.equal(allBatch1.featuredProduct.name, 'Paquete Premium Arriendo');
+
+  // 3) Modo CUSTOM + per_day: usa exactamente el producto (con precio) elegido para ese día
+  const customPerDayBrand = {
+    ...autoBrand,
+    topicMode: 'custom',
+    customScope: 'per_day',
+    dailyCustomTopics: {
+      [todayWk]: { productId: 'p-ant', text: '' }
+    }
+  };
+  const perDayBatch = selectBatchTopics(customPerDayBrand, 0);
+  assert.equal(perDayBatch.featuredProduct.name, 'Certificado de Antecedentes');
+  assert.equal(perDayBatch.featuredProduct.price, '$10.000');
+
+  // 4) Caption NUNCA incluye "¡HOY DESTACAMOS:" y SIEMPRE menciona el producto y su precio
+  const cap = buildCaption(customPerDayBrand, perDayBatch.feedTopic, perDayBatch.productOfTheDay, perDayBatch.angles);
+  assert.equal(/HOY\s+DESTACAMOS/i.test(cap), false, 'Caption must never say HOY DESTACAMOS');
+  assert.equal(cap.includes('Certificado de Antecedentes'), true);
+  assert.equal(cap.includes('$10.000'), true);
+
+  // 5) La interfaz HTML no menciona Playwright ni muestra consola negra de programador
+  const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'docs', 'index.html'), 'utf8');
+  assert.equal(/playwright/i.test(indexHtml), false, 'UI must not mention Playwright');
+  assert.equal(indexHtml.includes('id="consoleBox"'), false, 'UI must not show black terminal consoleBox');
+  assert.equal(indexHtml.includes('id="visualProgressCard"'), true, 'UI must render visualProgressCard');
+});
