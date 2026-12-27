@@ -89,13 +89,13 @@ function renderAnglePoints(d, {
 
     if (isSteps) {
       const text = redundant ? esc(desc.length >= title.length ? desc : title) : `<strong style="color:${ink};">${esc(title)}:</strong> ${esc(desc)}`;
-      return `<div class="af-item" style="display:flex;align-items:flex-start;gap:10px;font-size:${fontSize}px;line-height:1.38;color:${subInk};text-align:${align};">
-        <span style="flex-shrink:0;font-weight:900;color:${accent};font-size:${Math.max(14, fontSize - 2)}px;margin-top:1px;">0${idx + 1}</span>
+      return `<div class="af-item" style="display:flex;align-items:flex-start;gap:12px;font-size:${fontSize}px;line-height:1.34;color:${subInk};text-align:${align};">
+        <span style="flex-shrink:0;font-weight:900;color:${accent};font-size:${Math.max(18, fontSize - 2)}px;margin-top:1px;">0${idx + 1}</span>
         <span>${text}</span>
       </div>`;
     }
     if (isFaq) {
-      return `<div class="af-item" style="font-size:${fontSize}px;line-height:1.36;color:${subInk};text-align:${align};">
+      return `<div class="af-item" style="font-size:${fontSize}px;line-height:1.34;color:${subInk};text-align:${align};">
         <strong style="display:block;color:${ink};">${esc(title || 'Consulta clave')}</strong>
         <span>${esc(desc)}</span>
       </div>`;
@@ -103,17 +103,17 @@ function renderAnglePoints(d, {
     const lineHtml = redundant
       ? esc(desc.length >= title.length ? desc : title)
       : `<strong style="color:${ink};">${esc(title)}:</strong> ${esc(desc)}`;
-    return `<div class="af-item" style="display:flex;align-items:flex-start;gap:9px;font-size:${fontSize}px;line-height:1.38;color:${subInk};text-align:${align};">
+    return `<div class="af-item" style="display:flex;align-items:flex-start;gap:10px;font-size:${fontSize}px;line-height:1.34;color:${subInk};text-align:${align};">
       <span style="flex-shrink:0;color:${accent};font-weight:900;">—</span>
       <span>${lineHtml}</span>
     </div>`;
   }).join('');
 
   const noteHtml = customNote
-    ? `<div class="af-note" style="margin-top:${compact ? 10 : 14}px;padding-left:14px;border-left:4px solid ${accent};font-size:${Math.max(18, fontSize)}px;line-height:1.38;font-weight:700;color:${ink};text-align:${align};">${esc(customNote)}</div>`
+    ? `<div class="af-note" style="margin-top:${compact ? 12 : 16}px;padding-left:16px;border-left:5px solid ${accent};font-size:${Math.max(22, fontSize)}px;line-height:1.34;font-weight:700;color:${ink};text-align:${align};">${esc(customNote)}</div>`
     : '';
 
-  return `<div class="af-points" style="width:100%;margin-top:${compact ? 16 : 22}px;padding-top:${compact ? 14 : 18}px;border-top:1.5px solid ${divider};display:flex;flex-direction:column;gap:${compact ? 9 : 12}px;">
+  return `<div class="af-points" style="width:100%;margin-top:${compact ? 18 : 24}px;padding-top:${compact ? 16 : 20}px;border-top:2px solid ${divider};display:flex;flex-direction:column;gap:${compact ? 11 : 14}px;">
     ${rowsHtml}
     ${noteHtml}
   </div>`;
@@ -404,19 +404,19 @@ function buildAutoFitRuntimeScript() {
         var overflowY = limitH > 0 && (el.scrollHeight > limitH + 2);
         var overflowX = limitW > 0 && (el.scrollWidth > limitW + 2);
         if (!overflowY && !overflowX) break;
-        scale = Math.max(0.50, scale * 0.94);
+        scale = Math.max(0.54, scale * 0.94);
         var kids = el.querySelectorAll('div, p, span, strong, small, li');
         for (var k = 0; k < kids.length; k++) {
           var child = kids[k];
           if (!child.dataset.origFs) {
             var cs = window.getComputedStyle(child);
-            child.dataset.origFs = parseFloat(cs.fontSize) || 22;
+            child.dataset.origFs = parseFloat(cs.fontSize) || 26;
             child.dataset.origMt = parseFloat(cs.marginTop) || 0;
             child.dataset.origGap = parseFloat(cs.gap) || 0;
             child.dataset.origPadT = parseFloat(cs.paddingTop) || 0;
             child.dataset.origPadB = parseFloat(cs.paddingBottom) || 0;
           }
-          var nextFs = Math.max(14, Math.round(Number(child.dataset.origFs) * scale * 10) / 10);
+          var nextFs = Math.max(17, Math.round(Number(child.dataset.origFs) * scale * 10) / 10);
           child.style.fontSize = nextFs + 'px';
           if (Number(child.dataset.origMt) > 6) {
             child.style.marginTop = Math.max(4, Math.round(Number(child.dataset.origMt) * scale)) + 'px';

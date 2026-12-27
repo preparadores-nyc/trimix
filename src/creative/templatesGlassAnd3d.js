@@ -69,9 +69,9 @@ function renderGlassNeon(d, variant) {
     }
   }[variant] || {};
 
-  const hSize = fitFontSize(d.headline, 72, 42, 13);
-  const aSize = fitFontSize(d.accent, 60, 36, 15);
-  const pSize = fitFontSize(d.price || d.cta, 32, 22, 18);
+  const hSize = fitFontSize(d.headline, 84, 48, 13);
+  const aSize = fitFontSize(d.accent, 66, 40, 15);
+  const pSize = fitFontSize(d.price || d.cta, 40, 26, 18);
 
   const styles = `
     .canvas { background: ${cfg.bg}; display: flex; align-items: center; justify-content: center; }
@@ -92,8 +92,8 @@ function renderGlassNeon(d, variant) {
     .ring-b { width: 235px; height: 235px; ${cfg.ringBPos} }
     .glass-panel {
       position: relative; z-index: 5;
-      width: 770px;
-      height: ${d.isStory ? 1420 : 1040}px;
+      width: 920px;
+      height: ${d.isStory ? 1600 : 1140}px;
       border-radius: 52px;
       background: ${cfg.glassGrad};
       backdrop-filter: blur(42px) saturate(160%);
@@ -104,7 +104,7 @@ function renderGlassNeon(d, variant) {
         inset 0 2px 20px rgba(255,255,255,0.45),
         inset 0 -2px 24px rgba(255,255,255,0.16);
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      padding: ${d.isStory ? '86px 56px 176px' : '60px 52px 146px'}; text-align: center;
+      padding: ${d.isStory ? '72px 54px 186px' : '50px 50px 154px'}; text-align: center;
       overflow: hidden;
     }
     .glass-sheen {
@@ -142,8 +142,8 @@ function renderGlassNeon(d, variant) {
     .three-dots i { width: 10px; height: 10px; border-radius: 50%; background: ${cfg.ink}; display: block; }
     .sub-editorial {
       position: relative; z-index: 2;
-      margin-top: 26px; max-width: 640px;
-      font-size: 29px; line-height: 1.44; font-weight: 600; color: ${cfg.ink}; opacity: 0.94;
+      margin-top: 28px; max-width: 790px;
+      font-size: 36px; line-height: 1.38; font-weight: 600; color: ${cfg.ink}; opacity: 0.96;
     }
     .key-lines {
       position: relative; z-index: 2;
@@ -167,8 +167,8 @@ function renderGlassNeon(d, variant) {
     }
     .foot-web {
       font-family: "Montserrat", sans-serif;
-      font-size: 21px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: ${cfg.ink}; opacity: 0.9;
-      max-width: 580px; line-height: 1.38;
+      font-size: 26px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: ${cfg.ink}; opacity: 0.92;
+      max-width: 760px; line-height: 1.35;
     }
   `;
 
@@ -195,13 +195,13 @@ function renderGlassNeon(d, variant) {
 
     <div class="glass-panel">
       <div class="glass-sheen"></div>
-      <div class="micro-kicker">${renderBrandBadgeInline(d, { size: 46, fontSize: 23, color: cfg.ink, light: false, letterSpacing: '0.2em' })}</div>
-      <div data-autofit data-autofit-maxh="${d.isStory ? 1060 : 710}" style="position:relative;z-index:2;width:100%;display:flex;flex-direction:column;align-items:center;overflow:hidden;">
+      <div class="micro-kicker">${renderBrandBadgeInline(d, { size: 52, fontSize: 28, color: cfg.ink, light: false, letterSpacing: '0.16em' })}</div>
+      <div data-autofit data-autofit-maxh="${d.isStory ? 1240 : 810}" style="position:relative;z-index:2;width:100%;display:flex;flex-direction:column;align-items:center;overflow:hidden;">
         <div class="hero-pill">${esc(d.headline)}</div>
         <div class="hero-thin">${esc(d.accent)}</div>
         <div class="three-dots"><i></i><i></i><i></i></div>
         <div class="sub-editorial">${esc(d.detail)}</div>
-        ${renderAnglePoints(d, { ink: cfg.ink, subInk: cfg.ink, accent: cfg.ink, divider: 'rgba(5,21,41,0.24)', fontSize: d.isStory ? 24 : 20, maxItems: 3, compact: !d.isStory })}
+        ${renderAnglePoints(d, { ink: cfg.ink, subInk: cfg.ink, accent: cfg.ink, divider: 'rgba(5,21,41,0.28)', fontSize: d.isStory ? 31 : 25, maxItems: 3, compact: !d.isStory })}
       </div>
       <div class="foot-clean">
         ${d.price ? `<div class="foot-price">${esc(d.price)}</div>` : `<div class="foot-price">${esc(d.cta)}</div>`}
@@ -228,8 +228,8 @@ function renderGlassBlush(d) {
     }
     .glass-slab {
       position: relative; z-index: 5;
-      width: 740px;
-      height: ${d.isStory ? 1400 : 1030}px;
+      width: 900px;
+      height: ${d.isStory ? 1600 : 1140}px;
       border-radius: 48px;
       background: linear-gradient(160deg, rgba(255,244,248,0.52) 0%, rgba(255,186,222,0.30) 55%, rgba(255,212,235,0.44) 100%);
       backdrop-filter: blur(30px) saturate(145%);
@@ -240,7 +240,7 @@ function renderGlassBlush(d) {
         inset 0 0 36px rgba(255,255,255,0.62),
         inset 0 3px 10px rgba(255,255,255,0.92);
       display: flex; flex-direction: column; align-items: center; justify-content: space-between;
-      padding: ${d.isStory ? '86px 54px 72px' : '64px 48px 54px'};
+      padding: ${d.isStory ? '72px 54px 64px' : '52px 48px 48px'};
       text-align: center;
     }
     /* Tipografía 3D blanca en relieve idéntica a GLASS MORPHISM en flyer glass 2.png */
@@ -263,8 +263,8 @@ function renderGlassBlush(d) {
         0 5px 12px rgba(162, 24, 98, 0.25);
     }
     .blush-detail {
-      margin-top: 26px; max-width: 620px;
-      font-size: 29px; line-height: 1.44; font-weight: 600;
+      margin-top: 26px; max-width: 780px;
+      font-size: 36px; line-height: 1.38; font-weight: 600;
       color: #6b1144;
     }
     .bezier-emblem {
@@ -297,11 +297,11 @@ function renderGlassBlush(d) {
   const body = `
     <canvas id="c3d-clay" class="layer-3d"></canvas>
     <div class="glass-slab">
-      <div data-autofit data-autofit-maxh="${d.isStory ? 940 : 620}" style="width:100%;display:flex;flex-direction:column;align-items:center;overflow:hidden;">
+      <div data-autofit data-autofit-maxh="${d.isStory ? 1140 : 730}" style="width:100%;display:flex;flex-direction:column;align-items:center;overflow:hidden;">
         <div class="emboss-h">${esc(d.headline)}</div>
         <div class="emboss-a">${esc(d.accent)}</div>
         <div class="blush-detail">${esc(d.detail)}</div>
-        ${renderAnglePoints(d, { ink: '#580b37', subInk: '#6b1144', accent: '#9d174d', divider: 'rgba(107,17,68,0.24)', fontSize: d.isStory ? 24 : 20, maxItems: 3, compact: !d.isStory })}
+        ${renderAnglePoints(d, { ink: '#580b37', subInk: '#6b1144', accent: '#9d174d', divider: 'rgba(107,17,68,0.28)', fontSize: d.isStory ? 30 : 24, maxItems: 3, compact: !d.isStory })}
       </div>
 
       <div class="bezier-emblem">
@@ -370,9 +370,9 @@ function renderGlassBlack(d) {
     }
     .shield-wrap {
       position: relative; z-index: 3;
-      margin-top: ${d.isStory ? 54 : 36}px;
-      width: 830px;
-      height: ${d.isStory ? 1380 : 1000}px;
+      margin-top: ${d.isStory ? 44 : 28}px;
+      width: 940px;
+      height: ${d.isStory ? 1520 : 1080}px;
       display: flex; align-items: center; justify-content: center;
     }
     .shield-svg {
@@ -380,9 +380,9 @@ function renderGlassBlack(d) {
     }
     .shield-content {
       position: relative; z-index: 5;
-      width: 670px; height: 84%;
+      width: 790px; height: 90%;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      text-align: center; padding: 28px 24px;
+      text-align: center; padding: 20px 20px;
     }
     .shield-accent {
       font-family: "Montserrat", sans-serif;
@@ -391,8 +391,8 @@ function renderGlassBlack(d) {
       -webkit-background-clip: text; -webkit-text-fill-color: transparent;
     }
     .shield-detail {
-      margin-top: 24px; font-size: 29px; line-height: 1.48; font-weight: 500;
-      color: rgba(241, 245, 249, 0.92); max-width: 610px;
+      margin-top: 24px; font-size: 36px; line-height: 1.4; font-weight: 500;
+      color: rgba(241, 245, 249, 0.95); max-width: 750px;
     }
     .shield-divider {
       margin: 34px 0; width: 88px; height: 2px;
@@ -481,10 +481,10 @@ function renderGlassBlack(d) {
               fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="2" />
       </svg>
 
-      <div class="shield-content" data-autofit data-autofit-maxh="${d.isStory ? 1160 : 830}" style="overflow:hidden;">
+      <div class="shield-content" data-autofit data-autofit-maxh="${d.isStory ? 1375 : 980}" style="overflow:hidden;">
         <div class="shield-accent">${esc(d.accent)}</div>
         <div class="shield-detail">${esc(d.detail)}</div>
-        ${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(241,245,249,0.94)', accent: '#fde68a', divider: 'rgba(255,255,255,0.22)', fontSize: d.isStory ? 24 : 20, maxItems: 3, compact: !d.isStory })}
+        ${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(241,245,249,0.96)', accent: '#fde68a', divider: 'rgba(255,255,255,0.26)', fontSize: d.isStory ? 30 : 24, maxItems: 3, compact: !d.isStory })}
         <div class="shield-divider"></div>
         ${d.price ? `<div class="shield-price">${esc(d.price)}</div>` : ''}
         <div class="shield-cta">${esc(d.cta)}</div>
@@ -510,8 +510,8 @@ function renderGlassGrey(d) {
     }
     .frost-square {
       position: relative; z-index: 5;
-      width: 870px;
-      height: ${d.isStory ? 1400 : 1030}px;
+      width: 950px;
+      height: ${d.isStory ? 1600 : 1140}px;
       border-radius: 56px;
       background: linear-gradient(150deg, rgba(255,255,255,0.20) 0%, rgba(16,38,76,0.24) 55%, rgba(255,255,255,0.12) 100%);
       backdrop-filter: blur(38px) saturate(130%);
@@ -519,7 +519,7 @@ function renderGlassGrey(d) {
       border: 2px solid rgba(255,255,255,0.52);
       box-shadow: 0 40px 100px rgba(3, 14, 38, 0.45), inset 0 1px 18px rgba(255,255,255,0.42);
       display: flex; flex-direction: column; align-items: center; justify-content: space-between;
-      padding: ${d.isStory ? '86px 60px 72px' : '60px 56px 56px'};
+      padding: ${d.isStory ? '72px 54px 64px' : '50px 52px 50px'};
       text-align: center;
     }
     .top-kicker {
@@ -550,8 +550,8 @@ function renderGlassGrey(d) {
       max-width: 640px; line-height: 1.25;
     }
     .frost-detail {
-      margin-top: 26px; max-width: 720px;
-      font-size: 29px; line-height: 1.46; font-weight: 500; color: rgba(236, 245, 255, 0.94);
+      margin-top: 26px; max-width: 820px;
+      font-size: 36px; line-height: 1.4; font-weight: 500; color: rgba(236, 245, 255, 0.96);
     }
     .eps-footer {
       display: inline-flex; align-items: center; gap: 16px;
@@ -572,12 +572,12 @@ function renderGlassGrey(d) {
     <div class="frost-square">
       <div class="top-kicker">${renderBrandBadgeInline(d, { size: 46, fontSize: 28, color: 'rgba(255,255,255,0.94)', light: true, letterSpacing: '0.04em', uppercase: false })}</div>
 
-      <div class="center-hero" data-autofit data-autofit-maxh="${d.isStory ? 1080 : 750}" style="width:100%;overflow:hidden;">
+      <div class="center-hero" data-autofit data-autofit-maxh="${d.isStory ? 1280 : 860}" style="width:100%;overflow:hidden;">
         <div class="frost-h">${esc(d.headline)}</div>
         <div class="frost-a">${esc(d.accent)}</div>
         <div class="outline-capsule">${esc(d.price || d.cta)}</div>
         <div class="frost-detail">${esc(d.detail)}</div>
-        ${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(236,245,255,0.95)', accent: '#bae6fd', divider: 'rgba(255,255,255,0.28)', fontSize: d.isStory ? 25 : 21, maxItems: 3, compact: !d.isStory })}
+        ${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(236,245,255,0.97)', accent: '#bae6fd', divider: 'rgba(255,255,255,0.32)', fontSize: d.isStory ? 31 : 25, maxItems: 3, compact: !d.isStory })}
       </div>
 
       <div class="eps-footer">
@@ -629,15 +629,15 @@ function renderGlassRed(d) {
     }
     .frame-wrap {
       position: relative; z-index: 4;
-      margin-top: ${d.isStory ? 52 : 32}px;
-      width: 830px; height: ${d.isStory ? 1400 : 1010}px;
+      margin-top: ${d.isStory ? 44 : 26}px;
+      width: 940px; height: ${d.isStory ? 1520 : 1090}px;
       display: flex; align-items: center; justify-content: center;
     }
     .frame-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
     .frame-inner {
       position: relative; z-index: 6;
-      width: 650px; text-align: center;
-      display: flex; flex-direction: column; align-items: center; gap: 22px;
+      width: 680px; text-align: center;
+      display: flex; flex-direction: column; align-items: center; gap: 20px;
     }
     .ruby-accent {
       font-family: "Montserrat", sans-serif;
@@ -645,7 +645,7 @@ function renderGlassRed(d) {
       text-shadow: 0 10px 30px rgba(72, 0, 24, 0.55);
     }
     .ruby-detail {
-      font-size: 29px; line-height: 1.46; font-weight: 500; color: rgba(255, 236, 242, 0.95);
+      font-size: 36px; line-height: 1.4; font-weight: 500; color: rgba(255, 236, 242, 0.96);
     }
     .ruby-price {
       font-family: "Montserrat", sans-serif;
@@ -695,10 +695,10 @@ function renderGlassRed(d) {
               fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="3" stroke-linejoin="round" />
       </svg>
 
-      <div class="frame-inner" data-autofit data-autofit-maxh="${d.isStory ? 1180 : 850}" style="overflow:hidden;">
+      <div class="frame-inner" data-autofit data-autofit-maxh="${d.isStory ? 1320 : 930}" style="overflow:hidden;">
         <div class="ruby-accent">${esc(d.accent)}</div>
         <div class="ruby-detail">${esc(d.detail)}</div>
-        ${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(255,240,245,0.96)', accent: '#ffd4e5', divider: 'rgba(255,220,235,0.34)', fontSize: d.isStory ? 24 : 20, maxItems: 3, compact: !d.isStory })}
+        ${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(255,240,245,0.97)', accent: '#ffd4e5', divider: 'rgba(255,220,235,0.36)', fontSize: d.isStory ? 30 : 24, maxItems: 3, compact: !d.isStory })}
         ${d.price ? `<div class="ruby-price">${esc(d.price)}</div>` : ''}
         <div class="ruby-cta">${esc(d.cta)}</div>
         <div class="ruby-web">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
@@ -714,8 +714,8 @@ function renderGlassRed(d) {
 /* ========================================================================= */
 function renderAbstractCoil(d) {
   const heroWord = String(d.productName || d.headline || d.brandName).replace(/\s+/g, ' ').trim().toUpperCase();
-  const rowSize = fitFontSize(heroWord, 118, 36, 10);
-  const rows = [true, false, true, false, true, false, true, false, true];
+  const rowSize = fitFontSize(heroWord, 118, 42, 10);
+  const rows = [true, false, true, false, true, false, true];
 
   const styles = `
     .canvas {
@@ -777,16 +777,16 @@ function renderAbstractCoil(d) {
     .coil-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
     .star { position: absolute; z-index: 3; pointer-events: none; }
     .star-a { left: 96px; top: ${d.isStory ? 295 : 180}px; }
-    .star-b { right: 86px; bottom: ${d.isStory ? 595 : 410}px; }
+    .star-b { right: 64px; bottom: ${d.isStory ? 720 : 470}px; }
     .footer-block {
-      position: absolute; bottom: ${d.isStory ? 56 : 36}px; left: 56px; right: 56px; z-index: 8; text-align: center;
+      position: absolute; bottom: ${d.isStory ? 48 : 30}px; left: 46px; right: 46px; z-index: 8; text-align: center;
     }
     .foot-title {
-      font-size: 29px; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; color: #ffffff; line-height: 1.25;
+      font-size: 35px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: #ffffff; line-height: 1.22;
     }
     .foot-desc {
-      margin: 0 auto; max-width: 900px;
-      font-size: 27px; line-height: 1.44; font-weight: 500; color: rgba(243, 232, 255, 0.94);
+      margin: 0 auto; max-width: 960px;
+      font-size: 34px; line-height: 1.38; font-weight: 600; color: rgba(243, 232, 255, 0.97);
     }
   `;
 
@@ -816,11 +816,11 @@ function renderAbstractCoil(d) {
 
     <canvas id="c3d-coil" class="coil-layer"></canvas>
 
-    <div class="footer-block" data-autofit data-autofit-maxh="${d.isStory ? 560 : 370}" style="overflow:hidden;">
+    <div class="footer-block" data-autofit data-autofit-maxh="${d.isStory ? 690 : 430}" style="overflow:hidden;">
       <div class="foot-title">${esc(d.headline)} · ${esc(d.accent)}</div>
       <div class="rule"></div>
       <div class="foot-desc">${esc(d.detail)}</div>
-      ${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(243,232,255,0.95)', accent: '#f0abfc', divider: 'rgba(255,255,255,0.3)', fontSize: d.isStory ? 24 : 19, maxItems: d.isStory ? 3 : 2, compact: true })}
+      ${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(243,232,255,0.97)', accent: '#f0abfc', divider: 'rgba(255,255,255,0.34)', fontSize: d.isStory ? 29 : 23, maxItems: d.isStory ? 3 : 2, compact: true })}
     </div>
   `;
 
@@ -862,14 +862,14 @@ function renderFluidAqua(d) {
       text-shadow: 0 10px 28px rgba(0, 62, 138, 0.28);
       white-space: nowrap;
     }
-    .vw1 { font-size: ${s1}px; left: 256px; top: ${d.isStory ? 1170 : 880}px; }
-    .vw2 { font-size: ${s2}px; left: 530px; top: ${d.isStory ? 1200 : 905}px; }
-    .vw3 { font-size: ${s3}px; left: 790px; top: ${d.isStory ? 1230 : 930}px; }
+    .vw1 { font-size: ${s1}px; left: 256px; top: ${d.isStory ? 1080 : 830}px; }
+    .vw2 { font-size: ${s2}px; left: 530px; top: ${d.isStory ? 1110 : 855}px; }
+    .vw3 { font-size: ${s3}px; left: 790px; top: ${d.isStory ? 1140 : 880}px; }
     .bottom-strip {
-      position: absolute; bottom: 48px; left: 64px; right: 64px; z-index: 8;
+      position: absolute; bottom: 44px; left: 46px; right: 46px; z-index: 8;
       display: flex; justify-content: space-between; align-items: flex-end;
     }
-    .b-desc { max-width: 680px; font-size: 27px; line-height: 1.38; font-weight: 600; color: rgba(255,255,255,0.97); text-shadow: 0 3px 14px rgba(0, 48, 108, 0.45); }
+    .b-desc { max-width: 740px; font-size: 34px; line-height: 1.34; font-weight: 600; color: rgba(255,255,255,0.98); text-shadow: 0 3px 16px rgba(0, 48, 108, 0.52); }
     .b-cta {
       font-family: "Montserrat", sans-serif;
       font-size: 24px; font-weight: 900; letter-spacing: 0.1em; text-transform: uppercase;
@@ -888,9 +888,9 @@ function renderFluidAqua(d) {
     <div class="v-word vw3">${esc(w3)}</div>
 
     <div class="bottom-strip" style="align-items:flex-end;gap:22px;">
-      <div class="b-desc" data-autofit data-autofit-maxh="${d.isStory ? 510 : 310}" style="max-width:700px;overflow:hidden;">
+      <div class="b-desc" data-autofit data-autofit-maxh="${d.isStory ? 660 : 380}" style="max-width:740px;overflow:hidden;">
         <div><strong>${esc(d.productName)}</strong>${d.price ? ` · ${esc(d.price)}` : ''} — ${esc(d.detail)}</div>
-        ${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(255,255,255,0.96)', accent: '#fef08a', divider: 'rgba(255,255,255,0.35)', fontSize: d.isStory ? 23 : 19, maxItems: d.isStory ? 3 : 2, compact: true })}
+        ${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(255,255,255,0.98)', accent: '#fef08a', divider: 'rgba(255,255,255,0.38)', fontSize: d.isStory ? 29 : 23, maxItems: d.isStory ? 3 : 2, compact: true })}
       </div>
       <div class="b-cta" style="flex-shrink:0;">${esc(d.cta)}</div>
     </div>
@@ -977,15 +977,15 @@ function renderY2kEnergy(d) {
       display: flex; justify-content: space-between; align-items: flex-end; gap: 24px;
     }
     .b-left {
-      max-width: 840px;
+      max-width: 900px;
       font-family: "Unbounded", sans-serif;
-      font-size: ${d.isStory ? 46 : 38}px; font-weight: 800; line-height: 1.1;
+      font-size: ${d.isStory ? 48 : 38}px; font-weight: 800; line-height: 1.1;
       text-transform: uppercase; color: #2b5dff;
     }
     .b-left small {
       display: block; margin-top: 14px;
       font-family: "Plus Jakarta Sans", sans-serif;
-      font-size: 27px; font-weight: 600; line-height: 1.38; text-transform: none; color: #1e3a8a;
+      font-size: 34px; font-weight: 600; line-height: 1.34; text-transform: none; color: #1e3a8a;
     }
     .b-right-vert {
       writing-mode: vertical-rl; transform: rotate(180deg);
@@ -1024,10 +1024,10 @@ function renderY2kEnergy(d) {
     <div class="v-margin-r">${esc(d.website)} · ${esc(d.cta)}</div>
 
     <div class="bottom-editorial">
-      <div class="b-left" data-autofit data-autofit-maxh="${d.isStory ? 560 : 350}" style="overflow:hidden;">
+      <div class="b-left" data-autofit data-autofit-maxh="${d.isStory ? 700 : 410}" style="overflow:hidden;">
         ${esc(d.headline)} · ${esc(d.accent)}
         <small>${esc(d.detail)}</small>
-        ${renderAnglePoints(d, { ink: '#1e3a8a', subInk: '#1e40af', accent: '#2b5dff', divider: 'rgba(43,93,255,0.26)', fontSize: d.isStory ? 23 : 19, maxItems: d.isStory ? 3 : 2, compact: true })}
+        ${renderAnglePoints(d, { ink: '#1e3a8a', subInk: '#1e40af', accent: '#2b5dff', divider: 'rgba(43,93,255,0.3)', fontSize: d.isStory ? 29 : 23, maxItems: d.isStory ? 3 : 2, compact: true })}
       </div>
       <div class="b-right-vert">${esc(d.cta)}</div>
     </div>
@@ -1117,9 +1117,9 @@ function renderChromePink(d) {
 
     <div class="foot-bar">
       <div class="foot-cols" style="align-items:flex-end;gap:24px;">
-        <div class="f-left" data-autofit data-autofit-maxh="${d.isStory ? 500 : 310}" style="max-width:700px;font-size:26px;line-height:1.38;overflow:hidden;">
+        <div class="f-left" data-autofit data-autofit-maxh="${d.isStory ? 620 : 370}" style="max-width:740px;font-size:33px;line-height:1.34;overflow:hidden;">
           <div>${esc(d.detail)}</div>
-          ${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(255,255,255,0.95)', accent: '#fde68a', divider: 'rgba(255,255,255,0.34)', fontSize: d.isStory ? 22 : 18, maxItems: d.isStory ? 3 : 2, compact: true })}
+          ${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(255,255,255,0.97)', accent: '#fde68a', divider: 'rgba(255,255,255,0.38)', fontSize: d.isStory ? 28 : 22, maxItems: d.isStory ? 3 : 2, compact: true })}
         </div>
         <div class="f-right" style="flex-shrink:0;">Más info<strong>${esc(d.website)}</strong></div>
       </div>
@@ -1151,7 +1151,7 @@ function renderLiquidPromo(d) {
       text-shadow: 0 3px 14px rgba(15, 2, 42, 0.85);
     }
     .hero-left {
-      position: absolute; top: ${d.isStory ? 540 : 370}px; left: 74px; max-width: 720px; z-index: 6;
+      position: absolute; top: ${d.isStory ? 395 : 275}px; left: 54px; max-width: 920px; z-index: 6;
       text-shadow: 0 4px 18px rgba(15, 2, 42, 0.9), 0 1px 4px rgba(15, 2, 42, 0.92);
     }
     .lead-in {
@@ -1179,15 +1179,15 @@ function renderLiquidPromo(d) {
       max-width: 680px; line-height: 1.25;
     }
     .bottom-left {
-      position: absolute; bottom: ${d.isStory ? 96 : 64}px; left: 74px; max-width: 640px; z-index: 6;
+      position: absolute; bottom: ${d.isStory ? 64 : 44}px; left: 54px; right: 54px; max-width: 970px; z-index: 6;
       text-shadow: 0 3px 16px rgba(15, 2, 42, 0.95), 0 1px 4px rgba(15, 2, 42, 0.95);
     }
     .bot-desc {
-      font-size: 27px; line-height: 1.44; font-weight: 500; color: rgba(243, 232, 255, 0.96);
+      font-size: 34px; line-height: 1.38; font-weight: 600; color: rgba(243, 232, 255, 0.98);
     }
     .bot-web {
-      margin-top: 20px;
-      font-size: 29px; font-weight: 800; letter-spacing: 0.04em; color: #ffffff;
+      margin-top: 22px;
+      font-size: 32px; font-weight: 800; letter-spacing: 0.04em; color: #ffffff;
     }
   `;
 
@@ -1226,9 +1226,9 @@ function renderLiquidPromo(d) {
       <div class="pill-outline">${esc(d.price || d.cta)}</div>
     </div>
 
-    <div class="bottom-left" data-autofit data-autofit-maxh="${d.isStory ? 660 : 410}" style="max-width:860px;overflow:hidden;">
+    <div class="bottom-left" data-autofit data-autofit-maxh="${d.isStory ? 760 : 470}" style="max-width:970px;overflow:hidden;">
       <div class="bot-desc">${esc(d.detail)}</div>
-      ${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(243,232,255,0.96)', accent: '#38bdf8', divider: 'rgba(255,255,255,0.28)', fontSize: d.isStory ? 23 : 19, maxItems: 3, compact: true })}
+      ${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(243,232,255,0.98)', accent: '#38bdf8', divider: 'rgba(255,255,255,0.32)', fontSize: d.isStory ? 29 : 23, maxItems: 3, compact: true })}
       <div class="bot-web">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
     </div>
   `;
