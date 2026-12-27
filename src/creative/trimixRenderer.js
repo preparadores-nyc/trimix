@@ -116,13 +116,13 @@ async function resolveLogoDataUri(logoUrlOrData) {
 function buildCaption(brand, topic, productOfTheDay = null, angles = []) {
   const domain = cleanBrandDomain(topic.ctaUrl || productOfTheDay?.ctaUrl || brand.website || brand.deepProfile?.discoveredWebsite || '');
   const wa = cleanBrandWhatsapp(brand.whatsapp || '');
-  const prodName = productOfTheDay?.name || topic.productName || `${topic.headline || ''} ${topic.accent || ''}`.trim();
+  const prodName = String(productOfTheDay?.name || topic.productName || `${topic.headline || ''} ${topic.accent || ''}`).trim();
   const prodSlugTag = `#${String(prodName).replace(/[^a-zA-Z0-9áéíóúñÁÉÍÓÚÑ]/g, '').slice(0, 24)}`;
   const brandTag = `#${String(brand.name || 'Marca').replace(/[^a-zA-Z0-9áéíóúñÁÉÍÓÚÑ]/g, '').slice(0, 22)}`;
 
   const realTags = Array.isArray(brand.deepProfile?.hashtags) && brand.deepProfile.hashtags.length
     ? [...new Set([prodSlugTag, ...brand.deepProfile.hashtags.slice(0, 6)])].slice(0, 7).join(' ')
-    : `${prodSlugTag} ${brandTag} #ServiciosOnline #EmprendimientoChile #CalidadGarantizada`;
+    : `${prodSlugTag} ${brandTag} #ServiciosOnline #CalidadGarantizada`;
 
   const features = Array.isArray(productOfTheDay?.features) && productOfTheDay.features.length
     ? productOfTheDay.features.slice(0, 4)
@@ -132,28 +132,30 @@ function buildCaption(brand, topic, productOfTheDay = null, angles = []) {
     ? productOfTheDay.howToOrder.slice(0, 3)
     : [];
 
-  const price = productOfTheDay?.price || topic.productPrice || '';
-  const priceLine = price ? `🏷️ ¡Atención! Disponible hoy con ${price} 🔥` : '';
-  const introDesc = productOfTheDay?.description || topic.detailDescription || topic.productDescription || brand.deepProfile?.summary || '';
+  const price = String(productOfTheDay?.price || topic.productPrice || '').trim();
+  const introDesc = String(productOfTheDay?.description || topic.detailDescription || topic.productDescription || brand.deepProfile?.summary || '').trim();
   const includeHowTo = !angles.length || angles.includes('como_solicitar') || steps.length > 0;
 
+  // Sin frases robóticas como "¡HOY DESTACAMOS:": habla directo del producto y su valor
+  const openingTitle = price
+    ? `✨ ${prodName} — ${price} 🚀`
+    : `✨ ${prodName} | ${brand.name} 🚀`;
+
   return [
-    `🔥✨ ¡HOY DESTACAMOS: ${prodName.toUpperCase()}! 🚀`,
-    `💥 ${topic.headline} — ${topic.accent} | ${brand.name}`,
+    openingTitle,
     '',
-    introDesc ? `💡 ${introDesc}` : '',
-    priceLine,
+    introDesc ? `${introDesc}` : '',
+    price && !introDesc.includes(price) ? `🏷️ Valor: ${price}` : '',
     '',
-    features.length ? '📦✨ ¿QUÉ INCLUYE Y POR QUÉ TE VA A ENCANTAR?' : '',
+    features.length ? '📦 ¿Qué incluye?' : '',
     ...features.map((f, idx) => `${['⚡', '💎', '✅', '🎯'][idx % 4]} ${f}`),
     '',
-    (includeHowTo && steps.length) ? '📲🙌 ¿CÓMO SOLICITARLO? ¡En 3 pasos súper simples!' : '',
+    (includeHowTo && steps.length) ? '📲 ¿Cómo solicitarlo?' : '',
     ...(includeHowTo ? steps.map((s, idx) => `${['1️⃣', '2️⃣', '3️⃣'][idx] || '👉'} ${s}`) : []),
     '',
-    '🚀 ¡No lo dejes pasar! Haz tu solicitud hoy mismo 👇',
-    domain ? `🌐 Web directa: https://${domain}` : '',
-    wa ? `💬 WhatsApp directo: ${wa} 📲` : '',
-    '❤️ Guarda este post, compártelo con quien lo necesite y escríbenos ahora mismo ✨🔥',
+    '👇 Solicítalo directamente aquí:',
+    domain ? `🌐 https://${domain}` : '',
+    wa ? `💬 WhatsApp: ${wa}` : '',
     '',
     realTags
   ].filter((line, i, arr) => !(line === '' && arr[i - 1] === '')).join('\n').trim();
@@ -229,11 +231,13 @@ function buildDailyStoryAngles(featured, brand) {
 }
 
 function selectBatchTopics(brand, dayOffset = 0, productIndex = null, customTopic = '') {
-  const explicitTopic = String(customTopic || brand?.customTopic || '').trim();
+  const { resolveBrandTopicMode } = require('../analyzer/contentStrategy');
+  const topicMode = resolveBrandTopicMode(brand);
+  const explicitOverride = String(customTopic || '').trim();
 
-  // Prioridad 0: Tema específico elegido manualmente por el cliente
-  if (explicitTopic) {
-    const daily = buildDailyBatchForBrand(brand, 0, explicitTopic);
+  // Prioridad 0: Override puntual enviado explícitamente en la solicitud (no sobreponer con modo automático)
+  if (explicitOverride) {
+    const daily = buildDailyBatchForBrand(brand, Number(dayOffset || 0), explicitOverride);
     if (daily && daily.storyTopics?.length) {
       return {
         storyTopics: daily.storyTopics,
@@ -242,7 +246,7 @@ function selectBatchTopics(brand, dayOffset = 0, productIndex = null, customTopi
           index: 0,
           total: daily.totalProducts,
           id: daily.product.id,
-          name: explicitTopic,
+          name: daily.product.name,
           price: daily.product.price || '',
           url: daily.product.ctaUrl || brand.website || '',
           nextProductName: daily.nextProduct?.name || '',
@@ -250,16 +254,16 @@ function selectBatchTopics(brand, dayOffset = 0, productIndex = null, customTopi
         },
         productOfTheDay: daily.product,
         angles: daily.angles,
-        customTopic: explicitTopic
+        customTopic: explicitOverride
       };
     }
   }
 
-  // Prioridad 1: Catálogo real de productos con rotación diaria + orden personalizado + ángulos elegidos por el usuario
-  if (Array.isArray(brand.products) && brand.products.length) {
-    const explicitIdx = (productIndex !== null && productIndex !== undefined && Number.isFinite(Number(productIndex)))
-      ? Number(productIndex)
-      : null;
+  // Prioridad 1: Modo personalizado guardado en la página (todos los días o cada día específico) O catálogo real en modo automático
+  const explicitIdx = (topicMode === 'auto' && productIndex !== null && productIndex !== undefined && Number.isFinite(Number(productIndex)))
+    ? Number(productIndex)
+    : null;
+  if (topicMode === 'custom' || (Array.isArray(brand.products) && brand.products.length)) {
     const daily = buildDailyBatchForBrand(brand, Number(dayOffset || 0), '', explicitIdx);
     if (daily && daily.storyTopics?.length) {
       const featuredProduct = {
@@ -270,7 +274,7 @@ function selectBatchTopics(brand, dayOffset = 0, productIndex = null, customTopi
         price: daily.product.price || '',
         url: daily.product.ctaUrl || brand.website || '',
         nextProductName: daily.nextProduct?.name || '',
-        isCustomTopic: false
+        isCustomTopic: Boolean(daily.isCustomTopic)
       };
       return {
         storyTopics: daily.storyTopics,
@@ -278,7 +282,7 @@ function selectBatchTopics(brand, dayOffset = 0, productIndex = null, customTopi
         featuredProduct,
         productOfTheDay: daily.product,
         angles: daily.angles,
-        customTopic: ''
+        customTopic: daily.isCustomTopic ? daily.product.name : ''
       };
     }
   }
@@ -494,7 +498,7 @@ async function generateTrimixBatch({
     onProgress(`Producto destacado de hoy (${featuredProduct.index + 1}/${featuredProduct.total}): ${featuredProduct.name}${featuredProduct.price ? ` · ${featuredProduct.price}` : ''} (Mañana: ${featuredProduct.nextProductName}).`);
   }
 
-  onProgress(`Plantilla HTML Pro activa: "${storyTpl.name}" (motor HTML + Playwright 100% gratis, sin límites).`);
+  onProgress(`Plantilla visual activa: "${storyTpl.name}".`);
 
   let browser = null;
   let page = null;

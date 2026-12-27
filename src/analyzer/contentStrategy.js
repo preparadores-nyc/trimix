@@ -154,6 +154,43 @@ function buildBrandGroundedTopics(brand) {
   );
 }
 
+const WEEKDAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
+function getWeekdayKeyForDate(dateKey) {
+  const dt = new Date(`${String(dateKey || '').slice(0, 10)}T12:00:00Z`);
+  if (Number.isNaN(dt.getTime())) return 'mon';
+  return WEEKDAY_KEYS[dt.getUTCDay()] || 'mon';
+}
+
+function resolveBrandTopicMode(brand) {
+  const rawMode = String(brand?.topicMode || '').trim().toLowerCase();
+  if (rawMode === 'auto' || rawMode === 'custom') return rawMode;
+  return String(brand?.customTopic || '').trim() ? 'custom' : 'auto';
+}
+
+function resolveBrandCustomScope(brand) {
+  const rawScope = String(brand?.customScope || '').trim().toLowerCase();
+  return rawScope === 'per_day' ? 'per_day' : 'all_days';
+}
+
+function resolveCustomDayEntry(brand, targetDate) {
+  const map = (brand?.dailyCustomTopics && typeof brand.dailyCustomTopics === 'object') ? brand.dailyCustomTopics : {};
+  const wk = getWeekdayKeyForDate(targetDate);
+  const raw = map[targetDate] || map[wk] || null;
+  if (!raw) return null;
+  if (typeof raw === 'string') {
+    const t = raw.trim();
+    return t ? { text: t, productId: '' } : null;
+  }
+  if (typeof raw === 'object') {
+    const productId = String(raw.productId || '').trim();
+    const text = String(raw.text || '').trim();
+    if (!productId && !text) return null;
+    return { productId, text };
+  }
+  return null;
+}
+
 /**
  * Construye un producto/tema enfocado cuando el cliente escribe manualmente
  * el tema exacto sobre el que quiere que hable el flyer.
@@ -165,7 +202,7 @@ function buildCustomTopicProduct(brand, customTopic) {
   const domain = cleanBrandDomain(brand?.website || brand?.deepProfile?.discoveredWebsite || '');
   const wa = cleanBrandWhatsapp(brand?.whatsapp || '');
   const customNote = String(brand?.contentCustomPrompt || '').trim();
-  const priceMatch = cleanTopic.match(/(?:\$\s?\d[\d.,]*|\d+%\s*(?:off|dct[oó]|descuento)|2x1|gratis)/i);
+  const priceMatch = cleanTopic.match(/(?:\$\s?\d{1,3}(?:[.,]\d{3})+(?:\s*(?:CLP|USD))?|\$\s?\d[\d.,]*|\d+%\s*(?:off|dct[oó]|descuento)|2x1|(?:vista\s+previa|env[ií]o|prueba)\s+gratis)/i);
   const detectedPrice = priceMatch ? priceMatch[0].trim() : '';
 
   // Si coincide con algún producto real del catálogo, heredamos su precio, URL y features
@@ -176,32 +213,40 @@ function buildCustomTopicProduct(brand, customTopic) {
     return pn.length >= 4 && (lower.includes(pn) || pn.includes(lower));
   }) || null;
 
+  // Solo limpiar el precio si viene explícitamente al final tras separador ("Producto — $10.000", "Producto · $10.000", "Producto ($10.000)")
+  const trailingPriceRe = /\s*(?:[—–·|:-]|\()\s*(\$\s?\d{1,3}(?:[.,]\d{3})+(?:\s*(?:CLP|USD))?|\$\s?\d[\d.,]*)\s*\)?\s*$/i;
+  const trailingMatch = cleanTopic.match(trailingPriceRe);
+  const finalName = trailingMatch
+    ? cleanTopic.replace(trailingPriceRe, '').trim()
+    : cleanTopic;
+  const finalPrice = (trailingMatch?.[1] || detectedPrice || matched?.price || '').trim();
+
   return {
     id: `tema-cliente-${Date.now()}`,
-    name: cleanTopic,
-    summary: customNote || matched?.summary || `${cleanTopic} — disponible hoy en ${brandName}.`,
-    description: customNote || matched?.description || `${cleanTopic}. Atención rápida, clara y profesional en ${brandName}.`,
-    price: detectedPrice || matched?.price || '',
+    name: finalName,
+    summary: customNote || matched?.summary || `${cleanTopic} en ${brandName}.`,
+    description: customNote || matched?.description || `${cleanTopic}. Disponible con atención rápida y directa en ${brandName}.`,
+    price: finalPrice,
     features: matched?.features?.length
       ? matched.features
       : [
-          customNote || `${cleanTopic} disponible hoy en ${brandName}`,
-          `Calidad profesional y respaldo directo de ${brandName}`,
-          domain ? `Disponible online en ${domain}${wa ? ` y WhatsApp ${wa}` : ''}` : (wa ? `Atención directa por WhatsApp ${wa}` : 'Atención rápida y personalizada')
+          customNote || (finalPrice ? `Disponible hoy por ${finalPrice}` : `Disponible hoy en ${brandName}`),
+          `Atención directa y profesional de ${brandName}`,
+          domain ? `Solicítalo online en ${domain}${wa ? ` o al ${wa}` : ''}` : (wa ? `Escríbenos directo al ${wa}` : 'Respuesta rápida y personalizada')
         ],
     howToOrder: matched?.howToOrder?.length
       ? matched.howToOrder
       : [
-          `Escríbenos${wa ? ` al ${wa}` : ''}${domain ? ` o entra a ${domain}` : ''} mencionando "${shortProductName(cleanTopic, 34)}"`,
+          `Escríbenos${wa ? ` al ${wa}` : ''}${domain ? ` o entra a ${domain}` : ''} indicando "${shortProductName(finalName, 34)}"`,
           'Cuéntanos los detalles de lo que necesitas en minutos',
           'Recibe atención inmediata y confirmación de tu pedido'
         ],
     benefits: matched?.benefits?.length
       ? matched.benefits
       : [
-          `Soluciones claras para ${shortProductName(cleanTopic, 34)}`,
-          'Proceso simple, rápido y sin vueltas',
-          `Garantía y atención directa de ${brandName}`
+          `Calidad garantizada en ${shortProductName(finalName, 34)}`,
+          finalPrice ? `Valor transparente: ${finalPrice}` : 'Proceso simple, rápido y sin vueltas',
+          `Respaldo directo de ${brandName}`
         ],
     ctaUrl: cleanBrandDomain(matched?.ctaUrl || '') || domain,
     source: 'client_custom_topic'
@@ -308,33 +353,72 @@ function buildProductCalendar(brand, days = 14) {
   const tz = brand?.schedule?.timezone || 'America/Santiago';
   const scheduledTime = brand?.schedule?.time || '11:00';
   const scheduleEnabled = Boolean(brand?.schedule?.enabled);
+  const topicMode = resolveBrandTopicMode(brand);
+  const customScope = resolveBrandCustomScope(brand);
+  const allProducts = Array.isArray(brand?.products) ? brand.products : [];
   const out = [];
 
   for (let d = 0; d < safeDays; d++) {
-    const picked = pickProductForDay(brand, d);
     const dateKey = getLocalDateKey(tz, d);
+    const weekdayKey = getWeekdayKeyForDate(dateKey);
     const dt = new Date(`${dateKey}T12:00:00Z`);
     const weekday = new Intl.DateTimeFormat('es-CL', { weekday: 'short', timeZone: 'UTC' }).format(dt).replace(/\.$/, '');
     const dayLabel = new Intl.DateTimeFormat('es-CL', { day: '2-digit', month: 'short', timeZone: 'UTC' }).format(dt).replace(/\.$/, '');
+
+    let prodSummary = null;
+    let isOverride = false;
+    let productIndex = -1;
+
+    if (topicMode === 'custom' && customScope === 'all_days' && String(brand?.customTopic || '').trim()) {
+      const cp = buildCustomTopicProduct(brand, brand.customTopic);
+      prodSummary = { id: cp.id, name: cp.name, price: cp.price || '', source: 'custom_all_days' };
+      isOverride = true;
+    } else if (topicMode === 'custom' && customScope === 'per_day') {
+      const entry = resolveCustomDayEntry(brand, dateKey);
+      if (entry?.productId) {
+        const foundIdx = allProducts.findIndex((p) => p.id === entry.productId);
+        if (foundIdx >= 0) {
+          const p = allProducts[foundIdx];
+          prodSummary = { id: p.id, name: p.name, price: p.price || '', source: p.source || 'pdf_catalog' };
+          productIndex = foundIdx;
+          isOverride = true;
+        }
+      } else if (entry?.text) {
+        const cp = buildCustomTopicProduct(brand, entry.text);
+        prodSummary = { id: cp.id, name: cp.name, price: cp.price || '', source: 'custom_per_day' };
+        isOverride = true;
+      }
+    }
+
+    if (!prodSummary) {
+      const picked = pickProductForDay(brand, d);
+      if (picked?.product) {
+        prodSummary = {
+          id: picked.product.id,
+          name: picked.product.name,
+          price: picked.product.price || '',
+          source: picked.product.source || 'detected'
+        };
+        productIndex = picked.productIndex;
+        isOverride = Boolean(picked.isOverride);
+      }
+    }
+
     out.push({
       dayOffset: d,
       date: dateKey,
+      weekdayKey,
       weekday: weekday.charAt(0).toUpperCase() + weekday.slice(1),
       dayLabel,
       isToday: d === 0,
       isTomorrow: d === 1,
       scheduledTime,
       scheduleEnabled,
-      isOverride: Boolean(picked?.isOverride),
-      productIndex: picked ? picked.productIndex : -1,
-      product: picked?.product
-        ? {
-            id: picked.product.id,
-            name: picked.product.name,
-            price: picked.product.price || '',
-            source: picked.product.source || 'detected'
-          }
-        : null
+      topicMode,
+      customScope,
+      isOverride,
+      productIndex,
+      product: prodSummary
     });
   }
   return out;
@@ -425,7 +509,7 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         angleLabel: 'PRECIO Y OFERTA',
         tag: `OFERTA DEL DÍA · ${brandName.toUpperCase().slice(0, 16)}`,
         headline: prodShort,
-        accent: price ? (/^\$/.test(price) ? `Desde ${price}` : `Con ${price}`) : 'Cotización directa hoy',
+        accent: price && price.length <= 16 ? (/^\$/.test(price) ? `Desde ${price}` : `Con ${price}`) : 'Tarifas claras hoy',
         detailDescription: withCustom(summary),
         subQuoteHtml: `Aprovecha <span class="hl">${prodName}</span> ${price ? `(${price})` : 'con atención directa'} en <span class="hl">${brandName}</span>.`,
         painUser: '@cotizando_hoy',
@@ -517,7 +601,7 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         angleLabel: 'BENEFICIOS CLAVE',
         tag: `BENEFICIOS · ${brandName.toUpperCase().slice(0, 16)}`,
         headline: prodShort,
-        accent: price ? `${price} · ${shortProductName(brandName, 16)}` : `Beneficios en ${shortProductName(brandName, 16)}`,
+        accent: price && price.length <= 14 ? `${price} · ${shortProductName(brandName, 16)}` : `Beneficios en ${shortProductName(brandName, 16)}`,
         detailDescription: withCustom(summary),
         subQuoteHtml: `Descubre las ventajas reales de <span class="hl">${prodName}</span> en <span class="hl">${brandName}</span>.`,
         painUser: '@cliente_cansado',
@@ -548,7 +632,7 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         angleLabel: 'DETALLE DEL PRODUCTO',
         tag: `DESTACADO · ${brandName.toUpperCase().slice(0, 18)}`,
         headline: prodShort,
-        accent: price ? `${price} · Disponible hoy` : `Qué incluye tu pedido`,
+        accent: price && price.length <= 16 ? `${price} · Disponible hoy` : 'Disponible online hoy',
         detailDescription: withCustom(summary),
         subQuoteHtml: `Conoce en detalle <span class="hl">${prodName}</span>: ${truncateClean(summary, 95)}`,
         painUser: '@cliente_buscando',
@@ -570,84 +654,112 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
 }
 
 /**
- * Construye los 3 temas de Historias + 1 tema Feed completo para el tema elegido por el cliente
- * o el producto del día, respetando exactamente los ángulos seleccionados por el usuario.
+ * Construye los 3 temas de Historias + 1 tema Feed completo respetando estrictamente
+ * los modos mutuamente excluyentes (NO se sobreponen):
+ *   - topicMode === 'auto': rotación automática diaria de productos del catálogo (o explicitProductIndex).
+ *   - topicMode === 'custom' + customScope === 'all_days': el tema/producto definido por el cliente para todos los días.
+ *   - topicMode === 'custom' + customScope === 'per_day': el producto (con precio) o texto elegido para ese día específico.
  */
 function buildDailyBatchForBrand(brand, dayOffset = 0, customTopicOverride = '', explicitProductIndex = null) {
   const angles = sanitizeContentAngles(brand?.contentAngles);
   const customInstruction = String(brand?.contentCustomPrompt || '').trim();
-  const explicitTopic = String(customTopicOverride || brand?.customTopic || '').trim();
+  const topicMode = resolveBrandTopicMode(brand);
+  const customScope = resolveBrandCustomScope(brand);
+  const allProducts = Array.isArray(brand?.products) ? brand.products : [];
 
-  if (explicitTopic) {
-    const customProd = buildCustomTopicProduct(brand, explicitTopic);
+  const buildFromProduct = (prod, { isCustomTopic = false, productIndex = 0, nextProduct = null } = {}) => {
     const storyAngles = [angles[0], angles[1 % angles.length], angles[2 % angles.length]];
     const storyTopics = storyAngles.map((angleId, i) =>
-      buildTopicForAngle({ brand, product: customProd, angleId, customInstruction, slotIndex: i })
+      buildTopicForAngle({ brand, product: prod, angleId, customInstruction, slotIndex: i })
     );
     const primaryAngle = angles.includes('detallar_pedido') ? 'detallar_pedido' : angles[0];
-    const feedBase = buildTopicForAngle({ brand, product: customProd, angleId: primaryAngle, customInstruction, slotIndex: 99 });
+    const feedBase = buildTopicForAngle({ brand, product: prod, angleId: primaryAngle, customInstruction, slotIndex: 99 });
+    if (angles.includes('como_solicitar') && primaryAngle !== 'como_solicitar') {
+      const howStep = Array.isArray(prod.howToOrder) && prod.howToOrder[0]
+        ? prod.howToOrder[0]
+        : (feedBase.ctaUrl ? `Pídelo directo en ${feedBase.ctaUrl}` : `Escríbenos para solicitar ${prod.name}`);
+      feedBase.cards[2] = {
+        icon: '📲',
+        title: 'Cómo solicitarlo hoy',
+        desc: truncateClean(howStep, 86),
+        tag: 'PEDIR',
+        time: 'RÁPIDO'
+      };
+    }
     return {
-      product: customProd,
-      productIndex: 0,
-      totalProducts: Math.max(1, Array.isArray(brand?.products) ? brand.products.length : 1),
-      nextProduct: Array.isArray(brand?.products) && brand.products[0] ? brand.products[0] : customProd,
-      isCustomTopic: true,
+      product: prod,
+      productIndex,
+      totalProducts: Math.max(1, allProducts.length),
+      nextProduct: nextProduct || allProducts[(productIndex + 1) % Math.max(1, allProducts.length)] || prod,
+      isCustomTopic,
+      topicMode,
+      customScope,
       angles,
       storyTopics,
       feedTopic: feedBase
     };
+  };
+
+  // Override puntual enviado en la llamada (solo cuando se especifica explícitamente)
+  const overrideText = String(customTopicOverride || '').trim();
+  if (overrideText) {
+    const customProd = buildCustomTopicProduct(brand, overrideText);
+    return buildFromProduct(customProd, { isCustomTopic: true });
   }
 
-  const picked = pickProductForDay(brand, dayOffset, explicitProductIndex);
+  // Modo personalizado (mutuamente excluyente con automático)
+  if (topicMode === 'custom') {
+    if (customScope === 'per_day') {
+      const tz = brand?.schedule?.timezone || 'America/Santiago';
+      const targetDate = getLocalDateKey(tz, dayOffset);
+      const nextDate = getLocalDateKey(tz, Number(dayOffset || 0) + 1);
+      const entry = resolveCustomDayEntry(brand, targetDate);
+      const nextEntry = resolveCustomDayEntry(brand, nextDate);
 
+      let nextProdObj = null;
+      if (nextEntry?.productId) nextProdObj = allProducts.find((p) => p.id === nextEntry.productId) || null;
+      else if (nextEntry?.text) nextProdObj = buildCustomTopicProduct(brand, nextEntry.text);
+
+      if (entry?.productId) {
+        const idx = allProducts.findIndex((p) => p.id === entry.productId);
+        if (idx >= 0) {
+          return buildFromProduct(allProducts[idx], { isCustomTopic: false, productIndex: idx, nextProduct: nextProdObj });
+        }
+      }
+      if (entry?.text) {
+        const customProd = buildCustomTopicProduct(brand, entry.text);
+        return buildFromProduct(customProd, { isCustomTopic: true, nextProduct: nextProdObj });
+      }
+    } else if (String(brand?.customTopic || '').trim()) {
+      const customProd = buildCustomTopicProduct(brand, brand.customTopic);
+      return buildFromProduct(customProd, { isCustomTopic: true, nextProduct: customProd });
+    }
+  }
+
+  // Modo automático (o fallback si el día en modo per_day quedó sin configurar)
+  const picked = pickProductForDay(brand, dayOffset, explicitProductIndex);
   if (!picked) {
     return null;
   }
 
-  // Aseguramos 3 ángulos variados para las 3 historias diarias (combinando los elegidos por el usuario)
-  const storyAngles = [];
-  for (let i = 0; i < 3; i++) {
-    storyAngles.push(angles[i % angles.length]);
-  }
-  // Si el usuario eligió solo 1 ángulo (ej. "como_solicitar"), las 3 historias siguen ese enfoque con distintas variaciones,
-  // pero si eligió 2 o más, cada historia cubre uno de sus ángulos seleccionados.
-  const storyTopics = storyAngles.map((angleId, i) =>
-    buildTopicForAngle({ brand, product: picked.product, angleId, customInstruction, slotIndex: i })
-  );
-
-  // El Flyer Feed 4:5 siempre integra el detalle completo del producto + cómo pedirlo
-  const primaryAngle = angles.includes('detallar_pedido') ? 'detallar_pedido' : angles[0];
-  const feedBase = buildTopicForAngle({ brand, product: picked.product, angleId: primaryAngle, customInstruction, slotIndex: 99 });
-  if (angles.includes('como_solicitar') && primaryAngle !== 'como_solicitar') {
-    const howStep = Array.isArray(picked.product.howToOrder) && picked.product.howToOrder[0]
-      ? picked.product.howToOrder[0]
-      : `Pídelo directo en ${feedBase.ctaUrl}`;
-    feedBase.cards[2] = {
-      icon: '📲',
-      title: 'Cómo solicitarlo hoy',
-      desc: truncateClean(howStep, 86),
-      tag: 'PEDIR',
-      time: 'RÁPIDO'
-    };
-  }
-
-  return {
-    product: picked.product,
+  return buildFromProduct(picked.product, {
+    isCustomTopic: false,
     productIndex: picked.productIndex,
-    totalProducts: picked.totalProducts,
-    nextProduct: picked.nextProduct,
-    angles,
-    storyTopics,
-    feedTopic: feedBase
-  };
+    nextProduct: picked.nextProduct
+  });
 }
 
 module.exports = {
   CONTENT_ANGLE_OPTIONS,
   DEFAULT_CONTENT_ANGLES,
+  WEEKDAY_KEYS,
   sanitizeContentAngles,
   cleanBrandDomain,
   cleanBrandWhatsapp,
+  resolveBrandTopicMode,
+  resolveBrandCustomScope,
+  resolveCustomDayEntry,
+  getWeekdayKeyForDate,
   buildBrandGroundedTopics,
   getLocalDateKey,
   diffCalendarDays,

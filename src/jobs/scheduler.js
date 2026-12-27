@@ -29,7 +29,12 @@ function defaultBrands(ownerId = 'guest') {
       templateCategory: 'glassmorphism',
       storyTemplateId: 'glass-pink',
       feedTemplateId: 'glass-pink',
+      topicMode: 'auto',
+      customScope: 'all_days',
       customTopic: '',
+      dailyCustomTopics: {},
+      analysisOptions: { useWeb: true, usePdf: true },
+      analysisSourceUrl: '',
       contentAngles: ['detallar_pedido', 'como_solicitar', 'beneficios_diferenciales'],
       contentCustomPrompt: '',
       products: [],
@@ -162,12 +167,24 @@ function normalizeBrandRecord(b) {
   const cleanWeb = /^(?:https?:\/\/)?(?:www\.)?(?:tumarca\.cl|trimix\.cl)$/i.test(rawWeb) ? '' : rawWeb;
   const rawWa = String(b.whatsapp || '').trim();
   const cleanWa = (rawWa === '+56 9 0000 0000' || rawWa === '56900000000') ? '' : rawWa;
+  const inferredTopicMode = ['auto', 'custom'].includes(String(b.topicMode || '').toLowerCase())
+    ? String(b.topicMode).toLowerCase()
+    : (String(b.customTopic || '').trim() ? 'custom' : 'auto');
+  const inferredCustomScope = String(b.customScope || '').toLowerCase() === 'per_day' ? 'per_day' : 'all_days';
   return {
     ...b,
     website: cleanWeb,
     whatsapp: cleanWa,
     logoUrl: logoUrl || '/assets/trimix-symbol.png',
     logoCustom,
+    topicMode: inferredTopicMode,
+    customScope: inferredCustomScope,
+    dailyCustomTopics: (b.dailyCustomTopics && typeof b.dailyCustomTopics === 'object') ? b.dailyCustomTopics : {},
+    analysisOptions: {
+      useWeb: b.analysisOptions?.useWeb !== false,
+      usePdf: b.analysisOptions?.usePdf !== false
+    },
+    analysisSourceUrl: String(b.analysisSourceUrl || '').trim(),
     products: Array.isArray(b.products) ? b.products : [],
     businessDocs: Array.isArray(b.businessDocs) ? b.businessDocs : [],
     calendarConfig: {
@@ -339,21 +356,52 @@ function startTrimixBatchJob({
     targets,
     planId: gate.plan.id,
     status: 'running',
+    progress: 8,
+    stage: 'preparing',
+    stageTitle: 'Preparando tus diseños',
+    stageDetail: 'Organizando el contenido y adaptando la plantilla a tu mensaje...',
+    errorFriendly: '',
     needs2FA: null,
     createdAt: new Date().toISOString(),
     finishedAt: null,
-    logs: [`[${new Date().toLocaleTimeString('es-CL', { hour12: false })}] Analizando estilo y generando tu contenido Trimix...`],
+    logs: [`[${new Date().toLocaleTimeString('es-CL', { hour12: false })}] Preparando el contenido de tu página...`],
     manifest: null,
     results: null
   };
   saveJob(job);
 
+  const updateJobProgress = (progress, stage, stageTitle, stageDetail) => {
+    job.progress = Math.max(job.progress || 0, Math.min(100, Number(progress || 0)));
+    if (stage) job.stage = stage;
+    if (stageTitle) job.stageTitle = stageTitle;
+    if (stageDetail) job.stageDetail = stageDetail;
+    saveJob(job);
+  };
+
   const appendLog = (msg) => {
     const clean = String(msg || '')
-      .replace(/playwright|chromium|ffmpeg/gi, 'Motor Trimix')
+      .replace(/playwright|chromium|ffmpeg/gi, 'Trimix')
       .replace(/\/app[^\s]*/g, '');
     job.logs.push(`[${new Date().toLocaleTimeString('es-CL', { hour12: false })}] ${clean}`);
-    saveJob(job);
+    // Inferir avance amigable para la barra visual del cliente
+    const isPub = mode === 'publish';
+    if (/Historia 1\/3/i.test(clean)) {
+      updateJobProgress(isPub ? 16 : 24, 'story_1', 'Creando Historia 1 de 3', 'Adaptando tu producto y estilo visual en formato vertical.');
+    } else if (/Historia 2\/3/i.test(clean)) {
+      updateJobProgress(isPub ? 28 : 44, 'story_2', 'Creando Historia 2 de 3', 'Ajustando detalles y jerarquía visual del mensaje.');
+    } else if (/Historia 3\/3/i.test(clean)) {
+      updateJobProgress(isPub ? 40 : 64, 'story_3', 'Creando Historia 3 de 3', 'Preparando el cierre y llamado a la acción.');
+    } else if (/Flyer Feed 4:5/i.test(clean)) {
+      updateJobProgress(isPub ? 52 : 80, 'feed', 'Diseñando Flyer para el Feed', 'Componiendo la pieza principal en alta definición.');
+    } else if (/Ensamblando Video Reel/i.test(clean)) {
+      updateJobProgress(isPub ? 64 : 92, 'reel', 'Armando tu Video Reel MP4', 'Animando tus 3 historias con transiciones suaves.');
+    } else if (/Publicando.*Instagram/i.test(clean)) {
+      updateJobProgress(78, 'publishing_ig', 'Publicando en Instagram', clean);
+    } else if (/Publicando.*Facebook/i.test(clean)) {
+      updateJobProgress(88, 'publishing_fb', 'Publicando en Facebook', clean);
+    } else {
+      saveJob(job);
+    }
   };
 
   setImmediate(async () => {
@@ -369,11 +417,13 @@ function startTrimixBatchJob({
         onProgress: appendLog
       });
       job.manifest = manifest;
-      appendLog(gate.allowVideoReels
-        ? '¡Listo! Se crearon tus 3 Historias + 1 Flyer Feed + 1 Video Reel.'
-        : '¡Listo! Se crearon tus 3 Historias + 1 Flyer Feed (actualiza a Pro Viral para incluir Video Reels MP4).');
+      const doneGenMsg = gate.allowVideoReels
+        ? '¡Listo! Se crearon tus 3 Historias, 1 Flyer Feed y 1 Video Reel.'
+        : '¡Listo! Se crearon tus 3 Historias y 1 Flyer Feed.';
+      appendLog(doneGenMsg);
 
       if (mode === 'publish') {
+        updateJobProgress(70, 'publishing', 'Publicando en tus redes', 'Conectando con tus canales autorizados para subir el lote...');
         const results = { meta: null, tiktok: null };
 
         if (targets.includes('facebook') || targets.includes('instagram')) {
@@ -388,7 +438,7 @@ function startTrimixBatchJob({
             onNeed2FA: (platform) => {
               job.needs2FA = platform;
               job.status = 'waiting_2fa';
-              saveJob(job);
+              updateJobProgress(80, 'waiting_2fa', 'Verificación requerida', 'Ingresa el código de verificación para completar la publicación.');
             }
           });
           job.needs2FA = null;
@@ -418,13 +468,37 @@ function startTrimixBatchJob({
         const anyError =
           (results.meta && !results.meta.ok) ||
           (results.tiktok && !results.tiktok.ok && !results.tiktok.skipped);
-        job.status = anyError ? 'completed_with_warnings' : 'completed';
+        if (anyError) {
+          job.status = 'completed_with_warnings';
+          job.progress = 100;
+          job.stage = 'warning';
+          job.stageTitle = 'Flyers creados con aviso al publicar';
+          job.stageDetail = results.meta?.message || results.tiktok?.message || 'Tus flyers se crearon, pero revisa la conexión de tu cuenta Meta.';
+          job.errorFriendly = job.stageDetail;
+        } else {
+          job.status = 'completed';
+          job.progress = 100;
+          job.stage = 'done';
+          job.stageTitle = '¡Publicado con éxito!';
+          const stCount = Number(results.meta?.storiesPublished || 0);
+          const feedLabel = results.meta?.feedType === 'reel_video' ? '1 Reel' : '1 publicación en Feed';
+          job.stageDetail = `Se subieron ${stCount} historias y ${feedLabel} en tus redes conectadas.`;
+        }
       } else {
         job.status = 'completed';
+        job.progress = 100;
+        job.stage = 'done';
+        job.stageTitle = '¡Tus flyers se crearon con éxito!';
+        job.stageDetail = doneGenMsg;
       }
     } catch (err) {
       appendLog(`Error en el proceso: ${err.message}`);
       job.status = 'failed';
+      job.progress = 100;
+      job.stage = 'failed';
+      job.stageTitle = mode === 'publish' ? 'No se pudo completar la publicación' : 'No se pudieron generar los flyers';
+      job.stageDetail = String(err.message || 'Ocurrió un inconveniente al crear tu lote. Inténtalo nuevamente.').replace(/playwright|chromium|ffmpeg/gi, 'el motor');
+      job.errorFriendly = job.stageDetail;
     } finally {
       job.finishedAt = new Date().toISOString();
       saveJob(job);

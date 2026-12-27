@@ -69,8 +69,9 @@ function renderGlassNeon(d, variant) {
     }
   }[variant] || {};
 
-  const hSize = fitFontSize(d.headline, 72, 42, 11);
-  const aSize = fitFontSize(d.accent, 66, 38, 12);
+  const hSize = fitFontSize(d.headline, 66, 36, 12);
+  const aSize = fitFontSize(d.accent, 56, 32, 14);
+  const pSize = fitFontSize(d.price || d.cta, 26, 18, 18);
 
   const styles = `
     .canvas { background: ${cfg.bg}; display: flex; align-items: center; justify-content: center; }
@@ -103,7 +104,7 @@ function renderGlassNeon(d, variant) {
         inset 0 2px 20px rgba(255,255,255,0.45),
         inset 0 -2px 24px rgba(255,255,255,0.16);
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      padding: 80px 54px; text-align: center;
+      padding: ${d.isStory ? '115px 54px 168px' : '78px 50px 142px'}; text-align: center;
       overflow: hidden;
     }
     .glass-sheen {
@@ -161,7 +162,8 @@ function renderGlassNeon(d, variant) {
     }
     .foot-price {
       font-family: "Montserrat", sans-serif;
-      font-size: 26px; font-weight: 900; letter-spacing: 0.1em; text-transform: uppercase; color: ${cfg.ink};
+      font-size: ${pSize}px; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase; color: ${cfg.ink};
+      max-width: 440px; line-height: 1.25;
     }
     .foot-web {
       font-family: "Montserrat", sans-serif;
@@ -198,7 +200,7 @@ function renderGlassNeon(d, variant) {
       <div class="hero-thin">${esc(d.accent)}</div>
       <div class="three-dots"><i></i><i></i><i></i></div>
       <div class="sub-editorial">${esc(clampText(d.detail, d.isStory ? 136 : 112))}</div>
-      ${d.isStory && d.bullets.length ? `<div class="key-lines">${d.bullets.slice(0, 3).map((b) => `<div class="key-line">— ${formatBulletLine(b, 56)}</div>`).join('')}</div>` : ''}
+      ${d.isStory && d.bullets.length ? `<div class="key-lines">${d.bullets.slice(0, 3).map((b) => `<div class="key-line">— ${formatBulletLine(b, 76)}</div>`).join('')}</div>` : ''}
       <div class="foot-clean">
         ${d.price ? `<div class="foot-price">${esc(d.price)}</div>` : `<div class="foot-price">${esc(d.cta)}</div>`}
         <div class="foot-web">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? `<br/>${esc(d.whatsapp)}` : ''}</div>
@@ -213,8 +215,9 @@ function renderGlassNeon(d, variant) {
 /* 4) GLASS 3D BLUSH (Referencia exacta: flyer glass 2.png)                  */
 /* ========================================================================= */
 function renderGlassBlush(d) {
-  const hSize = fitFontSize(d.headline, 98, 54, 9);
-  const aSize = fitFontSize(d.accent, 60, 36, 12);
+  const hSize = fitFontSize(d.headline, 92, 48, 9);
+  const aSize = fitFontSize(d.accent, 56, 32, 13);
+  const pSize = fitFontSize(d.price || d.cta, 36, 22, 14);
 
   const styles = `
     .canvas {
@@ -272,14 +275,15 @@ function renderGlassBlush(d) {
       color: #7a174f; opacity: 0.88;
     }
     .frosted-pill {
-      padding: 20px 54px; border-radius: 999px;
+      padding: 18px 42px; border-radius: 999px;
       background: linear-gradient(180deg, rgba(255,255,255,0.44), rgba(255,210,234,0.28));
       border: 2px solid rgba(255,255,255,0.75);
       box-shadow: 0 12px 30px rgba(131, 24, 67, 0.22), inset 0 2px 8px rgba(255,255,255,0.7);
       font-family: "Anton", sans-serif;
-      font-size: 38px; letter-spacing: 0.08em; text-transform: uppercase;
+      font-size: ${pSize}px; letter-spacing: 0.06em; text-transform: uppercase;
       color: #ffffff;
       text-shadow: 0 3px 10px rgba(157, 23, 77, 0.35);
+      max-width: 500px; line-height: 1.15;
     }
     .web-min {
       margin-top: 16px;
@@ -393,7 +397,8 @@ function renderGlassBlack(d) {
     }
     .shield-price {
       font-family: "Montserrat", sans-serif;
-      font-size: 46px; font-weight: 900; letter-spacing: 0.04em; color: #ffffff;
+      font-size: ${fitFontSize(d.price || '', 42, 24, 14)}px; font-weight: 900; letter-spacing: 0.03em; color: #ffffff;
+      max-width: 480px; line-height: 1.2;
     }
     .shield-cta {
       margin-top: 28px;
@@ -534,11 +539,12 @@ function renderGlassGrey(d) {
       color: #ffffff;
     }
     .outline-capsule {
-      margin-top: 40px;
-      padding: 20px 54px; border-radius: 999px;
+      margin-top: 34px;
+      padding: 18px 44px; border-radius: 999px;
       border: 2px solid rgba(255,255,255,0.78);
       font-family: "Plus Jakarta Sans", sans-serif;
-      font-size: 30px; font-weight: 500; letter-spacing: 0.01em; color: #ffffff;
+      font-size: ${fitFontSize(d.price || d.cta, 28, 19, 18)}px; font-weight: 600; letter-spacing: 0.01em; color: #ffffff;
+      max-width: 640px; line-height: 1.25;
     }
     .frost-detail {
       margin-top: 32px; max-width: 600px;
@@ -639,7 +645,8 @@ function renderGlassRed(d) {
     }
     .ruby-price {
       font-family: "Montserrat", sans-serif;
-      font-size: 46px; font-weight: 900; color: #ffd4e5; letter-spacing: 0.04em;
+      font-size: ${fitFontSize(d.price || '', 42, 24, 14)}px; font-weight: 900; color: #ffd4e5; letter-spacing: 0.03em;
+      max-width: 480px; line-height: 1.2;
     }
     .ruby-cta {
       padding: 18px 48px; border-radius: 999px;
@@ -1143,10 +1150,11 @@ function renderLiquidPromo(d) {
       -webkit-background-clip: text; -webkit-text-fill-color: transparent;
     }
     .pill-outline {
-      display: inline-block; margin-top: 28px;
-      padding: 16px 40px; border-radius: 999px;
+      display: inline-block; margin-top: 26px;
+      padding: 16px 36px; border-radius: 999px;
       border: 3px solid rgba(255,255,255,0.9);
-      font-size: 30px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: #ffffff;
+      font-size: ${fitFontSize(d.price || d.cta, 28, 19, 18)}px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: #ffffff;
+      max-width: 680px; line-height: 1.25;
     }
     .bottom-left {
       position: absolute; bottom: ${d.isStory ? 96 : 64}px; left: 74px; max-width: 640px; z-index: 6;

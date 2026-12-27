@@ -23,13 +23,24 @@ function stripEmojis(str) {
 function clampText(str, maxLen, keepEmoji = false) {
   const cleaned = keepEmoji ? String(str || '').replace(/\s+/g, ' ').trim() : stripEmojis(str);
   if (cleaned.length <= maxLen) return cleaned;
-  const cut = cleaned.slice(0, maxLen);
-  const sp = cut.lastIndexOf(' ');
-  const out = (sp > Math.floor(maxLen * 0.55) ? cut.slice(0, sp) : cut).trim();
-  return out.replace(/[,;:\-–—]+$/, '').trim();
+  const slice = cleaned.slice(0, maxLen);
+  const sentenceEnd = Math.max(slice.lastIndexOf('. '), slice.lastIndexOf('! '), slice.lastIndexOf('? '));
+  let out = '';
+  if (sentenceEnd >= Math.floor(maxLen * 0.58)) {
+    out = slice.slice(0, sentenceEnd + 1).trim();
+  } else {
+    const sp = slice.lastIndexOf(' ');
+    out = (sp > Math.floor(maxLen * 0.52) ? slice.slice(0, sp) : slice).trim();
+  }
+  return out
+    .replace(/[,;:\-–—(·•|]+$/, '')
+    .replace(/\s+(?:y|e|o|u|de|del|al|a|en|con|para|por|sin|sobre|el|la|los|las|un|una|\+\d{1,3})$/i, '')
+    .replace(/\s*[·•|]\s*\d{1,3}$/i, '')
+    .replace(/[,;:\-–—(·•|]+$/, '')
+    .trim();
 }
 
-function formatBulletLine(b, descMax = 52) {
+function formatBulletLine(b, descMax = 76) {
   const t = String(b?.title || '').trim();
   const desc = clampText(b?.desc || '', descMax);
   if (!desc) return esc(t);
@@ -42,10 +53,20 @@ function formatBulletLine(b, descMax = 52) {
 }
 
 function fitFontSize(text, basePx, minPx, thresholdChars = 14) {
-  const len = String(text || '').trim().length;
-  if (len <= thresholdChars) return basePx;
-  const ratio = thresholdChars / len;
-  return Math.max(minPx, Math.round(basePx * Math.pow(ratio, 0.78)));
+  const clean = String(text || '').trim();
+  const len = clean.length;
+  const longestWord = clean.split(/\s+/).reduce((m, w) => Math.max(m, w.length), 0);
+  let size = basePx;
+  if (len > thresholdChars) {
+    const ratio = thresholdChars / len;
+    size = Math.round(basePx * Math.pow(ratio, 0.78));
+  }
+  const maxWordSafe = Math.max(9, Math.round(thresholdChars * 0.82));
+  if (longestWord > maxWordSafe) {
+    const wordFit = Math.round(basePx * (maxWordSafe / longestWord));
+    size = Math.min(size, wordFit);
+  }
+  return Math.max(minPx, size);
 }
 
 function splitThreeWords(headline, accent, fallbackA = 'CREA', fallbackB = 'TU', fallbackC = 'MARCA') {
@@ -80,15 +101,27 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
   const whatsapp = clampText(cleanPublicWhatsapp(brand?.whatsapp || ''), 22);
   const realWebsite = cleanPublicWebsite(topic?.ctaUrl || productOfTheDay?.ctaUrl || brand?.website || brand?.deepProfile?.discoveredWebsite || '');
   const website = realWebsite || igHandle || whatsapp || brandName;
-  const price = clampText(productOfTheDay?.price || topic?.productPrice || '', 24);
+  const price = clampText(productOfTheDay?.price || topic?.productPrice || '', 42);
+  const priceShort = clampText(
+    price.replace(/\s*cat[aá]logo\s*\/.*$/i, '').replace(/\s*p[aá]gina\s+individual/i, '').trim() || price,
+    24
+  );
 
   const productName = clampText(
     productOfTheDay?.name || topic?.productName || customTopic || topic?.headline || brandName,
-    40
+    42
   );
 
   let headline = stripEmojis(topic?.headline || customTopic || productOfTheDay?.name || brandName);
   let accent = stripEmojis(topic?.accent || '');
+
+  if (customTopic && headline.length > 34) {
+    const sepMatch = headline.match(/^(.{8,32}?)\s*(?:—|–|:|\||-)\s*(.{6,})$/);
+    if (sepMatch) {
+      headline = sepMatch[1].trim();
+      if (!accent || accent === 'Disponible hoy') accent = sepMatch[2].trim();
+    }
+  }
   if (!accent && headline.includes(' ')) {
     const words = headline.split(/\s+/);
     const splitAt = Math.max(1, Math.ceil(words.length / 2));
@@ -96,7 +129,7 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
     accent = words.slice(splitAt).join(' ');
   }
   headline = clampText(headline, 38);
-  accent = clampText(accent || (price || 'Disponible hoy'), 36);
+  accent = clampText(accent || (priceShort || 'Disponible hoy'), 38);
 
   const tag = clampText(
     topic?.tag || (isStory ? `DESTACADO · ${brandName}` : `OFERTA · ${brandName}`),
@@ -115,7 +148,7 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
     pdfSummary ||
     brand?.deepProfile?.summary ||
     `Descubre ${productName} con atención directa, rápida y profesional en ${brandName}.`,
-    isStory ? 156 : 128
+    isStory ? 160 : 132
   );
 
   const rawCards = Array.isArray(topic?.cards) && topic.cards.length
@@ -124,16 +157,31 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
       ? productOfTheDay.features.map((f, idx) => ({ title: clampText(f, 30), desc: clampText(f, 76), tag: `0${idx + 1}` }))
       : [
           { title: clampText(productName, 28), desc: clampText(detail, 70), tag: '01' },
-          { title: price ? `Valor ${price}` : `Respaldo ${brandName}`, desc: `Atención directa de ${brandName}`, tag: '02' },
+          { title: priceShort ? `Valor ${priceShort}` : `Respaldo ${brandName}`, desc: `Atención directa de ${brandName}`, tag: '02' },
           { title: 'Contacto directo', desc: website, tag: '03' }
         ]);
 
-  const bullets = rawCards.slice(0, 4).map((c) => ({
-    title: clampText(c.title || '', 34),
-    desc: clampText(c.desc || '', 78),
-    tag: clampText(c.tag || '', 12),
-    time: clampText(c.time || 'HOY', 12)
-  }));
+  const detailNorm = detail.toLowerCase();
+  const seenBullets = new Set();
+  const bullets = [];
+  for (const c of rawCards) {
+    const title = clampText(c.title || '', 34);
+    const desc = clampText(c.desc || '', 78);
+    const key = `${title.toLowerCase()}|${desc.toLowerCase()}`;
+    if (!title && !desc) continue;
+    if (seenBullets.has(key)) continue;
+    if (desc && desc.length > 24 && detailNorm.includes(desc.toLowerCase()) && rawCards.length > 2 && bullets.length >= 2) {
+      continue;
+    }
+    seenBullets.add(key);
+    bullets.push({
+      title,
+      desc,
+      tag: clampText(c.tag || '', 12),
+      time: clampText(c.time || 'HOY', 12)
+    });
+    if (bullets.length >= 4) break;
+  }
 
   const realBenefits = Array.isArray(productOfTheDay?.benefits) ? productOfTheDay.benefits.filter(Boolean) : [];
   const realFeatures = Array.isArray(productOfTheDay?.features) ? productOfTheDay.features.filter(Boolean) : [];
@@ -179,6 +227,7 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
     hasRealWebsite: Boolean(realWebsite),
     whatsapp,
     price,
+    priceShort,
     headline,
     accent,
     tag,
@@ -258,6 +307,16 @@ function wrapHtml(d, extraFonts, styles, bodyHtml, extraScripts = '') {
     width: ${d.W}px;
     height: ${d.H}px;
     overflow: hidden;
+  }
+  .canvas * {
+    overflow-wrap: break-word;
+    word-wrap: break-word;
+  }
+  .canvas h1, .canvas h2, .canvas .hero-pill, .canvas .hero-thin, .canvas .emboss-h, .canvas .emboss-a,
+  .canvas .title-top, .canvas .frost-h, .canvas .frost-a, .canvas .title, .canvas .ruby-accent,
+  .canvas .bolt-headline, .canvas .h-black, .canvas .h-grad, .canvas .head-bold, .canvas .head-light,
+  .canvas .big-white, .canvas .big-white-2, .canvas .hero-big, .canvas .hero-acc {
+    text-wrap: balance;
   }
   .layer-3d {
     position: absolute;

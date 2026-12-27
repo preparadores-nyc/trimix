@@ -204,6 +204,13 @@ function resolveLogoSrc(brand) {
   return `${API_BASE}${raw.startsWith('/') ? '' : '/'}${raw}`;
 }
 
+function formatProductWithPrice(p) {
+  if (!p) return '';
+  const name = String(p.name || '').trim();
+  const price = String(p.price || '').trim();
+  return price ? `${name} · ${price}` : name;
+}
+
 function getTodayProductFromBrand(b) {
   const cal = Array.isArray(b?.calendar) ? b.calendar : [];
   if (cal[0]?.product?.name) return cal[0].product;
@@ -211,6 +218,105 @@ function getTodayProductFromBrand(b) {
   if (!prods.length) return null;
   const daySeed = Math.floor(Date.now() / 86400000);
   return prods[Math.abs(daySeed) % prods.length];
+}
+
+function getSelectedTopicMode() {
+  return $('radioModeCustom')?.checked ? 'custom' : 'auto';
+}
+
+function getSelectedCustomScope() {
+  return $('radioScopePerDay')?.checked ? 'per_day' : 'all_days';
+}
+
+function collectPerDayPlannerFromDom() {
+  const out = {};
+  document.querySelectorAll('#perDayPlannerGrid .per-day-row').forEach((row) => {
+    const dayKey = row.dataset.dayKey;
+    const sel = row.querySelector('select');
+    const inp = row.querySelector('input[type="text"]');
+    const productId = sel?.value?.trim() || '';
+    const text = inp?.value?.trim() || '';
+    if (productId) out[dayKey] = { productId, text: '' };
+    else if (text) out[dayKey] = { productId: '', text };
+  });
+  return out;
+}
+
+function syncTopicModePanels() {
+  const mode = getSelectedTopicMode();
+  const scope = getSelectedCustomScope();
+  $('modeCardAuto')?.classList.toggle('selected', mode === 'auto');
+  $('modeCardCustom')?.classList.toggle('selected', mode === 'custom');
+  if ($('panelTopicAuto')) $('panelTopicAuto').style.display = mode === 'auto' ? 'block' : 'none';
+  if ($('panelTopicCustom')) $('panelTopicCustom').style.display = mode === 'custom' ? 'block' : 'none';
+  $('pillScopeAll')?.classList.toggle('active', scope === 'all_days');
+  $('pillScopePerDay')?.classList.toggle('active', scope === 'per_day');
+  if ($('panelCustomAllDays')) $('panelCustomAllDays').style.display = scope === 'all_days' ? 'block' : 'none';
+  if ($('panelCustomPerDay')) $('panelCustomPerDay').style.display = scope === 'per_day' ? 'block' : 'none';
+  updateLaunchSummary();
+}
+
+function syncAnalysisSourcePanels() {
+  const useWeb = Boolean($('chkAnalyzeWeb')?.checked);
+  const usePdf = Boolean($('chkAnalyzePdf')?.checked);
+  $('srcCardWeb')?.classList.toggle('selected', useWeb);
+  $('srcCardPdf')?.classList.toggle('selected', usePdf);
+  if ($('panelAnalyzeWeb')) $('panelAnalyzeWeb').style.display = useWeb ? 'block' : 'none';
+  if ($('panelAnalyzePdf')) $('panelAnalyzePdf').style.display = usePdf ? 'block' : 'none';
+  if ($('btnAnalyze')) {
+    $('btnAnalyze').textContent = (useWeb && usePdf)
+      ? 'Analizar página y PDF con IA'
+      : useWeb
+        ? 'Analizar mi página con IA'
+        : usePdf
+          ? 'Analizar PDF con IA'
+          : 'Selecciona al menos una opción';
+    $('btnAnalyze').disabled = !useWeb && !usePdf;
+  }
+}
+
+function updateVisualProgressCard({ state = 'idle', progress = 0, title = '', detail = '', mode = 'preview', stage = '' } = {}) {
+  const card = $('visualProgressCard');
+  if (!card) return;
+  card.className = `visual-progress-card ${state}`;
+  if ($('vpTitle')) $('vpTitle').textContent = title || 'Listo para crear tus flyers';
+  if ($('jobStatusLine')) $('jobStatusLine').textContent = detail || '';
+  if ($('vpPercent')) $('vpPercent').textContent = `${Math.max(0, Math.min(100, Math.round(Number(progress || 0))))}%`;
+  if ($('vpBarFill')) $('vpBarFill').style.width = `${Math.max(0, Math.min(100, Math.round(Number(progress || 0))))}%`;
+
+  const glyph = card.querySelector('.vp-glyph');
+  if (glyph) {
+    if (state === 'done') glyph.textContent = '✓';
+    else if (state === 'warning') glyph.textContent = '!';
+    else if (state === 'failed') glyph.textContent = '✕';
+    else glyph.textContent = '✦';
+  }
+
+  const pubStep = card.querySelector('[data-vp-step="publish"]');
+  if (pubStep) pubStep.style.display = mode === 'publish' ? 'inline-flex' : 'none';
+
+  const setStep = (key, cls) => {
+    const el = card.querySelector(`[data-vp-step="${key}"]`);
+    if (!el) return;
+    el.classList.remove('active', 'done');
+    if (cls) el.classList.add(cls);
+  };
+
+  if (state === 'idle') {
+    ['stories', 'feed', 'reel', 'publish'].forEach((k) => setStep(k, ''));
+    return;
+  }
+  if (state === 'done') {
+    ['stories', 'feed', 'reel', ...(mode === 'publish' ? ['publish'] : [])].forEach((k) => setStep(k, 'done'));
+    return;
+  }
+  const pct = Number(progress || 0);
+  setStep('stories', pct >= 66 || stage === 'feed' || stage === 'reel' || stage.startsWith('publish') ? 'done' : 'active');
+  setStep('feed', pct >= 82 || stage === 'reel' || stage.startsWith('publish') ? 'done' : (stage === 'feed' ? 'active' : ''));
+  setStep('reel', pct >= 95 || stage.startsWith('publish') ? 'done' : (stage === 'reel' ? 'active' : ''));
+  if (mode === 'publish') {
+    setStep('publish', state === 'warning' ? 'active' : (stage.startsWith('publish') ? 'active' : ''));
+  }
 }
 
 function updateLaunchSummary() {
@@ -222,17 +328,36 @@ function updateLaunchSummary() {
   const channels = selectedChannels().map((c) => (c === 'instagram' ? 'Instagram' : 'Facebook'));
   if ($('sumChannelsName')) $('sumChannelsName').textContent = channels.join(' · ');
 
-  const customTopicVal = ($('customTopicInput')?.value || b.customTopic || '').trim();
-  const focusVal = $('productFocusSelect')?.value || 'auto';
+  const mode = getSelectedTopicMode();
+  const scope = getSelectedCustomScope();
   const prods = Array.isArray(b.products) ? b.products : [];
   let topicLabel = 'Rotación diaria automática';
-  if (customTopicVal) {
-    topicLabel = customTopicVal;
-  } else if (focusVal !== 'auto' && prods[Number(focusVal)]) {
-    topicLabel = prods[Number(focusVal)].name;
+
+  if (mode === 'custom') {
+    if (scope === 'per_day') {
+      const todayDayKey = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date().getDay()];
+      const map = collectPerDayPlannerFromDom();
+      const entry = map[todayDayKey] || b.dailyCustomTopics?.[todayDayKey];
+      if (entry?.productId) {
+        const found = prods.find((p) => p.id === entry.productId);
+        topicLabel = found ? `Hoy: ${formatProductWithPrice(found)}` : 'Personalizado por día';
+      } else if (entry?.text) {
+        topicLabel = `Hoy: ${entry.text}`;
+      } else {
+        topicLabel = 'Personalizado por día';
+      }
+    } else {
+      const customVal = ($('customTopicInput')?.value || b.customTopic || '').trim();
+      topicLabel = customVal ? `Todos los días: ${customVal}` : 'Tema personalizado (escribe arriba)';
+    }
   } else {
-    const todayP = getTodayProductFromBrand(b);
-    if (todayP?.name) topicLabel = `Hoy: ${todayP.name}`;
+    const focusVal = $('productFocusSelect')?.value || 'auto';
+    if (focusVal !== 'auto' && prods[Number(focusVal)]) {
+      topicLabel = formatProductWithPrice(prods[Number(focusVal)]);
+    } else {
+      const todayP = getTodayProductFromBrand(b);
+      if (todayP?.name) topicLabel = `Auto · Hoy: ${formatProductWithPrice(todayP)}`;
+    }
   }
   if ($('sumTopicName')) $('sumTopicName').textContent = topicLabel;
 }
@@ -257,10 +382,10 @@ async function loadMyTemplatesAndAngles(force = false, brandId = null) {
 function sourceLabelSpanish(src) {
   const s = String(src || '').toLowerCase();
   if (s.includes('pdf')) return 'PDF';
-  if (s.includes('playwright')) return 'Playwright';
+  if (s.includes('playwright') || s.includes('web')) return 'Web';
   if (s.includes('manual')) return 'Manual';
   if (s.includes('facebook') || s.includes('instagram') || s.includes('meta')) return 'FB/IG';
-  if (s.includes('web')) return 'Web';
+  if (s.includes('ai')) return 'IA';
   return 'Auto';
 }
 
@@ -441,31 +566,29 @@ function renderDeepProfileBox(b) {
   const prods = Array.isArray(b?.products) ? b.products : [];
 
   if (dp) {
-    const aiTag = dp.aiEngine === 'gemini_ai'
-      ? '✨ IA Gemini'
-      : dp.aiEngine === 'openai_ai'
-        ? '✨ IA OpenAI'
-        : '';
-    const engineLabel = dp.crawlEngine === 'playwright_deep'
-      ? `Playwright (${Number(dp.crawledPagesCount || 1)} pág.)`
+    const aiTag = dp.aiEngine === 'gemini_ai' || dp.aiEngine === 'openai_ai'
+      ? '✨ Analizado con IA'
+      : '';
+    const engineLabel = dp.crawledPagesCount > 0
+      ? `Página analizada (${Number(dp.crawledPagesCount || 1)} pág.)`
       : dp.sources?.includes('facebook_oauth') || dp.sources?.includes('instagram_oauth')
-        ? 'Meta OAuth + Web'
+        ? 'Redes conectadas'
         : 'Perfil analizado';
     const crawledUrls = Array.isArray(dp.crawledUrls) ? dp.crawledUrls : [];
-    const postsTxt = dp.postsAnalyzed ? ` · ${dp.postsAnalyzed} posts FB/IG` : '';
+    const postsTxt = dp.postsAnalyzed ? ` · ${dp.postsAnalyzed} posts` : '';
     const pdfTxt = dp.pdfDocsCount ? ` · ${dp.pdfDocsCount} PDF` : '';
 
     box.style.display = 'block';
     box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-        <strong>Investigación completa de ${escHtml(b.name || 'tu negocio')}</strong>
+        <strong>Resumen de ${escHtml(b.name || 'tu negocio')}</strong>
         <span class="badge ok">${aiTag ? `${escHtml(aiTag)} · ` : ''}${escHtml(engineLabel)}${escHtml(postsTxt)}${escHtml(pdfTxt)} · ${prods.length} productos</span>
       </div>
       <p class="muted-sub" style="margin-top:6px;">${escHtml(dp.summary || '')}</p>
-      ${dp.tone ? `<div style="margin-top:6px;font-size:12px;color:var(--ink-soft);"><strong>Tono detectado:</strong> ${escHtml(dp.tone)}${dp.offers?.length ? ` · <strong>Ofertas:</strong> ${escHtml(dp.offers.slice(0, 3).join(', '))}` : ''}</div>` : ''}
+      ${dp.tone ? `<div style="margin-top:6px;font-size:12px;color:var(--ink-soft);"><strong>Tono detectado:</strong> ${escHtml(dp.tone)}${dp.offers?.length ? ` · <strong>Valores / Ofertas:</strong> ${escHtml(dp.offers.slice(0, 4).join(', '))}` : ''}</div>` : ''}
       ${crawledUrls.length ? `
         <details class="minimal-details" style="margin-top:8px;">
-          <summary>Ver ${crawledUrls.length} URL(s) navegadas por Playwright</summary>
+          <summary>Ver ${crawledUrls.length} enlace(s) analizados</summary>
           <ul>${crawledUrls.map((u) => `<li>${escHtml(u)}</li>`).join('')}</ul>
         </details>
       ` : ''}
@@ -545,16 +668,17 @@ function renderProductCalendarGrid(b) {
   grid.innerHTML = cal.slice(0, 14).map((day) => {
     const ovProdId = overrides[day.date] || '';
     const dayTag = day.isToday ? 'HOY' : day.isTomorrow ? 'MAÑANA' : day.weekday;
+    const prodLabel = day.product ? formatProductWithPrice(day.product) : 'Sin producto';
     return `
       <div class="cal-day-cell ${day.isToday ? 'today' : ''} ${day.isOverride ? 'override' : ''}">
         <div class="cal-day-head">
           <span>${escHtml(dayTag)} · ${escHtml(day.dayLabel)}</span>
           <span>${escHtml(day.scheduledTime || '11:00')}</span>
         </div>
-        <div class="cal-day-prod" title="${escHtml(day.product?.name || '')}">${escHtml(day.product?.name || 'Sin producto')}</div>
+        <div class="cal-day-prod" title="${escHtml(prodLabel)}">${escHtml(prodLabel)}</div>
         <select class="cal-day-select" data-cal-date="${escHtml(day.date)}" aria-label="Producto para ${escHtml(day.date)}">
           <option value="">Auto (secuencia)</option>
-          ${prods.map((p, idx) => `<option value="${escHtml(p.id)}" ${ovProdId === p.id ? 'selected' : ''}>${idx + 1}. ${escHtml(p.name.slice(0, 26))}</option>`).join('')}
+          ${prods.map((p, idx) => `<option value="${escHtml(p.id)}" ${ovProdId === p.id ? 'selected' : ''}>${idx + 1}. ${escHtml(formatProductWithPrice(p).slice(0, 36))}</option>`).join('')}
         </select>
       </div>
     `;
@@ -579,11 +703,98 @@ function renderProductCalendarGrid(b) {
   });
 }
 
+const PLANNER_WEEKDAYS = [
+  { key: 'mon', label: 'Lunes' },
+  { key: 'tue', label: 'Martes' },
+  { key: 'wed', label: 'Miércoles' },
+  { key: 'thu', label: 'Jueves' },
+  { key: 'fri', label: 'Viernes' },
+  { key: 'sat', label: 'Sábado' },
+  { key: 'sun', label: 'Domingo' }
+];
+
+function renderCustomTopicAssistants(b) {
+  const prods = Array.isArray(b?.products) ? b.products : [];
+  const quickWrap = $('customQuickProductsWrap');
+  if (quickWrap) {
+    if (prods.length) {
+      quickWrap.innerHTML = `
+        <span class="field-hint">O elige con 1 clic un producto detectado (con su precio):</span>
+        <div class="chips-flow" style="margin-top:4px;">
+          ${prods.slice(0, 20).map((p) => {
+            const label = formatProductWithPrice(p);
+            return `<button type="button" class="quick-prod-chip" data-pick-custom="${escHtml(label)}">${escHtml(p.name)}${p.price ? ` <em>${escHtml(p.price)}</em>` : ''}</button>`;
+          }).join('')}
+        </div>
+      `;
+      quickWrap.querySelectorAll('[data-pick-custom]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if ($('customTopicInput')) {
+            $('customTopicInput').value = btn.dataset.pickCustom;
+            updateLaunchSummary();
+          }
+        });
+      });
+    } else {
+      quickWrap.innerHTML = '<span class="field-hint">Cuando analices tu página o subas un PDF en el Paso 2, aquí aparecerán tus productos con sus precios listos para elegir.</span>';
+    }
+  }
+
+  const perDayGrid = $('perDayPlannerGrid');
+  if (perDayGrid) {
+    const savedMap = (b?.dailyCustomTopics && typeof b.dailyCustomTopics === 'object') ? b.dailyCustomTopics : {};
+    const todayKey = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date().getDay()];
+    perDayGrid.innerHTML = PLANNER_WEEKDAYS.map((day) => {
+      const entry = savedMap[day.key] || {};
+      const selId = typeof entry === 'object' ? (entry.productId || '') : '';
+      const txtVal = typeof entry === 'string' ? entry : (entry.text || '');
+      const isToday = day.key === todayKey;
+      return `
+        <div class="per-day-row ${isToday ? 'is-today' : ''}" data-day-key="${day.key}">
+          <div class="per-day-label">${escHtml(day.label)}${isToday ? ' · Hoy' : ''}</div>
+          <select class="per-day-prod-sel" aria-label="Producto para ${day.label}">
+            <option value="">Escribir tema libre →</option>
+            ${prods.map((p) => `<option value="${escHtml(p.id)}" ${selId === p.id ? 'selected' : ''}>${escHtml(formatProductWithPrice(p))}</option>`).join('')}
+          </select>
+          <input type="text" class="per-day-text-inp" value="${escHtml(txtVal)}" placeholder="${selId ? 'Usando producto seleccionado' : 'Ej: Promo del día o producto + precio...'}" ${selId ? 'disabled' : ''} />
+        </div>
+      `;
+    }).join('');
+
+    perDayGrid.querySelectorAll('.per-day-row').forEach((row) => {
+      const sel = row.querySelector('.per-day-prod-sel');
+      const inp = row.querySelector('.per-day-text-inp');
+      sel?.addEventListener('change', () => {
+        if (sel.value) {
+          inp.value = '';
+          inp.disabled = true;
+          inp.placeholder = 'Usando producto seleccionado';
+        } else {
+          inp.disabled = false;
+          inp.placeholder = 'Ej: Promo del día o producto + precio...';
+        }
+        updateLaunchSummary();
+      });
+      inp?.addEventListener('input', () => {
+        if (inp.value.trim() && sel) sel.value = '';
+        updateLaunchSummary();
+      });
+    });
+  }
+}
+
 function renderContentAndTopicTab(b) {
   if (!b) return;
   const grid = $('contentAnglesGrid');
   const rotBox = $('dailyRotationBox');
   const sel = $('productFocusSelect');
+
+  const topicMode = b.topicMode === 'custom' ? 'custom' : 'auto';
+  const customScope = b.customScope === 'per_day' ? 'per_day' : 'all_days';
+  if ($('radioModeAuto')) $('radioModeAuto').checked = topicMode === 'auto';
+  if ($('radioModeCustom')) $('radioModeCustom').checked = topicMode === 'custom';
+  if ($('radioScopeAll')) $('radioScopeAll').checked = customScope === 'all_days';
+  if ($('radioScopePerDay')) $('radioScopePerDay').checked = customScope === 'per_day';
 
   if ($('customTopicInput')) $('customTopicInput').value = b.customTopic || '';
   if ($('contentCustomPrompt')) $('contentCustomPrompt').value = b.contentCustomPrompt || '';
@@ -617,7 +828,6 @@ function renderContentAndTopicTab(b) {
   const disabledSet = new Set(Array.isArray(b.calendarConfig?.disabledProductIds) ? b.calendarConfig.disabledProductIds : []);
   const todayProd = getTodayProductFromBrand(b);
 
-  // Mapa rápido del próximo día en que sale cada producto en el calendario
   const nextDateByProdId = new Map();
   for (const day of cal) {
     if (day?.product?.id && !nextDateByProdId.has(day.product.id)) {
@@ -628,16 +838,19 @@ function renderContentAndTopicTab(b) {
   if (sel) {
     const prevVal = sel.value || 'auto';
     sel.innerHTML = [
-      `<option value="auto">Automático — hoy: ${escHtml(todayProd?.name || 'rotación diaria')}</option>`,
-      ...prods.map((p, i) => `<option value="${i}">${i + 1}. ${escHtml(p.name)}${p.price ? ` (${escHtml(p.price)})` : ''}</option>`)
+      `<option value="auto">Automático — hoy: ${escHtml(todayProd ? formatProductWithPrice(todayProd) : 'rotación diaria')}</option>`,
+      ...prods.map((p, i) => `<option value="${i}">${i + 1}. ${escHtml(formatProductWithPrice(p))}</option>`)
     ].join('');
     if ([...sel.options].some((o) => o.value === prevVal)) sel.value = prevVal;
     else sel.value = 'auto';
   }
 
+  renderCustomTopicAssistants(b);
+  syncTopicModePanels();
+
   if (rotBox) {
     if (!prods.length) {
-      rotBox.innerHTML = '<p class="muted-sub">Aún no hay productos cargados en esta página. Investiga tu página con Playwright o sube un PDF en el Paso 2, o agrega uno manualmente abajo.</p>';
+      rotBox.innerHTML = '<p class="muted-sub">Aún no hay productos cargados en esta página. Analiza tu página o sube un PDF en el Paso 2, o agrega uno manualmente abajo.</p>';
     } else {
       rotBox.innerHTML = prods.map((p, i) => {
         const isPaused = disabledSet.has(p.id);
@@ -875,20 +1088,25 @@ async function loadActiveBrandJobs(brandId) {
     if (histSec) histSec.style.display = 'none';
     if ($('previewGrid')) $('previewGrid').innerHTML = '';
     if ($('captionPreviewWrap')) $('captionPreviewWrap').style.display = 'none';
-    if ($('jobStatusLine')) $('jobStatusLine').textContent = 'Aún no hay flyers generados para esta página. Genera tu primera vista previa arriba.';
-    if ($('consoleBox')) $('consoleBox').textContent = 'El progreso en tiempo real aparecerá aquí...';
+    updateVisualProgressCard({
+      state: 'idle',
+      progress: 0,
+      title: 'Listo para crear tus flyers',
+      detail: 'Aún no hay flyers generados para esta página. Pulsa "Generar vista previa" para comenzar.'
+    });
     return;
   }
 
   // Mostrar el último lote de ESTA página (nunca mezclado con otras páginas)
   const latest = withManifest[0];
   renderBatchPreviews(latest);
-  if ($('jobStatusLine')) {
-    $('jobStatusLine').textContent = `Último lote de esta página (${new Date(latest.createdAt).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })}).`;
-  }
-  if ($('consoleBox') && Array.isArray(latest.logs) && latest.logs.length) {
-    $('consoleBox').innerHTML = latest.logs.map((l) => `<div>${escHtml(l)}</div>`).join('');
-  }
+  updateVisualProgressCard({
+    state: latest.status === 'failed' ? 'failed' : latest.status === 'completed_with_warnings' ? 'warning' : 'done',
+    progress: 100,
+    mode: latest.mode || 'preview',
+    title: latest.stageTitle || 'Último lote listo',
+    detail: latest.stageDetail || `Creado el ${new Date(latest.createdAt).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' })}.`
+  });
 
   if (histSec && histBox) {
     histSec.style.display = 'block';
@@ -932,6 +1150,12 @@ async function switchActiveBrand(newBrandId) {
 $('btnUseAiAuto')?.addEventListener('click', () => saveBrandStyleSelection('ai-auto'));
 $('customTopicInput')?.addEventListener('input', updateLaunchSummary);
 $('productFocusSelect')?.addEventListener('change', updateLaunchSummary);
+['radioModeAuto', 'radioModeCustom', 'radioScopeAll', 'radioScopePerDay'].forEach((id) => {
+  $(id)?.addEventListener('change', syncTopicModePanels);
+});
+['chkAnalyzeWeb', 'chkAnalyzePdf'].forEach((id) => {
+  $(id)?.addEventListener('change', syncAnalysisSourcePanels);
+});
 
 // =========================================================================
 // SESIÓN Y MARCAS
@@ -1008,8 +1232,11 @@ async function refreshSessionAndBrands() {
     if ($('mName')) $('mName').value = (b.name && b.name !== 'Tu Marca Aquí') ? b.name : '';
     if ($('mWeb')) $('mWeb').value = (b.website && b.website !== 'tumarca.cl') ? b.website : '';
     if ($('mWa')) $('mWa').value = (b.whatsapp && b.whatsapp !== '+56 9 0000 0000') ? b.whatsapp : '';
-    if ($('anSource')) $('anSource').value = (b.website && b.website !== 'tumarca.cl') ? b.website : '';
+    if ($('anSource')) $('anSource').value = b.analysisSourceUrl || ((b.website && b.website !== 'tumarca.cl') ? b.website : '');
     if ($('anWa')) $('anWa').value = (b.whatsapp && b.whatsapp !== '+56 9 0000 0000') ? b.whatsapp : '';
+    if ($('chkAnalyzeWeb')) $('chkAnalyzeWeb').checked = b.analysisOptions?.useWeb !== false;
+    if ($('chkAnalyzePdf')) $('chkAnalyzePdf').checked = b.analysisOptions?.usePdf !== false;
+    syncAnalysisSourcePanels();
     if ($('schedEnabled')) $('schedEnabled').value = String(Boolean(b.schedule?.enabled));
     if ($('schedTime')) $('schedTime').value = b.schedule?.time || '11:00';
     if ($('schedBrandTitle')) $('schedBrandTitle').textContent = `Publicación automática diaria · ${b.name || 'Esta página'}`;
@@ -1154,20 +1381,28 @@ $('btnSaveContentStrategy')?.addEventListener('click', async () => {
     $('contentStrategyMsg').textContent = 'Selecciona al menos un enfoque de contenido.';
     return;
   }
+  const topicMode = getSelectedTopicMode();
+  const customScope = getSelectedCustomScope();
   const customTopic = $('customTopicInput')?.value?.trim() || '';
+  const dailyCustomTopics = collectPerDayPlannerFromDom();
   try {
     await api('/api/brands', {
       method: 'POST',
       body: JSON.stringify({
         id: activeBrandId,
+        topicMode,
+        customScope,
         customTopic,
+        dailyCustomTopics,
         contentAngles: checked,
         contentCustomPrompt: $('contentCustomPrompt')?.value?.trim() || ''
       })
     });
-    $('contentStrategyMsg').textContent = customTopic
-      ? `Tema guardado: "${customTopic}".`
-      : 'Configuración guardada (rotación diaria automática).';
+    $('contentStrategyMsg').textContent = topicMode === 'auto'
+      ? 'Modo automático guardado: tus productos rotarán día a día.'
+      : customScope === 'per_day'
+        ? 'Planificación diaria guardada para esta página.'
+        : (customTopic ? `Tema diario guardado: "${customTopic}".` : 'Configuración guardada.');
     await refreshSessionAndBrands();
   } catch (err) {
     $('contentStrategyMsg').textContent = err.message;
@@ -1515,39 +1750,69 @@ document.querySelectorAll('.btn-direct-connect').forEach((btn) => {
   });
 });
 
-// Analizar negocio en profundidad con IA + Playwright + Meta OAuth + PDFs de esta página
+// Analizar negocio con IA usando las fuentes elegidas (página web/redes, PDF, o ambas)
 $('btnAnalyze')?.addEventListener('click', async () => {
+  const useWeb = Boolean($('chkAnalyzeWeb')?.checked);
+  const usePdf = Boolean($('chkAnalyzePdf')?.checked);
+  if (!useWeb && !usePdf) {
+    $('analyzeResult').textContent = 'Activa al menos una opción: analizar tu página o subir un PDF.';
+    return;
+  }
+
   $('btnAnalyze').disabled = true;
-  $('analyzeResult').textContent = 'Analizando tu página con IA (Playwright + Meta OAuth + PDFs de esta página)...';
   try {
-    const typedName = $('mName')?.value?.trim() || '';
-    const typedSource = $('anSource')?.value?.trim() || $('mWeb')?.value?.trim() || '';
-    const typedWa = $('anWa')?.value?.trim() || $('mWa')?.value?.trim() || '';
-    const res = await api('/api/analyzer', {
-      method: 'POST',
-      body: JSON.stringify({
-        brandId: activeBrandId,
-        platform: $('anPlatform')?.value || 'instagram',
-        sourceUrl: typedSource,
-        handle: typedSource,
-        businessName: (typedName && typedName !== 'Tu Marca Aquí') ? typedName : '',
-        whatsapp: typedWa
-      })
-    });
-    const prodsCount = Number(res.analyzed?.products?.length || 0);
-    const crawled = Number(res.analyzed?.deepProfile?.crawledPagesCount || 0);
-    const viaPw = res.analyzed?.deepProfile?.crawlEngine === 'playwright_deep';
-    const aiUsed = res.analyzed?.deepProfile?.aiEngine === 'gemini_ai' || res.analyzed?.deepProfile?.aiEngine === 'openai_ai';
-    $('analyzeResult').textContent = `Análisis completo${aiUsed ? ' con IA' : ''}${viaPw ? ` (${crawled} pág. Playwright)` : ''} · ${prodsCount} productos detectados.`;
+    // 1) Si el usuario marcó PDF y seleccionó un archivo nuevo en el selector, subirlo y analizarlo primero para ESTA página
+    const pendingPdf = usePdf ? $('brandPdfFile')?.files?.[0] : null;
+    let pdfSummaryNote = '';
+    if (pendingPdf) {
+      $('analyzeResult').textContent = 'Subiendo y analizando tu PDF con IA para esta página...';
+      const fd = new FormData();
+      fd.append('pdf', pendingPdf);
+      const pdfRes = await api(`/api/brands/${encodeURIComponent(activeBrandId)}/pdf`, { method: 'POST', body: fd });
+      if ($('brandPdfFile')) $('brandPdfFile').value = '';
+      pdfSummaryNote = `PDF "${pdfRes.doc.fileName}" guardado (${pdfRes.doc.productsCount} productos)`;
+      if ($('brandPdfMsg')) $('brandPdfMsg').textContent = `${pdfSummaryNote} exclusivamente en esta página.`;
+    }
+
+    // 2) Si marcó analizar su página (o quiere consolidar con los PDFs guardados), ejecutar el analizador IA
+    const activeB = getActiveBrandObj();
+    const hasSavedPdfs = Boolean(pendingPdf || (Array.isArray(activeB?.businessDocs) && activeB.businessDocs.length));
+    if (useWeb || hasSavedPdfs) {
+      $('analyzeResult').textContent = useWeb
+        ? 'Analizando tu página y consolidando tus productos con IA...'
+        : 'Analizando la base de conocimiento PDF de esta página con IA...';
+      const typedName = $('mName')?.value?.trim() || '';
+      const typedSource = $('anSource')?.value?.trim() || $('mWeb')?.value?.trim() || '';
+      const typedWa = $('anWa')?.value?.trim() || $('mWa')?.value?.trim() || '';
+      const res = await api('/api/analyzer', {
+        method: 'POST',
+        body: JSON.stringify({
+          brandId: activeBrandId,
+          useWeb,
+          usePdf,
+          platform: $('anPlatform')?.value || 'instagram',
+          sourceUrl: useWeb ? typedSource : '',
+          handle: useWeb ? typedSource : '',
+          businessName: (typedName && typedName !== 'Tu Marca Aquí') ? typedName : '',
+          whatsapp: typedWa
+        })
+      });
+      const prodsCount = Number(res.analyzed?.products?.length || 0);
+      const aiUsed = res.analyzed?.deepProfile?.aiEngine === 'gemini_ai' || res.analyzed?.deepProfile?.aiEngine === 'openai_ai';
+      $('analyzeResult').textContent = `¡Análisis completado${aiUsed ? ' con IA' : ''}! ${prodsCount} productos listos para esta página.`;
+    } else if (!pdfSummaryNote) {
+      $('analyzeResult').textContent = 'Selecciona un archivo PDF para subirlo a esta página.';
+    }
     await refreshSessionAndBrands();
   } catch (err) {
     $('analyzeResult').textContent = err.message;
   } finally {
     $('btnAnalyze').disabled = false;
+    syncAnalysisSourcePanels();
   }
 });
 
-// Identidad y logo
+// Identidad, enlaces y logo guardados exclusivamente en esta página
 $('btnSaveBrand')?.addEventListener('click', async () => {
   try {
     await api('/api/brands', {
@@ -1556,7 +1821,12 @@ $('btnSaveBrand')?.addEventListener('click', async () => {
         id: activeBrandId,
         name: $('mName')?.value?.trim() || '',
         website: $('mWeb')?.value?.trim() || '',
-        whatsapp: $('mWa')?.value?.trim() || ''
+        whatsapp: $('mWa')?.value?.trim() || '',
+        analysisSourceUrl: $('anSource')?.value?.trim() || $('mWeb')?.value?.trim() || '',
+        analysisOptions: {
+          useWeb: Boolean($('chkAnalyzeWeb')?.checked),
+          usePdf: Boolean($('chkAnalyzePdf')?.checked)
+        }
       })
     });
     const f = $('mLogoFile')?.files?.[0];
@@ -1565,7 +1835,7 @@ $('btnSaveBrand')?.addEventListener('click', async () => {
       fd.append('logo', f);
       await api(`/api/brands/${activeBrandId}/logo`, { method: 'POST', body: fd });
     }
-    $('brandMsg').textContent = 'Identidad actualizada.';
+    $('brandMsg').textContent = 'Identidad y datos guardados en esta página.';
     await refreshSessionAndBrands();
   } catch (err) {
     $('brandMsg').textContent = err.message;
@@ -1581,10 +1851,11 @@ function renderBatchPreviews(job) {
     $('captionPreviewText').textContent = m.caption;
     if ($('captionProductBadge')) {
       const fp = m.featuredProduct;
+      const fpLabel = fp ? formatProductWithPrice(fp) : '';
       $('captionProductBadge').textContent = fp?.isCustomTopic
-        ? `Tema: ${fp.name}`
+        ? `${fpLabel}`
         : fp
-          ? `Producto de hoy: ${fp.name}${fp.nextProductName ? ` · Mañana: ${fp.nextProductName}` : ''}`
+          ? `${fpLabel}${fp.nextProductName ? ` · Próximo: ${fp.nextProductName}` : ''}`
           : '';
     }
   }
@@ -1620,17 +1891,32 @@ async function pollJob(jobId) {
   clearTimeout(pollTimer);
   try {
     const { job } = await api(`/api/jobs/${jobId}`);
-    $('consoleBox').innerHTML = (job.logs || []).map((l) => `<div>${escHtml(l)}</div>`).join('');
-    $('consoleBox').scrollTop = $('consoleBox').scrollHeight;
-    $('jobStatusLine').textContent = job.status === 'completed'
-      ? 'Lote generado en alta definición.'
-      : job.status === 'failed'
-        ? 'No se pudo completar la generación.'
-        : `Renderizando flyers y video Reel (${job.status})...`;
+    const isRunning = job.status === 'running' || job.status === 'waiting_2fa';
+    const cardState = job.status === 'completed'
+      ? 'done'
+      : job.status === 'completed_with_warnings'
+        ? 'warning'
+        : job.status === 'failed'
+          ? 'failed'
+          : 'running';
+
+    updateVisualProgressCard({
+      state: cardState,
+      progress: job.progress ?? (isRunning ? 40 : 100),
+      mode: job.mode || 'preview',
+      stage: job.stage || '',
+      title: job.stageTitle || (cardState === 'done'
+        ? (job.mode === 'publish' ? '¡Publicado con éxito!' : '¡Tus flyers se crearon con éxito!')
+        : cardState === 'failed'
+          ? 'No se pudo completar el proceso'
+          : (job.mode === 'publish' ? 'Creando y publicando tus flyers...' : 'Creando tus flyers...')),
+      detail: job.stageDetail || job.errorFriendly || 'Procesando tu lote en alta definición...'
+    });
+
     if (job.manifest) renderBatchPreviews(job);
     $('twoFaModal').classList.toggle('open', job.status === 'waiting_2fa');
-    if (job.status === 'running' || job.status === 'waiting_2fa') {
-      pollTimer = setTimeout(() => pollJob(jobId), 2200);
+    if (isRunning) {
+      pollTimer = setTimeout(() => pollJob(jobId), 1800);
     } else {
       $('btnPreview').disabled = false;
       $('btnPublish').disabled = false;
@@ -1644,34 +1930,51 @@ async function pollJob(jobId) {
 
 async function launchJob(mode) {
   const targets = selectedChannels();
+  const topicMode = getSelectedTopicMode();
+  const customScope = getSelectedCustomScope();
   const customTopic = $('customTopicInput')?.value?.trim() || '';
+  const dailyCustomTopics = collectPerDayPlannerFromDom();
   const focusVal = $('productFocusSelect')?.value;
-  const productIndex = (!customTopic && focusVal && focusVal !== 'auto' && !Number.isNaN(Number(focusVal))) ? Number(focusVal) : null;
+  const productIndex = (topicMode === 'auto' && focusVal && focusVal !== 'auto' && !Number.isNaN(Number(focusVal))) ? Number(focusVal) : null;
 
   $('btnPreview').disabled = true;
   $('btnPublish').disabled = true;
-  $('consoleBox').textContent = 'Sincronizando datos de tu página y renderizando tus 3 Historias, 1 Flyer Feed y Video Reel...';
+  updateVisualProgressCard({
+    state: 'running',
+    progress: 10,
+    mode,
+    stage: 'preparing',
+    title: mode === 'publish' ? 'Preparando creación y publicación...' : 'Creando tus flyers...',
+    detail: 'Adaptando el mensaje, los precios y el diseño visual de tu página.'
+  });
+
   try {
-    // Auto-guardar cambios pendientes de Identidad (Paso 2) o Enfoque/Tema (Paso 3) antes de generar
+    // Auto-guardar cambios pendientes de Paso 2 (Identidad/links) y Paso 3 (Modo/tema/enfoque) para ESTA página
     const b = getActiveBrandObj();
     if (b) {
       const mNameVal = $('mName')?.value?.trim() || '';
       const mWebVal = $('mWeb')?.value?.trim() || '';
       const mWaVal = $('mWa')?.value?.trim() || '';
+      const anSourceVal = $('anSource')?.value?.trim() || '';
       const promptVal = $('contentCustomPrompt')?.value?.trim() || '';
       const checkedAngles = [...document.querySelectorAll('#contentAnglesGrid input[type="checkbox"]:checked')].map((i) => i.value);
-      const patch = {};
+      const patch = {
+        topicMode,
+        customScope,
+        customTopic,
+        dailyCustomTopics,
+        analysisSourceUrl: anSourceVal || b.analysisSourceUrl || '',
+        analysisOptions: {
+          useWeb: Boolean($('chkAnalyzeWeb')?.checked),
+          usePdf: Boolean($('chkAnalyzePdf')?.checked)
+        }
+      };
       if (mNameVal && mNameVal !== b.name) patch.name = mNameVal;
       if (mWebVal !== (b.website || '')) patch.website = mWebVal;
       if (mWaVal !== (b.whatsapp || '')) patch.whatsapp = mWaVal;
-      if (customTopic !== (b.customTopic || '')) patch.customTopic = customTopic;
       if (promptVal !== (b.contentCustomPrompt || '')) patch.contentCustomPrompt = promptVal;
-      if (checkedAngles.length && JSON.stringify(checkedAngles) !== JSON.stringify(b.contentAngles || [])) {
-        patch.contentAngles = checkedAngles;
-      }
-      if (Object.keys(patch).length) {
-        await api('/api/brands', { method: 'POST', body: JSON.stringify({ id: activeBrandId, ...patch }) }).catch(() => {});
-      }
+      if (checkedAngles.length) patch.contentAngles = checkedAngles;
+      await api('/api/brands', { method: 'POST', body: JSON.stringify({ id: activeBrandId, ...patch }) }).catch(() => {});
     }
 
     const { job } = await api('/api/jobs/run', {
@@ -1680,14 +1983,20 @@ async function launchJob(mode) {
         brandId: activeBrandId,
         mode,
         targets,
-        customTopic,
+        ...(topicMode === 'custom' && customScope === 'all_days' && customTopic ? { customTopic } : {}),
         ...(productIndex !== null ? { productIndex } : {})
       })
     });
     currentJobId = job.id;
     pollJob(job.id);
   } catch (err) {
-    $('consoleBox').textContent = err.message;
+    updateVisualProgressCard({
+      state: 'failed',
+      progress: 100,
+      mode,
+      title: mode === 'publish' ? 'No se pudo iniciar la publicación' : 'No se pudieron crear los flyers',
+      detail: err.message
+    });
     $('btnPreview').disabled = false;
     $('btnPublish').disabled = false;
     if (err.recommendedPlan) {

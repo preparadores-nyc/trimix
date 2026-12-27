@@ -811,6 +811,317 @@ input:focus, select:focus, textarea:focus {
 /* ========================================================================= */
 /* STEP 2 & 3: INSIGHTS, PRODUCTS & CONTENT ANGLES                           */
 /* ========================================================================= */
+/* ========================================================================= */
+/* STEP 2 & 3: MULTI-SOURCE CARDS, EXCLUSIVE TOPIC MODES & PER-DAY PLANNER   */
+/* ========================================================================= */
+.source-choice-grid,
+.mode-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 680px) {
+  .source-choice-grid, .mode-choice-grid { grid-template-columns: 1fr; }
+}
+.source-choice-card,
+.mode-choice-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--surface-tint);
+  border: 1.5px solid transparent;
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+.source-choice-card:hover,
+.mode-choice-card:hover { background: var(--surface-hover); }
+.source-choice-card.selected,
+.mode-choice-card.selected {
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.09) 0%, rgba(139, 92, 246, 0.06) 100%);
+  border-color: rgba(236, 72, 153, 0.45);
+}
+.source-choice-card input,
+.mode-choice-card input {
+  margin-top: 3px;
+  accent-color: var(--pink);
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+.source-choice-card strong,
+.mode-choice-card strong { display: block; font-size: 14px; font-weight: 700; color: var(--ink); }
+.source-choice-card span,
+.mode-choice-card span { display: block; font-size: 12.5px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
+
+.source-subpanel {
+  margin-top: 16px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.024);
+}
+.topic-mode-panel {
+  margin-top: 22px;
+}
+
+.subscope-bar {
+  display: inline-flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 5px;
+  border-radius: 12px;
+  background: var(--surface-tint);
+}
+.subscope-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  transition: background .14s ease, color .14s ease, box-shadow .14s ease;
+}
+.subscope-pill input { display: none; }
+.subscope-pill.active {
+  background: #ffffff;
+  color: var(--pink-deep);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
+
+.quick-products-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.quick-prod-chip {
+  border: none;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: var(--surface-tint);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background .14s ease, color .14s ease, transform .12s ease;
+}
+.quick-prod-chip:hover {
+  background: var(--pink-wash);
+  color: var(--pink-deep);
+  transform: translateY(-1px);
+}
+.quick-prod-chip em {
+  font-style: normal;
+  color: var(--pink-deep);
+  margin-left: 4px;
+}
+
+.per-day-planner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.per-day-row {
+  display: grid;
+  grid-template-columns: 112px 1fr 1.2fr;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-tint);
+}
+@media (max-width: 720px) {
+  .per-day-row { grid-template-columns: 1fr; }
+}
+.per-day-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.per-day-row.is-today {
+  background: linear-gradient(90deg, rgba(236, 72, 153, 0.1) 0%, rgba(139, 92, 246, 0.05) 100%);
+}
+.per-day-row.is-today .per-day-label { color: var(--pink-deep); }
+
+/* ========================================================================= */
+/* STEP 5: BEAUTIFUL ANIMATED VISUAL PROGRESS CARD (NO BLACK CONSOLE)        */
+/* ========================================================================= */
+.visual-progress-card {
+  margin-top: 24px;
+  padding: 22px 24px;
+  border-radius: 18px;
+  background: linear-gradient(145deg, #ffffff 0%, #fdf4fa 100%);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.06);
+  border: 1px solid rgba(236, 72, 153, 0.14);
+  transition: background .25s ease, border-color .25s ease;
+}
+.visual-progress-card.running {
+  background: linear-gradient(135deg, #fff5fb 0%, #f5f3ff 100%);
+  border-color: rgba(236, 72, 153, 0.34);
+}
+.visual-progress-card.done {
+  background: linear-gradient(135deg, #f0fdf4 0%, #ecfeff 100%);
+  border-color: rgba(22, 163, 74, 0.28);
+}
+.visual-progress-card.warning {
+  background: linear-gradient(135deg, #fffbeb 0%, #fff7ed 100%);
+  border-color: rgba(217, 119, 6, 0.3);
+}
+.visual-progress-card.failed {
+  background: linear-gradient(135deg, #fef2f2 0%, #fff1f2 100%);
+  border-color: rgba(220, 38, 38, 0.3);
+}
+.vp-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.vp-orb {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--grad-brand);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 10px 24px rgba(236, 72, 153, 0.28);
+}
+.visual-progress-card.done .vp-orb {
+  background: linear-gradient(135deg, #16a34a, #0ea5e9);
+  box-shadow: 0 10px 24px rgba(22, 163, 74, 0.28);
+}
+.visual-progress-card.warning .vp-orb {
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  box-shadow: 0 10px 24px rgba(245, 158, 11, 0.28);
+}
+.visual-progress-card.failed .vp-orb {
+  background: linear-gradient(135deg, #dc2626, #e11d48);
+  box-shadow: 0 10px 24px rgba(220, 38, 38, 0.28);
+}
+.vp-glyph {
+  font-size: 22px;
+  font-weight: 800;
+  position: relative;
+  z-index: 2;
+}
+.vp-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 20px;
+  border: 2.5px solid transparent;
+  pointer-events: none;
+}
+.visual-progress-card.running .vp-ring {
+  border-top-color: #ec4899;
+  border-right-color: #8b5cf6;
+  animation: vpSpin 1.15s linear infinite;
+}
+.visual-progress-card.running .vp-glyph {
+  animation: vpPulse 1.4s ease-in-out infinite;
+}
+@keyframes vpSpin {
+  to { transform: rotate(360deg); }
+}
+@keyframes vpPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.18); opacity: 0.8; }
+}
+.vp-text {
+  flex: 1;
+  min-width: 0;
+}
+.vp-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.vp-title-row strong {
+  font-family: var(--font-display);
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.vp-percent {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--pink-deep);
+  background: rgba(236, 72, 153, 0.1);
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.visual-progress-card.done .vp-percent { color: #15803d; background: rgba(22, 163, 74, 0.14); }
+.visual-progress-card.failed .vp-percent { color: #b91c1c; background: rgba(220, 38, 38, 0.14); }
+.vp-sub {
+  margin-top: 4px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+.vp-bar-track {
+  margin-top: 16px;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.08);
+  overflow: hidden;
+  position: relative;
+}
+.vp-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ec4899 0%, #8b5cf6 55%, #06b6d4 100%);
+  background-size: 200% 100%;
+  transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.visual-progress-card.running .vp-bar-fill {
+  animation: vpShimmer 1.6s linear infinite;
+}
+.visual-progress-card.done .vp-bar-fill {
+  background: linear-gradient(90deg, #16a34a 0%, #10b981 100%);
+}
+.visual-progress-card.warning .vp-bar-fill {
+  background: linear-gradient(90deg, #f59e0b 0%, #ea580c 100%);
+}
+.visual-progress-card.failed .vp-bar-fill {
+  background: linear-gradient(90deg, #ef4444 0%, #dc2626 100%);
+}
+@keyframes vpShimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+.vp-steps-row {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.vp-step {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.05);
+  color: var(--muted);
+  transition: background .2s ease, color .2s ease;
+}
+.vp-step.active {
+  background: var(--pink-wash);
+  color: var(--pink-deep);
+}
+.vp-step.done {
+  background: #dcfce7;
+  color: #166534;
+}
+
 .insight-strip {
   margin-top: 22px;
   padding: 16px 18px;

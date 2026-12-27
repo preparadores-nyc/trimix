@@ -19,8 +19,9 @@ const {
 /* 13) SUPER SALE LIGHTNING (Referencia exacta: flyer super sale.png)        */
 /* ========================================================================= */
 function renderSuperSale(d) {
-  const hSize = fitFontSize(d.headline, 138, 72, 8);
-  const aSize = fitFontSize(d.accent, 138, 72, 8);
+  const hSize = fitFontSize(d.headline, 124, 52, 9);
+  const aSize = fitFontSize(d.accent, 112, 46, 10);
+  const pSize = fitFontSize(d.price || d.cta, 52, 28, 14);
 
   const styles = `
     .canvas {
@@ -34,9 +35,9 @@ function renderSuperSale(d) {
       background: repeating-conic-gradient(from 0deg, rgba(255,255,255,0.22) 0deg 8deg, transparent 8deg 20deg);
     }
     .bolt-frame { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
-    .props-layer { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+    .props-layer { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
     .sale-core {
-      position: relative; z-index: 4;
+      position: relative; z-index: 6;
       width: 920px; display: flex; flex-direction: column; align-items: center; text-align: center;
     }
     .top-kicker {
@@ -49,21 +50,22 @@ function renderSuperSale(d) {
       position: relative;
       background: linear-gradient(95deg, #ffa800 0%, #ff7b00 58%, #f95700 100%);
       transform: skewX(-10deg) rotate(-1.5deg);
-      padding: 12px 58px;
+      padding: 12px 46px;
+      max-width: 880px;
       box-shadow: 0 24px 48px rgba(15, 2, 42, 0.52), inset 0 3px 0 rgba(255, 232, 160, 0.65);
     }
-    .ribbon-1 { margin-right: 42px; }
-    .ribbon-2 { margin-top: 22px; margin-left: 52px; }
-    .ribbon-3 { margin-top: 26px; padding: 14px 52px; }
+    .ribbon-1 { margin-right: 26px; }
+    .ribbon-2 { margin-top: 22px; margin-left: 34px; }
+    .ribbon-3 { margin-top: 26px; padding: 14px 42px; }
     .ribbon-text {
       display: block; transform: skewX(10deg);
       font-family: "Montserrat", sans-serif;
-      font-weight: 900; line-height: 1.0; letter-spacing: 0.02em; text-transform: uppercase; color: #ffffff;
+      font-weight: 900; line-height: 1.06; letter-spacing: 0.02em; text-transform: uppercase; color: #ffffff;
       text-shadow: 0 8px 0 rgba(165, 58, 0, 0.45), 0 14px 28px rgba(80, 15, 0, 0.38);
     }
     .r1-t { font-size: ${hSize}px; }
     .r2-t { font-size: ${aSize}px; }
-    .r3-t { font-size: 56px; letter-spacing: 0.04em; }
+    .r3-t { font-size: ${pSize}px; letter-spacing: 0.03em; }
     .l-bracket-tr {
       position: absolute; top: 32px; right: 24px; width: 170px; height: 150px;
       border-top: 4px solid rgba(255,255,255,0.85); border-right: 4px solid rgba(255,255,255,0.85);
@@ -382,7 +384,7 @@ function renderNeonBlobs(d) {
     }
     .blob-year {
       margin-top: 10px;
-      font-size: 76px; font-weight: 900; line-height: 1.0; color: #ffffff;
+      font-size: ${fitFontSize(d.price || d.year, 70, 32, 10)}px; font-weight: 900; line-height: 1.06; color: #ffffff;
       text-shadow: 0 8px 24px rgba(15, 4, 58, 0.35);
     }
     .lower-meta {
@@ -605,9 +607,9 @@ function renderGoldStage(d) {
         <small>DISPONIBLE</small>
         <strong>${esc(d.dateBadge)}</strong>
       </div>
-      <div class="spec-box" style="text-align:right;">
+      <div class="spec-box" style="text-align:right;max-width:440px;">
         <small>${esc(d.price ? 'VALOR' : 'ACCESO')}</small>
-        <strong>${esc(d.price || 'ONLINE')}</strong>
+        <strong style="font-size:${fitFontSize(d.priceShort || d.price || 'ONLINE', 68, 36, 9)}px;">${esc(d.priceShort || d.price || 'ONLINE')}</strong>
       </div>
     </div>
 
@@ -1246,12 +1248,13 @@ function renderRoulette3d(d) {
       text-shadow: 0 10px 28px rgba(34, 8, 92, 0.36);
     }
     .cyan-pill {
-      display: inline-block; margin-top: 26px;
+      display: inline-block; margin-top: 24px;
       background: linear-gradient(90deg, #38bdf8 0%, #22d3ee 100%);
       color: #ffffff;
       font-family: "Plus Jakarta Sans", sans-serif;
-      font-size: 28px; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase;
-      padding: 16px 48px; border-radius: 999px;
+      font-size: ${fitFontSize(d.price ? `${d.cta} · ${d.priceShort || d.price}` : `${d.cta} · ${d.brandName}`, 26, 18, 26)}px; font-weight: 900; letter-spacing: 0.06em; text-transform: uppercase;
+      padding: 16px 42px; border-radius: 999px;
+      max-width: 900px; line-height: 1.2;
       box-shadow: 0 14px 32px rgba(15, 23, 82, 0.35);
     }
   `;

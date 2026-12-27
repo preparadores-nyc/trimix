@@ -619,13 +619,19 @@ app.get('/api/templates/:templateId/preview', async (req, res) => {
   }
 });
 
-// Analizador profundo de perfil, web (navegación real Playwright), PDFs y catálogo de productos
+// Analizador profundo de perfil, web, PDFs y catálogo de productos (guardado exclusivamente en esta página)
 app.post('/api/analyzer', async (req, res) => {
   try {
     const actor = resolveActor(req);
     const brandId = req.body?.brandId || listBrands(actor.ownerId)[0]?.id;
     const existing = getBrand(brandId, actor.ownerId);
-    const analysis = await analyzeConnectedPage({ ...(req.body || {}), brandId, existingBrand: existing });
+    const useWeb = req.body?.useWeb !== false;
+    const analysis = await analyzeConnectedPage({
+      ...(req.body || {}),
+      brandId,
+      existingBrand: existing,
+      usePlaywright: useWeb
+    });
     const a = analysis.analyzed;
     const keepCustomLogo = Boolean(existing?.logoCustom && existing?.logoUrl);
     const nextLogoUrl = keepCustomLogo
@@ -636,6 +642,7 @@ app.post('/api/analyzer', async (req, res) => {
       ...prevCal,
       startDate: prevCal.startDate || getLocalDateKey(existing?.schedule?.timezone || 'America/Santiago', 0)
     };
+    const typedSourceUrl = String(req.body?.sourceUrl || '').trim();
     const saved = upsertBrand({
       id: brandId,
       name: a.name,
@@ -644,6 +651,11 @@ app.post('/api/analyzer', async (req, res) => {
       pillWin: a.pillWin,
       website: a.website,
       whatsapp: a.whatsapp,
+      analysisSourceUrl: typedSourceUrl || existing?.analysisSourceUrl || a.website || '',
+      analysisOptions: {
+        useWeb,
+        usePdf: req.body?.usePdf !== undefined ? Boolean(req.body.usePdf) : (existing?.analysisOptions?.usePdf !== false)
+      },
       logoUrl: nextLogoUrl,
       logoCustom: keepCustomLogo,
       palette: a.palette,
@@ -662,7 +674,7 @@ app.post('/api/analyzer', async (req, res) => {
     res.json({
       ok: true,
       analyzed: a,
-      brand: { ...saved, credentials: getBrandCredentialSummary(saved.id, { includeOwnerHandles: !actor.isGuest }) },
+      brand: sanitizeBrandForClient(saved, !actor.isGuest),
       calendar: buildProductCalendar(saved, 14)
     });
   } catch (err) {
@@ -776,7 +788,7 @@ app.post('/api/brands', (req, res) => {
       payload.whatsapp = cleanBrandWhatsapp(payload.whatsapp);
     }
     const existing = payload.id ? getBrand(payload.id, actor.ownerId) : null;
-    const touchesContent = ['name', 'website', 'whatsapp', 'customTopic', 'contentAngles', 'contentCustomPrompt', 'products']
+    const touchesContent = ['name', 'website', 'whatsapp', 'topicMode', 'customScope', 'customTopic', 'dailyCustomTopics', 'contentAngles', 'contentCustomPrompt', 'products']
       .some((k) => payload[k] !== undefined);
     if (touchesContent && !Array.isArray(payload.topics)) {
       const draft = { ...(existing || {}), ...payload };
@@ -786,7 +798,7 @@ app.post('/api/brands', (req, res) => {
     const saved = upsertBrand(payload, actor.ownerId);
     res.json({
       ok: true,
-      brand: { ...saved, credentials: getBrandCredentialSummary(saved.id, { includeOwnerHandles: !actor.isGuest }) },
+      brand: sanitizeBrandForClient(saved, !actor.isGuest),
       calendar: buildProductCalendar(saved, 14)
     });
   } catch (err) {

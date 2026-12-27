@@ -287,59 +287,78 @@
             <header class="page-header">
               <span class="step-kicker">Paso 2 de 5</span>
               <h2>Analiza tu negocio y catálogo de productos</h2>
-              <p>Investigamos tu página conectada y tu sitio web para identificar los productos reales que ofreces y hablar de uno distinto cada día.</p>
+              <p>Elige cómo quieres que nuestra IA conozca tu negocio: puedes analizar tu página, subir un PDF con tus productos y precios, o combinar ambas opciones.</p>
             </header>
 
             <div class="section-block">
               <div class="block-header">
                 <div>
-                  <h3>Investigación inteligente con IA (Playwright + Meta + PDF)</h3>
-                  <p class="muted-sub">Nuestra IA analiza tu sitio web navegado por Playwright, tu cuenta conectada y la base de conocimiento PDF exclusiva de <strong>esta página</strong> para extraer tus productos, precios y propuesta de valor.</p>
+                  <h3>Fuentes de información para esta página</h3>
+                  <p class="muted-sub">Selección múltiple complementaria: activa una o ambas opciones. Todo lo que ingreses o subas quedará guardado solo para esta página.</p>
                 </div>
               </div>
 
-              <div class="form-row-2">
-                <div class="field-clean">
-                  <label for="anSource">Sitio web, Facebook o Instagram de esta página</label>
-                  <input id="anSource" type="text" placeholder="https://tuempresa.cl o @tuinstagram" />
-                </div>
-                <div class="field-clean">
-                  <label for="anWa">WhatsApp de contacto de esta página</label>
-                  <input id="anWa" type="text" placeholder="+56 9 1234 5678" />
-                </div>
-              </div>
-              <input id="anPlatform" type="hidden" value="instagram" />
+              <div class="source-choice-grid">
+                <label class="source-choice-card selected" id="srcCardWeb">
+                  <input type="checkbox" id="chkAnalyzeWeb" checked />
+                  <div>
+                    <strong>Analizar tu página web y redes</strong>
+                    <span>Revisamos automáticamente tu sitio web, servicios, precios y tu perfil conectado.</span>
+                  </div>
+                </label>
 
-              <div style="margin-top:18px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
-                <button id="btnAnalyze" type="button" class="btn-primary">Analizar página con IA</button>
+                <label class="source-choice-card selected" id="srcCardPdf">
+                  <input type="checkbox" id="chkAnalyzePdf" checked />
+                  <div>
+                    <strong>Subir PDF con info del negocio</strong>
+                    <span>Nuestra IA extrae tus productos, descripciones y precios exactos como base de conocimiento de esta página.</span>
+                  </div>
+                </label>
+              </div>
+
+              <!-- PANEL OPCIONAL 1: ANALIZAR PÁGINA WEB Y REDES -->
+              <div id="panelAnalyzeWeb" class="source-subpanel">
+                <div class="form-row-2">
+                  <div class="field-clean">
+                    <label for="anSource">Sitio web, Facebook o Instagram de esta página</label>
+                    <input id="anSource" type="text" placeholder="https://tuempresa.cl o @tuinstagram" />
+                  </div>
+                  <div class="field-clean">
+                    <label for="anWa">WhatsApp de contacto de esta página</label>
+                    <input id="anWa" type="text" placeholder="+56 9 1234 5678" />
+                  </div>
+                </div>
+                <input id="anPlatform" type="hidden" value="instagram" />
+              </div>
+
+              <!-- PANEL OPCIONAL 2: BASE DE CONOCIMIENTO PDF EXCLUSIVA POR PÁGINA -->
+              <div id="panelAnalyzePdf" class="source-subpanel">
+                <div class="block-header" style="margin-bottom:10px;">
+                  <div>
+                    <h4 class="sub-h4">Base de conocimiento en PDF (solo para esta página)</h4>
+                    <p class="muted-sub">El PDF queda guardado en tu cuenta únicamente para la página activa.</p>
+                  </div>
+                  <span id="brandPdfCountBadge" class="badge">0 PDFs</span>
+                </div>
+
+                <div class="upload-strip pdf-upload-strip">
+                  <div class="field-clean" style="grid-column:span 2;">
+                    <label for="brandPdfFile">Archivo PDF de catálogo o servicios (.pdf, máx. 15 MB)</label>
+                    <input id="brandPdfFile" type="file" accept="application/pdf,.pdf" />
+                  </div>
+                  <button type="button" id="btnUploadBrandPdf" class="btn-dark btn-sm" style="align-self:end;height:40px;">Subir PDF</button>
+                </div>
+                <p id="brandPdfMsg" class="feedback-line"></p>
+                <div id="brandPdfList" class="pdf-docs-list"></div>
+              </div>
+
+              <div style="margin-top:20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+                <button id="btnAnalyze" type="button" class="btn-primary">Analizar negocio con IA</button>
                 <span id="analyzeResult" class="feedback-inline"></span>
               </div>
 
               <div id="deepProfileBox" class="insight-strip" style="display:none;"></div>
               <div id="detectedProductsBox" class="products-preview-wrap" style="display:none;"></div>
-            </div>
-
-            <hr class="hairline" />
-
-            <!-- PDF DE CATÁLOGO / BASE DE CONOCIMIENTO EXCLUSIVA POR PÁGINA -->
-            <div class="section-block">
-              <div class="block-header">
-                <div>
-                  <h3>Base de conocimiento en PDF (analizada con IA)</h3>
-                  <p class="muted-sub">Sube un PDF con tu catálogo de productos, tarifas o descripción del negocio. Quedará guardado en tu cuenta <strong>exclusivamente como base de conocimiento de esta página</strong> (nunca se mezcla con otras páginas).</p>
-                </div>
-                <span id="brandPdfCountBadge" class="badge">0 PDFs</span>
-              </div>
-
-              <div class="upload-strip pdf-upload-strip">
-                <div class="field-clean" style="grid-column:span 2;">
-                  <label for="brandPdfFile">Archivo PDF de conocimiento / catálogo (.pdf, máx. 15 MB)</label>
-                  <input id="brandPdfFile" type="file" accept="application/pdf,.pdf" />
-                </div>
-                <button type="button" id="btnUploadBrandPdf" class="btn-dark btn-sm" style="align-self:end;height:40px;">Subir y analizar con IA</button>
-              </div>
-              <p id="brandPdfMsg" class="feedback-line"></p>
-              <div id="brandPdfList" class="pdf-docs-list"></div>
             </div>
 
             <hr class="hairline" />
@@ -406,22 +425,91 @@
           <div class="step-container">
             <header class="page-header">
               <span class="step-kicker">Paso 3 de 5</span>
-              <h2>Elige de qué hablará tu flyer</h2>
-              <p>Puedes definir un tema específico para hoy o dejarlo en modo automático para rotar cada producto de tu catálogo día a día.</p>
+              <h2>Elige de qué hablarán tus flyers</h2>
+              <p>Decide si prefieres que el sistema rote tus productos automáticamente cada día o elegir tú exactamente de qué hablar (nunca se sobreponen).</p>
             </header>
 
+            <!-- SELECTOR DE MODO MUTUAMENTE EXCLUYENTE: AUTOMÁTICO VS PERSONALIZADO -->
             <div class="section-block">
-              <div class="field-clean">
-                <label for="customTopicInput">Tema específico del flyer (opcional)</label>
-                <input id="customTopicInput" type="text" placeholder="Ej: Promoción 2x1 de fin de semana, Cómo solicitar en 2 minutos..." />
-                <span class="field-hint">Si escribes un tema aquí, la IA diseñará las historias, el feed y la descripción enfocados en este tema. Déjalo vacío para usar la rotación automática de productos.</span>
+              <div class="mode-choice-grid">
+                <label class="mode-choice-card selected" id="modeCardAuto">
+                  <input type="radio" name="topicMode" id="radioModeAuto" value="auto" checked />
+                  <div>
+                    <strong>Selección automática</strong>
+                    <span>Rota cada día por tus productos detectados (mostrando producto y precio) según el orden del calendario.</span>
+                  </div>
+                </label>
+
+                <label class="mode-choice-card" id="modeCardCustom">
+                  <input type="radio" name="topicMode" id="radioModeCustom" value="custom" />
+                  <div>
+                    <strong>Yo elijo de qué hablar</strong>
+                    <span>Define exactamente el mensaje o elige productos con precio para todos los días o para cada día específico.</span>
+                  </div>
+                </label>
               </div>
 
-              <div class="field-clean" style="margin-top:20px;">
-                <label for="productFocusSelect">O selecciona un producto detectado de tu catálogo</label>
-                <select id="productFocusSelect">
-                  <option value="auto">Automático — rotar un producto distinto cada día</option>
-                </select>
+              <!-- MODO A: SELECCIÓN AUTOMÁTICA -->
+              <div id="panelTopicAuto" class="topic-mode-panel">
+                <div class="field-clean" style="margin-bottom:20px;">
+                  <label for="productFocusSelect">Producto a mostrar en la vista previa inmediata</label>
+                  <select id="productFocusSelect">
+                    <option value="auto">Automático — producto que toca hoy en el calendario</option>
+                  </select>
+                </div>
+
+                <div class="block-header">
+                  <div>
+                    <h3>Orden diario y calendario automático</h3>
+                    <p class="muted-sub">Arrastra o mueve con flechas el orden diario de tus productos (con su precio). También puedes fijar una fecha específica.</p>
+                  </div>
+                  <div class="inline-actions">
+                    <button type="button" id="btnResetOrderToday" class="btn-subtle btn-sm">Empezar #1 hoy</button>
+                  </div>
+                </div>
+
+                <div id="dailyRotationBox" class="rotation-list"></div>
+                <p id="orderSaveMsg" class="feedback-line"></p>
+
+                <div style="margin-top:24px;">
+                  <div class="block-header" style="margin-bottom:12px;">
+                    <div>
+                      <h4 class="sub-h4">Calendario de lanzamientos (próximos 14 días)</h4>
+                      <p class="muted-sub" id="calendarScheduleHint">Un producto distinto por día con su precio.</p>
+                    </div>
+                  </div>
+                  <div id="productCalendarGrid" class="calendar-launch-grid"></div>
+                </div>
+              </div>
+
+              <!-- MODO B: PERSONALIZADO (2 SUB-OPCIONES MUTUAMENTE EXCLUYENTES) -->
+              <div id="panelTopicCustom" class="topic-mode-panel" style="display:none;">
+                <div class="subscope-bar">
+                  <label class="subscope-pill active" id="pillScopeAll">
+                    <input type="radio" name="customScope" id="radioScopeAll" value="all_days" checked />
+                    <span>Un mismo tema para todos los días</span>
+                  </label>
+                  <label class="subscope-pill" id="pillScopePerDay">
+                    <input type="radio" name="customScope" id="radioScopePerDay" value="per_day" />
+                    <span>Elegir de qué hablar cada día</span>
+                  </label>
+                </div>
+
+                <!-- SUB-OPCIÓN B1: TODOS LOS DÍAS -->
+                <div id="panelCustomAllDays" style="margin-top:18px;">
+                  <div class="field-clean">
+                    <label for="customTopicInput">¿Qué quieres que digan tus flyers todos los días?</label>
+                    <input id="customTopicInput" type="text" placeholder="Ej: Certificado de Antecedentes — $10.000 · Entrega online en minutos" />
+                    <span class="field-hint">Puedes escribir tu mensaje directamente o hacer clic en cualquiera de tus productos detectados abajo (incluye producto y precio).</span>
+                  </div>
+                  <div id="customQuickProductsWrap" class="quick-products-wrap" style="margin-top:14px;"></div>
+                </div>
+
+                <!-- SUB-OPCIÓN B2: CADA DÍA ESPECÍFICO (LUNES A DOMINGO) -->
+                <div id="panelCustomPerDay" style="display:none;margin-top:18px;">
+                  <p class="muted-sub" style="margin-bottom:14px;">Para cada día elige un producto detectado (con su precio) o escribe libremente lo que quieras publicitar ese día:</p>
+                  <div id="perDayPlannerGrid" class="per-day-planner"></div>
+                </div>
               </div>
             </div>
 
@@ -438,66 +526,38 @@
               <div id="contentAnglesGrid" class="angles-clean-grid"></div>
 
               <div class="field-clean" style="margin-top:20px;">
-                <label for="contentCustomPrompt">Indicaciones adicionales para la IA (opcional)</label>
-                <textarea id="contentCustomPrompt" rows="2" placeholder="Ej: Resaltar que el cliente revisa una vista previa sin costo antes de pagar..."></textarea>
+                <label for="contentCustomPrompt">Indicaciones adicionales (opcional)</label>
+                <textarea id="contentCustomPrompt" rows="2" placeholder="Ej: Mencionar que no se pide dinero por adelantado y que todo se entrega en menos de 2 minutos..."></textarea>
               </div>
 
               <div style="margin-top:16px;display:flex;align-items:center;gap:12px;">
-                <button type="button" id="btnSaveContentStrategy" class="btn-subtle">Guardar tema y enfoque</button>
+                <button type="button" id="btnSaveContentStrategy" class="btn-primary btn-sm">Guardar configuración</button>
                 <span id="contentStrategyMsg" class="feedback-inline"></span>
               </div>
             </div>
 
-            <hr class="hairline" />
-
-            <!-- ORGANIZADOR INTERACTIVO DE ORDEN DIARIO Y CALENDARIO -->
-            <div class="section-block">
-              <div class="block-header">
-                <div>
-                  <h3>Orden diario y calendario de productos</h3>
-                  <p class="muted-sub">Arrastra o mueve con flechas el orden en que se lanzan los flyers cada día en esta página. También puedes fijar un producto exacto en cualquier fecha del calendario.</p>
+            <details class="minimal-details" style="margin-top:24px;">
+              <summary>+ Agregar un producto o servicio manualmente a esta página</summary>
+              <div class="form-row-2" style="margin-top:14px;">
+                <div class="field-clean">
+                  <label for="newProdName">Nuevo producto o servicio</label>
+                  <input id="newProdName" type="text" placeholder="Nombre del producto" />
                 </div>
-                <div class="inline-actions">
-                  <button type="button" id="btnResetOrderToday" class="btn-subtle btn-sm">Empezar #1 hoy</button>
+                <div class="field-clean">
+                  <label for="newProdPrice">Precio o promoción</label>
+                  <input id="newProdPrice" type="text" placeholder="Ej: $15.000 CLP" />
                 </div>
               </div>
-
-              <div id="dailyRotationBox" class="rotation-list"></div>
-              <p id="orderSaveMsg" class="feedback-line"></p>
-
-              <div style="margin-top:24px;">
-                <div class="block-header" style="margin-bottom:12px;">
-                  <div>
-                    <h4 class="sub-h4">Calendario de lanzamientos (próximos 14 días)</h4>
-                    <p class="muted-sub" id="calendarScheduleHint">Un producto distinto por día según el orden configurado arriba.</p>
-                  </div>
-                </div>
-                <div id="productCalendarGrid" class="calendar-launch-grid"></div>
+              <div class="field-clean" style="margin-top:12px;">
+                <label for="newProdDesc">Descripción breve</label>
+                <input id="newProdDesc" type="text" placeholder="Qué incluye y cómo se solicita" />
               </div>
-
-              <details class="minimal-details" style="margin-top:20px;">
-                <summary>+ Agregar un producto o servicio manualmente a esta página</summary>
-                <div class="form-row-2" style="margin-top:14px;">
-                  <div class="field-clean">
-                    <label for="newProdName">Nuevo producto o servicio</label>
-                    <input id="newProdName" type="text" placeholder="Nombre del producto" />
-                  </div>
-                  <div class="field-clean">
-                    <label for="newProdPrice">Precio o promoción (opcional)</label>
-                    <input id="newProdPrice" type="text" placeholder="Ej: $15.000 CLP" />
-                  </div>
-                </div>
-                <div class="field-clean" style="margin-top:12px;">
-                  <label for="newProdDesc">Descripción breve</label>
-                  <input id="newProdDesc" type="text" placeholder="Qué incluye y por qué destaca" />
-                </div>
-                <button type="button" id="btnAddProductManual" class="btn-subtle" style="margin-top:12px;">+ Agregar al catálogo</button>
-              </details>
-            </div>
+              <button type="button" id="btnAddProductManual" class="btn-subtle" style="margin-top:12px;">+ Agregar al catálogo</button>
+            </details>
 
             <footer class="step-footer">
               <button type="button" class="btn-ghost" data-view="paso-negocio">← Anterior</button>
-              <button type="button" class="btn-primary" data-view="paso-estilo">Siguiente: Estilo visual IA →</button>
+              <button type="button" class="btn-primary" data-view="paso-estilo">Siguiente: Plantilla de flyer →</button>
             </footer>
           </div>
         </section>
@@ -585,9 +645,30 @@
               <button id="btnPublish" type="button" class="btn-primary">Publicar 3 Historias + 1 Reel</button>
             </div>
 
-            <div class="progress-area">
-              <div id="jobStatusLine" class="status-line">Listo para generar tu lote creativo en alta definición.</div>
-              <div id="consoleBox" class="terminal-feed">El progreso en tiempo real aparecerá aquí...</div>
+            <!-- TARJETA VISUAL MODERNA DE PROGRESO (SIN PANTALLA NEGRA DE PROGRAMADOR) -->
+            <div id="visualProgressCard" class="visual-progress-card idle">
+              <div class="vp-top">
+                <div id="vpVisualIcon" class="vp-orb">
+                  <div class="vp-ring"></div>
+                  <span class="vp-glyph">✦</span>
+                </div>
+                <div class="vp-text">
+                  <div class="vp-title-row">
+                    <strong id="vpTitle">Listo para crear tus flyers</strong>
+                    <span id="vpPercent" class="vp-percent">0%</span>
+                  </div>
+                  <p id="jobStatusLine" class="vp-sub">Pulsa "Generar vista previa" para diseñar tus 3 Historias, Flyer Feed y Video Reel, o publica directamente en tus redes.</p>
+                </div>
+              </div>
+              <div class="vp-bar-track">
+                <div id="vpBarFill" class="vp-bar-fill" style="width:0%;"></div>
+              </div>
+              <div id="vpStepsRow" class="vp-steps-row">
+                <span class="vp-step" data-vp-step="stories">Historias 9:16</span>
+                <span class="vp-step" data-vp-step="feed">Flyer Feed</span>
+                <span class="vp-step" data-vp-step="reel">Video Reel</span>
+                <span class="vp-step" data-vp-step="publish">Publicación</span>
+              </div>
             </div>
 
             <!-- DESCRIPCIÓN GENERADA -->
