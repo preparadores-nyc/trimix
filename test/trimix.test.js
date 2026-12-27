@@ -1318,3 +1318,81 @@ test('All 6 content angles + custom instructions render complete sentences witho
   assert.equal(/\.coil-layer\s*\{[^}]*z-index:\s*2/.test(coilHtml), true, 'abstract-3d-coil 3D graphic must stay behind text (z-index: 2)');
   assert.equal(/\.stack-wrap\s*\{[^}]*z-index:\s*6/.test(coilHtml), true, 'abstract-3d-coil text stack must sit above the 3D graphic (z-index: 6)');
 });
+
+test('Trimix Pro Reels Studio renders 30fps kinetic 1080x1920 MP4 with procedural music+SFX, captions, and CTA end card', async () => {
+  const { generateProceduralReelAudioWav } = require('../src/creative/reelAudioSynth');
+  const { buildKineticCaptionChunks, buildReelStudioHtml } = require('../src/creative/reelStudioEngine');
+  const { generateTrimixBatch } = require('../src/creative/trimixRenderer');
+
+  // 1) Audio procedural WAV estéreo no silencioso
+  const tmpDir = path.join(os.tmpdir(), `trimix-reel-pro-${Date.now()}`);
+  fs.mkdirSync(tmpDir, { recursive: true });
+  try {
+    const wavPath = path.join(tmpDir, 'test-audio.wav');
+    generateProceduralReelAudioWav(wavPath, { durationSec: 4.0 });
+    const wavBuf = fs.readFileSync(wavPath);
+    assert.equal(wavBuf.toString('ascii', 0, 4), 'RIFF');
+    assert.equal(wavBuf.toString('ascii', 8, 12), 'WAVE');
+    let maxSample = 0;
+    for (let i = 44; i < wavBuf.length - 1; i += 20) {
+      const s = Math.abs(wavBuf.readInt16LE(i));
+      if (s > maxSample) maxSample = s;
+    }
+    assert.equal(maxSample > 8000, true, `Procedural soundtrack must be clearly audible (peak=${maxSample})`);
+
+    // 2) Subtítulos cinéticos palabra por palabra con palabra destacada
+    const chunks = buildKineticCaptionChunks('Certificado de Antecedentes $10.000 online', 0.25, 3.0);
+    assert.equal(chunks.length >= 2, true);
+    assert.equal(chunks.some((c) => c.words.some((w) => w.hi && w.txt.includes('$10.000'))), true, 'Price token must be highlighted');
+
+    // 3) HTML del motor 30fps incluye física spring y zona segura Reels
+    const html = buildReelStudioHtml({
+      storyDataUris: [],
+      brandName: 'Preparadores NYC Chile',
+      productName: 'Certificado de Antecedentes',
+      price: '$10.000',
+      hookLabel: 'DETALLE DEL PRODUCTO',
+      ctaLabel: 'PEDIR AHORA',
+      website: 'www.preparadoresnyc.com',
+      whatsapp: '+56933686427',
+      captionChunks: chunks
+    });
+    assert.equal(html.includes('window.__TRIMIX_REEL__'), true);
+    assert.equal(html.includes('drawKineticCaptions'), true);
+    assert.equal(html.includes('drawEndCard'), true);
+
+    // 4) Generación real end-to-end (3 Historias + 1 Feed + 1 Reel Pro 30fps con Chromium + FFmpeg)
+    const manifest = await generateTrimixBatch({
+      brand: {
+        id: 'reel-pro-test',
+        name: 'Preparadores NYC Chile',
+        website: 'www.preparadoresnyc.com',
+        whatsapp: '+56933686427',
+        storyTemplateId: 'abstract-3d-coil',
+        feedTemplateId: 'buzz-social-proof',
+        contentCustomPrompt: 'Sin dinero por adelantado y envío en menos de 2 minutos.',
+        products: [
+          {
+            id: 'cert-ant',
+            name: 'Certificado de Antecedentes',
+            price: '$10.000',
+            description: 'Formulario con nombre, RUT, fecha de nacimiento, correo y WhatsApp.',
+            features: ['Incluye nombre, RUT y fecha de nacimiento', 'Solicitud mediante formulario digital', 'Envío a correo y WhatsApp'],
+            ctaUrl: 'www.preparadoresnyc.com'
+          }
+        ]
+      },
+      outDir: tmpDir,
+      batchId: 'reel-pro-batch',
+      includeVideo: true
+    });
+    assert.ok(manifest.feedReel, 'Reel MP4 must be produced');
+    assert.equal(manifest.feedReel.engine, 'trimix_pro_reel_canvas_30fps');
+    assert.equal(manifest.feedReel.hasAudio, true);
+    assert.equal(manifest.feedReel.fps, 30);
+    assert.equal(fs.existsSync(manifest.feedReel.path), true);
+    assert.equal(fs.statSync(manifest.feedReel.path).size > 80000, true, 'Pro Reel MP4 must be a substantial encoded video');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

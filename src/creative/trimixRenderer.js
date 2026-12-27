@@ -19,6 +19,7 @@ const { DATA_DIR } = require('../vault/cryptoVault');
 const { resolveTemplateForSlot } = require('./templateCatalog');
 const { buildDailyBatchForBrand, buildBrandGroundedTopics, cleanBrandDomain, cleanBrandWhatsapp } = require('../analyzer/contentStrategy');
 const { buildHtmlFlyer } = require('./htmlTemplates');
+const { renderProReelMp4 } = require('./reelStudioEngine');
 
 const DOCS_ASSETS_DIR = path.join(__dirname, '..', '..', 'docs', 'assets');
 const LOGOS_DISK_DIR = path.join(DATA_DIR, 'logos');
@@ -393,41 +394,37 @@ async function renderHtmlToJpegWithPage(page, { html, outPath, width, height }) 
 }
 
 /**
- * Genera el Video Reel MP4 (1080x1920 H.264 + AAC) directamente desde las 3 imágenes
- * de Historias generadas por IA Nano Banana con transiciones suaves (xfade).
+ * Genera el Video Reel MP4 Pro (1080x1920 30fps H.264 High + AAC 192k + banda sonora procedural + SFX).
+ * Si recibe `page` (Chromium headless), usa el motor cinético 30fps (Ken Burns, resortes, subtítulos palabra
+ * por palabra en zona segura Reels y cierre CTA animado); si no, usa el fallback FFmpeg con música procedural.
  */
-async function buildReelFromAiStories({ storyPaths, mp4Path }) {
+async function buildReelFromAiStories({
+  storyPaths,
+  mp4Path,
+  page = null,
+  brand = {},
+  featuredProduct = null,
+  productOfTheDay = null,
+  feedTopic = null,
+  storyTopics = [],
+  logoDataUri = '',
+  onProgress = () => {}
+}) {
   if (!Array.isArray(storyPaths) || storyPaths.length < 1) return null;
-  const s0 = storyPaths[0];
-  const s1 = storyPaths[1] || storyPaths[0];
-  const s2 = storyPaths[2] || storyPaths[1] || storyPaths[0];
   const ffmpegBin = detectFfmpegPath();
-
-  await runFfmpegAsync(ffmpegBin, [
-    '-y',
-    '-loop', '1', '-t', '3', '-i', s0,
-    '-loop', '1', '-t', '3', '-i', s1,
-    '-loop', '1', '-t', '3', '-i', s2,
-    '-f', 'lavfi', '-t', '8', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100',
-    '-filter_complex',
-    '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p[v0];' +
-    '[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p[v1];' +
-    '[2:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p[v2];' +
-    '[v0][v1]xfade=transition=slideleft:duration=0.45:offset=2.4[v01];' +
-    '[v01][v2]xfade=transition=fade:duration=0.45:offset=5.0[v]',
-    '-map', '[v]',
-    '-map', '3:a',
-    '-c:v', 'libx264',
-    '-pix_fmt', 'yuv420p',
-    '-r', '30',
-    '-crf', '23',
-    '-c:a', 'aac',
-    '-b:a', '96k',
-    '-movflags', '+faststart',
-    '-shortest',
-    mp4Path
-  ]);
-  return mp4Path;
+  return renderProReelMp4({
+    page,
+    storyPaths,
+    mp4Path,
+    ffmpegBin,
+    brand,
+    featuredProduct,
+    productOfTheDay,
+    feedTopic,
+    storyTopics,
+    logoDataUri,
+    onProgress
+  });
 }
 
 /**
@@ -569,27 +566,41 @@ async function generateTrimixBatch({
       fileName: 'feed-1.jpg',
       path: feedOutPath
     };
+
+    // 3) 1 Video Reel MP4 Pro 9:16 (30fps cinético + subtítulos palabra por palabra + música procedural + cierre CTA)
+    if (includeVideo && storyPaths.length) {
+      onProgress('Creando Video Reel Pro vertical con animaciones, subtítulos dinámicos y música...');
+      const mp4Path = path.join(outDir, 'reel-1.mp4');
+      try {
+        const reelInfo = await buildReelFromAiStories({
+          storyPaths,
+          mp4Path,
+          page,
+          brand,
+          featuredProduct,
+          productOfTheDay,
+          feedTopic,
+          storyTopics,
+          logoDataUri,
+          onProgress
+        });
+        manifest.feedReel = {
+          slug: feedTopic.slug || 'reel-1',
+          title: `${feedTopic.headline} ${feedTopic.accent}`.trim(),
+          fileName: 'reel-1.mp4',
+          path: mp4Path,
+          durationSec: reelInfo?.durationSec || 12.0,
+          fps: reelInfo?.fps || 30,
+          engine: reelInfo?.engine || 'trimix_pro_reel_canvas_30fps',
+          hasAudio: Boolean(reelInfo?.hasAudio)
+        };
+      } catch (ffErr) {
+        onProgress(`Aviso Reel: no se pudo ensamblar video (${ffErr.message}). Se usará el Flyer Feed.`);
+      }
+    }
   } finally {
     if (browser) {
       await browser.close().catch(() => {});
-    }
-  }
-
-  // 3) 1 Video Reel MP4 9:16 animado a partir de las 3 Historias
-  if (includeVideo && storyPaths.length) {
-    onProgress('Ensamblando Video Reel MP4 vertical con las 3 Historias...');
-    const mp4Path = path.join(outDir, 'reel-1.mp4');
-    try {
-      await buildReelFromAiStories({ storyPaths, mp4Path });
-      manifest.feedReel = {
-        slug: feedTopic.slug || 'reel-1',
-        title: `${feedTopic.headline} ${feedTopic.accent}`.trim(),
-        fileName: 'reel-1.mp4',
-        path: mp4Path,
-        durationSec: 7.8
-      };
-    } catch (ffErr) {
-      onProgress(`Aviso Reel: no se pudo ensamblar video (${ffErr.message}). Se usará el Flyer Feed.`);
     }
   }
 
