@@ -137,12 +137,22 @@ function fitFontSize(text, basePx, minPx, thresholdChars = 14) {
 }
 
 function splitThreeWords(headline, accent, fallbackA = 'CREA', fallbackB = 'TU', fallbackC = 'MARCA') {
-  const words = stripEmojis(`${headline || ''} ${accent || ''}`).split(/\s+/).filter(Boolean);
-  if (words.length >= 3) {
-    return [words[0], words[1], words.slice(2, 4).join(' ')];
+  const hWords = stripEmojis(headline || '').split(/\s+/).filter(Boolean);
+  const aWords = stripEmojis(accent || '').split(/\s+/).filter(Boolean);
+  // Si el titular ya tiene 3+ palabras (ej. "Certificado de Antecedentes" o "Paquete Premium de Arriendo"),
+  // distribuir TODAS las palabras del titular en 3 líneas sin descartar ninguna palabra.
+  const src = hWords.length >= 3 ? hWords : [...hWords, ...aWords];
+  if (src.length >= 3) {
+    const c1 = Math.ceil(src.length / 3);
+    const c2 = Math.ceil((src.length - c1) / 2);
+    return [
+      src.slice(0, c1).join(' '),
+      src.slice(c1, c1 + c2).join(' '),
+      src.slice(c1 + c2).join(' ')
+    ];
   }
-  if (words.length === 2) return [words[0], words[1], fallbackC];
-  if (words.length === 1) return [words[0], fallbackB, fallbackC];
+  if (src.length === 2) return [src[0], src[1], fallbackC];
+  if (src.length === 1) return [src[0], fallbackB, fallbackC];
   return [fallbackA, fallbackB, fallbackC];
 }
 
@@ -476,6 +486,7 @@ function wrapHtml(d, extraFonts, styles, bodyHtml, extraScripts = '') {
     inset: 0;
     width: 100%;
     height: 100%;
+    z-index: 1;
     pointer-events: none;
   }
   ${styles}

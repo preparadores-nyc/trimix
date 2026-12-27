@@ -85,13 +85,13 @@ function renderGlassNeon(d, variant) {
         0 0 85px ${cfg.ringGlow2},
         0 0 140px ${cfg.ringGlow2},
         inset 0 0 28px ${cfg.ringGlow2};
-      z-index: 4;
+      z-index: 2;
       pointer-events: none;
     }
     .ring-a { width: 320px; height: 320px; ${cfg.ringAPos} }
     .ring-b { width: 235px; height: 235px; ${cfg.ringBPos} }
     .glass-panel {
-      position: relative; z-index: 3;
+      position: relative; z-index: 5;
       width: 650px;
       height: ${d.isStory ? 1240 : 960}px;
       border-radius: 52px;
@@ -581,7 +581,7 @@ function renderGlassGrey(d) {
       </div>
 
       <div class="eps-footer">
-        <span class="white-chip">${esc(d.cta.split(/\s+/)[0] || 'PRO')}</span>
+        <span class="white-chip">${esc(d.cta)}</span>
         <span class="eps-text">${esc(d.website)}</span>
       </div>
     </div>
@@ -713,10 +713,8 @@ function renderGlassRed(d) {
 /* 8) ABSTRACT 3D COIL (Referencia exacta: 9745865.jpg — Fuente: Archivo!)   */
 /* ========================================================================= */
 function renderAbstractCoil(d) {
-  const pWords = String(d.productName || d.brandName).trim().split(/\s+/).filter(Boolean);
-  const twoWords = pWords.slice(0, 2).join(' ');
-  const heroWord = (twoWords.length <= 20 ? twoWords : (pWords[0] || d.brandName)).toUpperCase();
-  const rowSize = fitFontSize(heroWord, 124, 52, 8);
+  const heroWord = String(d.productName || d.headline || d.brandName).replace(/\s+/g, ' ').trim().toUpperCase();
+  const rowSize = fitFontSize(heroWord, 118, 36, 10);
   const rows = [true, false, true, false, true, false, true, false, true];
 
   const styles = `
@@ -735,7 +733,7 @@ function renderAbstractCoil(d) {
       background-size: 18px 18px;
     }
     .top-bar {
-      position: absolute; top: ${d.isStory ? 84 : 52}px; left: 76px; right: 76px; z-index: 6; text-align: center;
+      position: absolute; top: ${d.isStory ? 84 : 52}px; left: 76px; right: 76px; z-index: 7; text-align: center;
     }
     .top-brand {
       font-size: 27px; font-weight: 800; letter-spacing: 0.44em; text-transform: uppercase; color: #ffffff;
@@ -745,35 +743,43 @@ function renderAbstractCoil(d) {
       font-size: 19px; font-weight: 500; letter-spacing: 0.56em; text-transform: uppercase; color: rgba(255,255,255,0.85);
     }
     .side-l, .side-r {
-      position: absolute; top: 50%; z-index: 6;
+      position: absolute; top: 50%; z-index: 7;
       font-size: 20px; font-weight: 700; letter-spacing: 0.24em; text-transform: uppercase;
       color: rgba(255,255,255,0.86);
     }
     .side-l { left: 46px; transform: translateY(-50%) rotate(-90deg); transform-origin: left center; }
     .side-r { right: 46px; transform: translateY(-50%) rotate(90deg); transform-origin: right center; }
     .kicker-mid {
-      position: absolute; top: ${d.isStory ? 290 : 178}px; left: 0; right: 0; text-align: center; z-index: 6;
+      position: absolute; top: ${d.isStory ? 290 : 178}px; left: 0; right: 0; text-align: center; z-index: 7;
       font-size: 21px; font-weight: 600; letter-spacing: 0.34em; text-transform: uppercase; color: rgba(255,255,255,0.9);
     }
     .stack-wrap {
-      position: absolute; left: 0; right: 0;
-      top: ${d.isStory ? 350 : 225}px;
+      position: absolute; left: 86px; right: 86px;
+      top: ${d.isStory ? 360 : 230}px;
       display: flex; flex-direction: column; align-items: center;
-      z-index: 2;
+      z-index: 6;
     }
     .stack-row {
       font-family: "Archivo", sans-serif;
-      font-size: ${rowSize}px; font-weight: 900; line-height: ${d.isStory ? 0.95 : 0.85};
-      letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap;
+      font-size: ${rowSize}px; font-weight: 900; line-height: ${d.isStory ? 1.06 : 0.96};
+      letter-spacing: 0.02em; text-transform: uppercase; text-align: center;
+      max-width: 100%;
     }
-    .stack-row.solid { color: #ffffff; }
-    .stack-row.outline { color: transparent; -webkit-text-stroke: 2px rgba(255,255,255,0.78); }
-    .coil-layer { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
-    .star { position: absolute; z-index: 6; }
-    .star-a { left: 112px; top: ${d.isStory ? 310 : 185}px; }
-    .star-b { right: 118px; bottom: ${d.isStory ? 310 : 185}px; }
+    .stack-row.solid {
+      color: #ffffff;
+      text-shadow: 0 6px 26px rgba(15, 2, 42, 0.78), 0 2px 8px rgba(15, 2, 42, 0.65);
+    }
+    .stack-row.outline {
+      color: rgba(255,255,255,0.12);
+      -webkit-text-stroke: 2px rgba(255,255,255,0.88);
+      text-shadow: 0 4px 18px rgba(15, 2, 42, 0.6);
+    }
+    .coil-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+    .star { position: absolute; z-index: 3; pointer-events: none; }
+    .star-a { left: 96px; top: ${d.isStory ? 295 : 180}px; }
+    .star-b { right: 96px; bottom: ${d.isStory ? 470 : 340}px; }
     .footer-block {
-      position: absolute; bottom: ${d.isStory ? 88 : 54}px; left: 76px; right: 76px; z-index: 6; text-align: center;
+      position: absolute; bottom: ${d.isStory ? 76 : 44}px; left: 76px; right: 76px; z-index: 8; text-align: center;
     }
     .foot-title {
       font-size: 25px; font-weight: 800; letter-spacing: 0.38em; text-transform: uppercase; color: #ffffff;
@@ -856,11 +862,11 @@ function renderFluidAqua(d) {
       text-shadow: 0 10px 28px rgba(0, 62, 138, 0.28);
       white-space: nowrap;
     }
-    .vw1 { font-size: ${s1}px; left: 256px; top: ${d.isStory ? 1360 : 1005}px; }
-    .vw2 { font-size: ${s2}px; left: 530px; top: ${d.isStory ? 1390 : 1035}px; }
-    .vw3 { font-size: ${s3}px; left: 790px; top: ${d.isStory ? 1420 : 1065}px; }
+    .vw1 { font-size: ${s1}px; left: 256px; top: ${d.isStory ? 1310 : 910}px; }
+    .vw2 { font-size: ${s2}px; left: 530px; top: ${d.isStory ? 1340 : 935}px; }
+    .vw3 { font-size: ${s3}px; left: 790px; top: ${d.isStory ? 1370 : 960}px; }
     .bottom-strip {
-      position: absolute; bottom: 54px; left: 64px; right: 64px; z-index: 6;
+      position: absolute; bottom: 48px; left: 64px; right: 64px; z-index: 8;
       display: flex; justify-content: space-between; align-items: flex-end;
     }
     .b-desc { max-width: 560px; font-size: 22px; line-height: 1.42; font-weight: 600; color: rgba(255,255,255,0.95); }
@@ -897,17 +903,10 @@ function renderFluidAqua(d) {
 /* 10) VISUAL ENERGY Y2K (Referencia exacta: flyer trimix.png)               */
 /* ========================================================================= */
 function renderY2kEnergy(d) {
-  const hWords = String(d.headline || d.brandName).trim().split(/\s+/).filter(Boolean);
-  const aWords = String(d.accent || 'ONLINE').trim().split(/\s+/).filter(Boolean);
-  const wTop = (hWords[0] || d.brandName).toUpperCase();
-  const wCandidate = hWords.slice(1).find((w) => w.length >= 4) || aWords.find((w) => w.length >= 4) || aWords[0] || 'ONLINE';
-  const wRaw = wCandidate.toUpperCase();
-  // Dividir segunda palabra alrededor de un óvalo holográfico hueco (como P[O]ETRY en flyer trimix.png)
-  const splitIdx = Math.max(1, Math.min(3, Math.floor(wRaw.length / 2)));
-  const leftPart = wRaw.slice(0, splitIdx);
-  const rightPart = wRaw.slice(splitIdx) || 'PRO';
-  const topSize = fitFontSize(wTop, 118, 48, 7);
-  const botSize = fitFontSize(wRaw, 104, 46, 7);
+  const line1Full = String(d.headline || d.productName || d.brandName).replace(/\s+/g, ' ').trim().toUpperCase();
+  const line2Full = String(d.accent || d.priceShort || d.cta).replace(/\s+/g, ' ').trim().toUpperCase();
+  const topSize = fitFontSize(line1Full, 92, 38, 12);
+  const botSize = fitFontSize(line2Full, 68, 30, 14);
 
   const styles = `
     .canvas {
@@ -915,40 +914,42 @@ function renderY2kEnergy(d) {
       color: #ffffff;
     }
     .micro-row {
-      position: absolute; top: 36px; left: 48px; right: 48px; z-index: 6;
+      position: absolute; top: 36px; left: 48px; right: 48px; z-index: 7;
       display: flex; justify-content: space-between; align-items: flex-start;
       font-family: "Space Grotesk", sans-serif;
       font-size: 16px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
     }
     .hero-block {
-      position: absolute; top: 92px; left: 44px; right: 44px; z-index: 6;
+      position: absolute; top: 96px; left: 44px; right: 44px; z-index: 7;
     }
     .y2k-line1 {
-      display: flex; align-items: center; justify-content: space-between;
+      display: flex; align-items: center; justify-content: space-between; gap: 20px;
     }
     .y2k-word1 {
       font-family: "Unbounded", "Syne", sans-serif;
-      font-size: ${topSize}px; font-weight: 900; line-height: 0.94; letter-spacing: -0.02em;
-      transform: scaleX(1.06); transform-origin: left center;
+      font-size: ${topSize}px; font-weight: 900; line-height: 1.02; letter-spacing: -0.02em;
       color: #ffffff;
+      text-shadow: 0 6px 24px rgba(15, 35, 120, 0.45);
+      flex: 1;
     }
     .qr-mini {
-      width: 96px; height: 96px; padding: 8px;
+      width: 92px; height: 92px; padding: 8px; flex-shrink: 0;
       border: 3px solid #ffffff; border-radius: 8px;
       display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px;
     }
     .qr-mini i { background: #ffffff; display: block; border-radius: 1px; }
     .qr-mini i.e { background: transparent; }
     .y2k-line2 {
-      margin-top: 12px; display: flex; align-items: center; gap: 16px;
+      margin-top: 14px; display: flex; align-items: center; gap: 18px;
       font-family: "Unbounded", "Syne", sans-serif;
-      font-size: ${botSize}px; font-weight: 900; line-height: 0.95; color: #ffffff;
+      font-size: ${botSize}px; font-weight: 900; line-height: 1.04; color: #ffffff;
+      text-shadow: 0 6px 22px rgba(15, 35, 120, 0.42);
     }
     /* Óvalo hueco holográfico rosa-cian-lima (firma icónica de flyer trimix.png) */
     .holo-pill-o {
-      flex: 1; min-width: 170px; height: ${Math.round(botSize * 0.82)}px;
+      width: 118px; flex-shrink: 0; height: 56px;
       border-radius: 999px;
-      padding: 16px;
+      padding: 12px;
       background: linear-gradient(90deg, #ff2eb9 0%, #38bdf8 35%, #a3e635 72%, #ffffff 100%);
       display: flex; align-items: center; justify-content: center;
     }
@@ -972,13 +973,13 @@ function renderY2kEnergy(d) {
     .v-margin-l { left: 26px; transform: translateY(-50%) rotate(90deg); transform-origin: left center; }
     .v-margin-r { right: 26px; transform: translateY(-50%) rotate(-90deg); transform-origin: right center; }
     .bottom-editorial {
-      position: absolute; bottom: 52px; left: 48px; right: 48px; z-index: 6;
+      position: absolute; bottom: 52px; left: 48px; right: 48px; z-index: 7;
       display: flex; justify-content: space-between; align-items: flex-end; gap: 24px;
     }
     .b-left {
       max-width: 780px;
       font-family: "Unbounded", sans-serif;
-      font-size: ${d.isStory ? 46 : 38}px; font-weight: 800; line-height: 1.1;
+      font-size: ${d.isStory ? 44 : 36}px; font-weight: 800; line-height: 1.1;
       text-transform: uppercase; color: #2b5dff;
     }
     .b-left small {
@@ -1000,19 +1001,18 @@ function renderY2kEnergy(d) {
 
     <div class="micro-row">
       <div style="display:flex;align-items:center;gap:10px;">${renderLogoImg(d, { size: 40, radius: 10, pad: 4 })}<div>${esc(d.brandName)}<br/>EDICIÓN ${esc(d.year)}</div></div>
-      <div>${esc(d.tag)}</div>
-      <div style="text-align:right;">${esc(d.price || d.cta)}</div>
+      <div>${esc(d.angleLabel)}</div>
+      <div style="text-align:right;">${esc(d.priceShort || d.cta)}</div>
     </div>
 
-    <div class="hero-block">
+    <div class="hero-block" data-autofit data-autofit-maxh="${d.isStory ? 420 : 320}">
       <div class="y2k-line1">
-        <div class="y2k-word1">${esc(wTop)}</div>
+        <div class="y2k-word1">${esc(line1Full)}</div>
         <div class="qr-mini">${qrBits.map((b) => `<i class="${b ? '' : 'e'}"></i>`).join('')}</div>
       </div>
       <div class="y2k-line2">
-        <span>${esc(leftPart)}</span>
         <div class="holo-pill-o"><span></span></div>
-        <span>${esc(rightPart)}</span>
+        <span style="flex:1;">${esc(line2Full)}</span>
       </div>
       <div class="url-bar-row">
         <div class="url-pill">visita nuestra web: ${esc(d.website)}</div>
@@ -1079,7 +1079,7 @@ function renderChromePink(d) {
       font-family: "Plus Jakarta Sans", sans-serif;
       font-size: 40px; font-weight: 800; letter-spacing: 0.03em;
     }
-    .chrome-layer { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
+    .chrome-layer { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
     .foot-bar {
       position: absolute; bottom: 44px; left: 54px; right: 54px; z-index: 6;
     }
@@ -1143,14 +1143,16 @@ function renderLiquidPromo(d) {
       font-family: "Nunito", "Montserrat", sans-serif;
     }
     .deco-svg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
-    .meta-layer { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
+    .meta-layer { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; opacity: 0.82; pointer-events: none; }
     .top-brand {
       position: absolute; top: ${d.isStory ? 96 : 64}px; left: 74px; z-index: 6;
       font-size: 32px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
       color: rgba(255,255,255,0.92);
+      text-shadow: 0 3px 14px rgba(15, 2, 42, 0.85);
     }
     .hero-left {
       position: absolute; top: ${d.isStory ? 540 : 370}px; left: 74px; max-width: 720px; z-index: 6;
+      text-shadow: 0 4px 18px rgba(15, 2, 42, 0.9), 0 1px 4px rgba(15, 2, 42, 0.92);
     }
     .lead-in {
       font-size: 34px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: #ffffff;
@@ -1166,6 +1168,8 @@ function renderLiquidPromo(d) {
       text-transform: uppercase;
       background: linear-gradient(90deg, #00f5ff 0%, #3b82f6 38%, #a855f7 68%, #ff24d4 100%);
       -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      text-shadow: none;
+      filter: drop-shadow(0 4px 16px rgba(15, 2, 42, 0.85));
     }
     .pill-outline {
       display: inline-block; margin-top: 26px;
@@ -1176,6 +1180,7 @@ function renderLiquidPromo(d) {
     }
     .bottom-left {
       position: absolute; bottom: ${d.isStory ? 96 : 64}px; left: 74px; max-width: 640px; z-index: 6;
+      text-shadow: 0 3px 16px rgba(15, 2, 42, 0.95), 0 1px 4px rgba(15, 2, 42, 0.95);
     }
     .bot-desc {
       font-size: 22px; line-height: 1.5; font-weight: 400; color: rgba(233, 213, 255, 0.9);
@@ -1214,7 +1219,7 @@ function renderLiquidPromo(d) {
 
     <div class="top-brand">${renderBrandBadgeInline(d, { size: 48, fontSize: 30, color: 'rgba(255,255,255,0.95)', light: true, letterSpacing: '0.06em' })}</div>
 
-    <div class="hero-left">
+    <div class="hero-left" data-autofit data-autofit-maxh="${d.isStory ? 620 : 480}">
       <div class="lead-in">${esc(d.tag)}</div>
       <div class="title-white">${esc(d.headline)}</div>
       <div class="title-grad">${esc(d.accent)}</div>

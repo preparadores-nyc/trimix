@@ -141,8 +141,8 @@ function renderSuperSale(d) {
 /* 14) ULTIMATE SALE ORBIT (Referencia exacta: 2307_w020_n001_62b_p12_62.jpg)*/
 /* ========================================================================= */
 function renderUltimateSale(d) {
-  const hSize = fitFontSize(d.headline, 108, 56, 9);
-  const aSize = fitFontSize(d.accent, 178, 96, 9);
+  const hSize = fitFontSize(d.headline, 98, 48, 10);
+  const aSize = fitFontSize(d.accent, 112, 52, 12);
 
   const styles = `
     .canvas {
@@ -185,9 +185,9 @@ function renderUltimateSale(d) {
     }
     .script-over {
       position: relative; z-index: 6;
-      margin-top: -52px;
+      margin-top: 8px;
       font-family: "Great Vibes", cursive;
-      font-size: ${aSize}px; font-weight: 400; line-height: 0.92;
+      font-size: ${aSize}px; font-weight: 400; line-height: 1.04;
       color: #ffffff;
       text-shadow: 0 12px 38px rgba(10, 12, 30, 0.72), 0 0 28px rgba(255, 255, 255, 0.25);
     }
@@ -332,7 +332,7 @@ function renderSocialPop(d) {
 
     <canvas id="c3d-social" class="cluster-layer"></canvas>
 
-    <div class="editorial-bot">
+    <div class="editorial-bot" data-autofit data-autofit-maxh="${d.isStory ? 1120 : 750}">
       <div class="split-head"><span class="w">${esc(d.headline)}</span> <span class="p">${esc(d.accent)}</span></div>
 
       <div class="contact-row">
@@ -427,7 +427,7 @@ function renderNeonBlobs(d) {
       <span class="x-mark">×</span>
     </div>
 
-    <div class="hero-on-blob">
+    <div class="hero-on-blob" data-autofit data-autofit-maxh="${d.isStory ? 460 : 340}">
       <div class="blob-h">${esc(d.headline)}</div>
       <div class="blob-a">${esc(d.accent)}</div>
       <div class="blob-year">${esc(d.price || d.year)}</div>
@@ -466,9 +466,9 @@ function renderChromeKnot(d) {
       color: #ffffff;
     }
     .topo-svg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; opacity: 0.24; pointer-events: none; }
-    .knot-layer { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+    .knot-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
     .top-bar {
-      position: absolute; top: ${d.isStory ? 62 : 42}px; left: 52px; right: 52px; z-index: 6;
+      position: absolute; top: ${d.isStory ? 62 : 42}px; left: 52px; right: 52px; z-index: 7;
       display: flex; justify-content: space-between; align-items: center;
     }
     .ticket-pill {
@@ -482,16 +482,18 @@ function renderChromeKnot(d) {
       display: inline-flex; align-items: center; justify-content: center; font-weight: 900; font-size: 16px;
     }
     .mega-top {
-      position: absolute; top: ${d.isStory ? 168 : 114}px; left: 46px; right: 46px; z-index: 3;
+      position: absolute; top: ${d.isStory ? 168 : 114}px; left: 46px; right: 46px; z-index: 6;
       font-family: "Unbounded", "Syne", sans-serif; font-weight: 900; text-transform: uppercase;
-      line-height: 0.92; letter-spacing: -0.02em; color: #ffffff;
+      line-height: 0.96; letter-spacing: -0.02em; color: #ffffff;
+      text-shadow: 0 8px 30px rgba(0, 0, 0, 0.78), 0 2px 10px rgba(0, 0, 0, 0.65);
     }
-    .mega-l1 { font-size: ${s1}px; transform: scaleX(1.08); transform-origin: left center; }
-    .mega-l2 { font-size: ${s2}px; margin-top: 8px; transform: scaleX(1.08); transform-origin: left center; }
+    .mega-l1 { font-size: ${s1}px; }
+    .mega-l2 { font-size: ${s2}px; margin-top: 8px; }
     .mega-bot {
-      position: absolute; bottom: ${d.isStory ? 235 : 158}px; left: 48px; right: 48px; z-index: 5;
+      position: absolute; bottom: ${d.isStory ? 415 : 285}px; left: 48px; right: 48px; z-index: 6;
       font-family: "Unbounded", "Syne", sans-serif; font-weight: 900; text-transform: uppercase;
-      line-height: 0.98; color: #ffffff;
+      line-height: 1.02; color: #ffffff;
+      text-shadow: 0 8px 30px rgba(0, 0, 0, 0.78), 0 2px 10px rgba(0, 0, 0, 0.65);
     }
     .mb-1 { font-size: ${sb}px; text-align: right; }
     .mb-2 { font-size: ${sb}px; margin-top: 6px; text-align: left; }
@@ -896,13 +898,17 @@ function renderBuzzProof(d) {
     .inbox-row strong { display: block; font-size: 17px; color: #0f172a; }
     .inbox-row span { font-size: 15px; color: #64748b; }
     .inbox-time { font-size: 15px; font-weight: 700; color: #64748b; white-space: nowrap; }
-    .scribble-svg { position: absolute; right: -44px; top: 138px; pointer-events: none; z-index: 8; }
+    .scribble-svg { position: absolute; right: 14px; top: 44%; pointer-events: none; z-index: 2; }
   `;
 
   const body = `
     <div class="pink-edge-glow"></div>
     <div class="halftone-tr"></div>
     <div class="halftone-bl"></div>
+    <!-- Garabato negro de frustración exacto de flyer 5.jpeg (detrás de las tarjetas) -->
+    <svg class="scribble-svg" width="128" height="128" viewBox="0 0 120 120" fill="none" stroke="#09090b" stroke-width="1.8">
+      <path d="M60,18 C95,12 108,52 94,84 C78,112 28,108 18,76 C8,42 36,12 72,22 C104,32 100,88 64,96 C26,104 16,52 44,30 C74,8 110,48 82,82 C54,114 22,74 38,44 C56,16 92,42 74,76" />
+    </svg>
 
     <div class="layout">
       <div class="left-col" data-autofit data-autofit-maxh="${d.isStory ? 1620 : 1160}" style="overflow:hidden;">
@@ -937,11 +943,6 @@ function renderBuzzProof(d) {
           <div class="status-dot dot-x">✕</div>
         </div>
         <div class="time-pill pill-dark">Sin ${esc(d.brandName)}<span>${esc(d.painPill)}</span></div>
-
-        <!-- Garabato negro de frustración exacto de flyer 5.jpeg -->
-        <svg class="scribble-svg" width="128" height="128" viewBox="0 0 120 120" fill="none" stroke="#09090b" stroke-width="1.8">
-          <path d="M60,18 C95,12 108,52 94,84 C78,112 28,108 18,76 C8,42 36,12 72,22 C104,32 100,88 64,96 C26,104 16,52 44,30 C74,8 110,48 82,82 C54,114 22,74 38,44 C56,16 92,42 74,76" />
-        </svg>
 
         <!-- Después: cliente feliz -->
         <div class="chat-card tilted">
@@ -1044,7 +1045,7 @@ function renderSignpost3d(d) {
     }
     .pole-flare {
       position: absolute; left: 50%; top: 44px; transform: translate(-55%, -50%);
-      width: 240px; height: 240px; z-index: 7; pointer-events: none;
+      width: 240px; height: 240px; z-index: 5; pointer-events: none;
       background: radial-gradient(circle, #ffffff 0%, rgba(165, 243, 252, 0.85) 18%, rgba(56, 189, 248, 0) 64%);
     }
     .rows-grid {
@@ -1353,7 +1354,7 @@ function renderRoulette3d(d) {
       <div class="big-white">${esc(d.headline)}</div>
       <div class="big-white-2">${esc(d.accent)}</div>
       <div style="margin:12px auto 0;max-width:860px;font-family:'Plus Jakarta Sans',sans-serif;font-size:${d.isStory ? 21 : 17}px;line-height:1.4;font-weight:500;color:rgba(255,255,255,0.94);">${esc(d.detail)}</div>
-      ${d.isStory ? `<div style="max-width:820px;margin:0 auto;">${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(255,255,255,0.92)', accent: '#fde047', divider: 'rgba(255,255,255,0.28)', fontSize: 17, maxItems: 3, compact: true })}</div>` : (d.customNote ? `<div style="margin-top:8px;font-family:'Plus Jakarta Sans',sans-serif;font-size:16px;font-weight:700;color:#fde047;">${esc(d.customNote)}</div>` : '')}
+      <div style="max-width:820px;margin:0 auto;">${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(255,255,255,0.92)', accent: '#fde047', divider: 'rgba(255,255,255,0.28)', fontSize: d.isStory ? 17 : 15, maxItems: d.isStory ? 3 : 2, compact: true })}</div>
       <div class="cyan-pill">${esc(d.price ? `${d.cta} · ${d.priceShort || d.price}` : `${d.cta} · ${d.brandName}`)}</div>
       <div style="margin-top:12px;font-family:'Plus Jakarta Sans',sans-serif;font-size:19px;font-weight:700;letter-spacing:0.1em;color:rgba(255,255,255,0.92);">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
     </div>

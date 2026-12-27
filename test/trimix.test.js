@@ -1301,6 +1301,20 @@ test('All 6 content angles + custom instructions render complete sentences witho
       assert.equal(html.includes('PREPARADORES NYC C<'), false, `${tpl.id} (${fmt}) must never chop brandName to PREPARADORES NYC C`);
       assert.equal(html.includes('fecha de<'), false, `${tpl.id} (${fmt}) must never chop "fecha de nacimiento" at "fecha de"`);
       assert.equal(html.includes('>$10.00<'), false, `${tpl.id} (${fmt}) must never chop "$10.000" to "$10.00"`);
+      assert.equal(/certificado de<\/div>/i.test(html), false, `${tpl.id} (${fmt}) must never truncate "Certificado de Antecedentes" to "Certificado de"`);
+      const plainText = html.replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]+>/g, '');
+      assert.equal(/antecedentes/i.test(plainText), true, `${tpl.id} (${fmt}) must always include the full word "Antecedentes"`);
     }
   }
+  // Verificar explícitamente que en abstract-3d-coil el texto completo va POR ENCIMA del gráfico 3D
+  const coilHtml = buildHtmlFlyer({
+    brand: exactBrand,
+    topic: exactTopic,
+    productOfTheDay: exactProduct,
+    template: TEMPLATES.find((t) => t.id === 'abstract-3d-coil'),
+    format: 'story'
+  });
+  assert.equal(coilHtml.includes('>CERTIFICADO DE ANTECEDENTES<'), true, 'abstract-3d-coil must write the full phrase CERTIFICADO DE ANTECEDENTES');
+  assert.equal(/\.coil-layer\s*\{[^}]*z-index:\s*2/.test(coilHtml), true, 'abstract-3d-coil 3D graphic must stay behind text (z-index: 2)');
+  assert.equal(/\.stack-wrap\s*\{[^}]*z-index:\s*6/.test(coilHtml), true, 'abstract-3d-coil text stack must sit above the 3D graphic (z-index: 6)');
 });

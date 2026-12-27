@@ -1017,10 +1017,20 @@ function script3dGoldStageTitle(canvasId, W, H, line1, line2, isStory) {
       }
 
       const cx = ${W / 2};
-      const y1 = ${isStory ? 1005 : 735};
-      const y2 = ${isStory ? 1210 : 910};
-      const s1 = fitSize(l1, 900, ${isStory ? 192 : 162}, 72);
-      const s2 = fitSize(l2, 900, ${isStory ? 192 : 162}, 72);
+      const splitIfLong = (str) => {
+        const words = String(str || '').trim().split(/\s+/).filter(Boolean);
+        if (str.length <= 16 || words.length < 2) return [str];
+        let best = 1, bestDiff = Infinity;
+        for (let i = 1; i < words.length; i++) {
+          const diff = Math.abs(words.slice(0, i).join(' ').length - words.slice(i).join(' ').length);
+          if (diff < bestDiff) { bestDiff = diff; best = i; }
+        }
+        return [words.slice(0, best).join(' '), words.slice(best).join(' ')];
+      };
+      const allLines = [...splitIfLong(l1), ...splitIfLong(l2)];
+      const baseTop = ${isStory ? 920 : 665};
+      const lineStep = allLines.length <= 2 ? ${isStory ? 195 : 165} : ${isStory ? 118 : 94};
+      const maxPx = allLines.length <= 2 ? ${isStory ? 176 : 148} : ${isStory ? 104 : 84};
 
       function renderExtruded(text, x, y, size) {
         ctx.save();
@@ -1035,7 +1045,7 @@ function script3dGoldStageTitle(canvasId, W, H, line1, line2, isStory) {
         ctx.fillText(text, x + 22, y + 20);
         ctx.restore();
 
-        const depth = 26;
+        const depth = Math.min(26, Math.max(12, Math.round(size * 0.16)));
         for (let i = depth; i >= 1; i--) {
           const t = i / depth;
           const lum = Math.round(188 - t * 145);
@@ -1058,8 +1068,11 @@ function script3dGoldStageTitle(canvasId, W, H, line1, line2, isStory) {
         ctx.restore();
       }
 
-      renderExtruded(l1, cx, y1, s1);
-      renderExtruded(l2, cx, y2, s2);
+      for (let idx = 0; idx < allLines.length; idx++) {
+        const txt = allLines[idx];
+        const sz = fitSize(txt, 920, maxPx, 28);
+        renderExtruded(txt, cx, baseTop + idx * lineStep, sz);
+      }
 
       function drawFlare(fx, fy, w) {
         ctx.save();
