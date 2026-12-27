@@ -5,7 +5,7 @@
  * + Compositor editorial limpio para Mis Templates (SIN fondo desenfocado).
  */
 
-const { esc, clampText, fitFontSize, renderBrandMark, wrapHtml } = require('./templateUtils');
+const { esc, clampText, formatBulletLine, fitFontSize, renderLogoImg, renderBrandBadgeInline, renderBrandMark, wrapHtml } = require('./templateUtils');
 const {
   script3dChromeKnot,
   script3dNeonPebbles,
@@ -122,11 +122,12 @@ function renderSuperSale(d) {
 
     <div class="sale-core">
       <div class="l-bracket-tr"></div>
-      <div class="top-kicker">${esc(d.tag)} · ${esc(d.brandName)}</div>
+      <div class="top-kicker">${renderBrandBadgeInline(d, { size: 44, fontSize: 28, color: '#ffffff', light: true, letterSpacing: '0.14em' })}</div>
       <div class="ribbon ribbon-1"><span class="ribbon-text r1-t">${esc(d.headline)}</span></div>
       <div class="ribbon ribbon-2"><span class="ribbon-text r2-t">${esc(d.accent)}</span></div>
       <div class="ribbon ribbon-3"><span class="ribbon-text r3-t">${esc(d.price || d.cta)}</span></div>
-      <div class="l-line-bl">${esc(d.website)}</div>
+      <div style="margin-top:24px;max-width:760px;font-size:22px;line-height:1.42;font-weight:600;color:rgba(255,255,255,0.92);text-shadow:0 3px 12px rgba(15,0,42,0.55);">${esc(clampText(d.detail, 118))}</div>
+      <div class="l-line-bl">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
     </div>
   `;
 
@@ -214,9 +215,9 @@ function renderUltimateSale(d) {
     <canvas id="c3d-arcs" class="layer-3d" style="z-index:2;"></canvas>
 
     <div class="top-nav">
-      <div class="nav-logo">${esc(d.brandName.slice(0, 16))}</div>
+      <div class="nav-logo" style="display:inline-flex;align-items:center;gap:14px;">${renderLogoImg(d, { size: 46, radius: 12, pad: 4 })}<span>${esc(d.brandName.slice(0, 20))}</span></div>
       <div class="nav-links">
-        <span>${esc(d.tag.slice(0, 10))}</span>
+        <span>${esc(d.tag.slice(0, 12))}</span>
         <span class="act">${esc(d.price || 'HOY')}</span>
       </div>
     </div>
@@ -337,8 +338,8 @@ function renderSocialPop(d) {
         <div class="c-date">${esc(d.dayNum)}<br/>${esc(d.monthNum)}</div>
       </div>
 
-      <div class="pop-desc">${esc(clampText(d.detail, 118))}</div>
-      <div class="brand-bold">${esc(d.brandName)}</div>
+      <div class="pop-desc">${esc(clampText(d.detail, 134))}</div>
+      <div class="brand-bold">${renderBrandBadgeInline(d, { size: 46, fontSize: 34, color: '#ffffff', light: true, letterSpacing: '0.05em' })}</div>
       <div class="web-frame">${esc(d.website)}</div>
     </div>
   `;
@@ -413,7 +414,7 @@ function renderNeonBlobs(d) {
     <canvas id="c3d-pebbles" class="pebbles-layer"></canvas>
 
     <div class="top-presents">
-      ${esc(d.brandName)} PRESENTA
+      ${renderBrandBadgeInline(d, { size: 42, fontSize: 25, color: 'rgba(255,255,255,0.95)', light: true, letterSpacing: '0.2em' })}
       <span class="x-mark">×</span>
     </div>
 
@@ -508,7 +509,7 @@ function renderChromeKnot(d) {
     </svg>
 
     <div class="top-bar">
-      <div class="ticket-pill">Disponible en ${esc(d.website)}</div>
+      <div class="ticket-pill" style="display:inline-flex;align-items:center;gap:10px;">${renderLogoImg(d, { size: 32, radius: 8, pad: 3 })}<span>${esc(d.website)}</span></div>
       <div class="social-r">
         <span>@${esc(d.brandName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16))}</span>
         <span class="soc-dot">f</span>
@@ -597,7 +598,7 @@ function renderGoldStage(d) {
   const body = `
     <div class="beams"></div>
 
-    <div class="top-present">• ${esc(d.brandName)} •</div>
+    <div class="top-present">${renderBrandBadgeInline(d, { size: 46, fontSize: 30, color: '#fef3c7', light: true, letterSpacing: '0.2em' })}</div>
 
     <div class="side-specs">
       <div class="spec-box">
@@ -911,6 +912,7 @@ function renderBuzzProof(d) {
             <line x1="22" y1="36" x2="38" y2="34" />
           </svg>
         </div>
+        <div style="margin-top:20px;font-size:20px;font-weight:700;letter-spacing:0.06em;color:#475569;">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
       </div>
 
       <div class="right-col">
@@ -951,15 +953,19 @@ function renderBuzzProof(d) {
               <i style="background:#2563eb;"></i>
             </div>
           </div>
-          ${d.bullets.slice(0, 3).map((b, i) => `
+          ${d.bullets.slice(0, 3).map((b, i) => {
+            const sameDesc = !b.desc || b.desc.toLowerCase() === b.title.toLowerCase() || b.desc.toLowerCase().startsWith(b.title.toLowerCase());
+            const subLine = sameDesc ? (b.desc.length > b.title.length ? clampText(b.desc, 46) : `Incluido en ${d.brandName}`) : clampText(b.desc, 46);
+            return `
             <div class="inbox-row">
               <div>
                 <strong>${esc(b.title)}</strong>
-                <span>${esc(clampText(b.desc, 42))}</span>
+                <span>${esc(subLine)}</span>
               </div>
               <div class="inbox-time">${esc(b.time || `${i + 1} min`)}</div>
             </div>
-          `).join('')}
+          `;
+          }).join('')}
         </div>
       </div>
     </div>
@@ -1127,7 +1133,7 @@ function renderSignpost3d(d) {
 
     <div class="bottom-bar">
       <div class="pill-white">${esc(d.cta)}</div>
-      <div class="bot-note">${esc(clampText(d.detail, 78).replace(/\s+(?:y|con|en|para|de)$/i, ''))}.</div>
+      <div class="bot-note">${esc(clampText(d.detail, 76).replace(/\s+(?:y|con|en|para|de)$/i, ''))}.<div style="margin-top:6px;font-weight:800;letter-spacing:0.08em;color:#bae6fd;">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div></div>
     </div>
   `;
 
@@ -1141,15 +1147,28 @@ function renderRoulette3d(d) {
   const hSize = fitFontSize(d.headline, 92, 56, 14);
   const aSize = fitFontSize(d.accent, 84, 52, 16);
 
+  const otherProds = (Array.isArray(d.allProductNames) ? d.allProductNames : [])
+    .filter((n) => n && n.toLowerCase() !== d.productName.toLowerCase());
+  const defaultAlts = [
+    'Esperar más',
+    'Cotizar tarde',
+    'Hacerlo solo',
+    'Seguir igual',
+    'Improvisar',
+    'Sin asesoría',
+    'Postergar'
+  ];
+  const fillerLabels = [...otherProds.slice(0, 4), ...defaultAlts];
   const slices = [
-    { label: clampText(d.productName, 16), badge: '+$', win: true },
-    { label: 'Perder tiempo', badge: '-$', win: false },
-    { label: 'Improvisar', badge: '-$', win: false },
-    { label: 'Gastar de más', badge: '-$', win: false },
-    { label: 'Seguir igual', badge: '-$', win: false },
-    { label: 'Esperar más', badge: '-$', win: false },
-    { label: 'Hacerlo solo', badge: '-$', win: false },
-    { label: 'Postergar', badge: '-$', win: false }
+    { label: clampText(d.productName, 16), badge: d.price ? d.price.slice(0, 6) : '+$', win: true },
+    ...Array.from({ length: 7 }, (_, i) => {
+      const isCatalogItem = i < Math.min(4, otherProds.length);
+      return {
+        label: clampText(fillerLabels[i] || defaultAlts[i], 15),
+        badge: isCatalogItem ? 'PRO' : '-$',
+        win: false
+      };
+    })
   ];
 
   // Generar 8 sectores SVG con geometría perfecta de 45 grados cada uno (sector 0 arriba centrado en -90°)
@@ -1284,7 +1303,8 @@ function renderRoulette3d(d) {
     <div class="bottom-cta-block">
       <div class="big-white">${esc(d.headline)}</div>
       <div class="big-white-2">${esc(d.accent)}</div>
-      <div class="cyan-pill">${esc(d.cta)} · ${esc(d.brandName)}</div>
+      <div class="cyan-pill">${esc(d.price ? `${d.cta} · ${d.price}` : `${d.cta} · ${d.brandName}`)}</div>
+      <div style="margin-top:14px;font-family:'Plus Jakarta Sans',sans-serif;font-size:20px;font-weight:700;letter-spacing:0.1em;color:rgba(255,255,255,0.9);">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
     </div>
   `;
 
@@ -1368,6 +1388,7 @@ function renderCustomEditorialStudio(d, tpl) {
       <div class="hero-big">${esc(d.headline)}</div>
       <div class="hero-acc">${esc(d.accent)}</div>
       <div class="hero-detail">${esc(d.detail)}</div>
+      ${d.bullets.length ? `<div style="margin-top:34px;display:flex;flex-direction:column;gap:14px;max-width:820px;border-top:1px solid rgba(255,255,255,0.2);padding-top:24px;">${d.bullets.slice(0, 3).map((b) => `<div style="font-size:23px;line-height:1.4;color:rgba(255,255,255,0.92);">• ${formatBulletLine(b, 72)}</div>`).join('')}</div>` : ''}
     </div>
 
     <div class="bot-row">

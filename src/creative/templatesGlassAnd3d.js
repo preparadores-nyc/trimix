@@ -5,7 +5,7 @@
  * Fieles 1 a 1 a cada flyer original de referencia (sin cuadros genéricos ni emojis).
  */
 
-const { esc, clampText, fitFontSize, splitThreeWords, wrapHtml } = require('./templateUtils');
+const { esc, clampText, formatBulletLine, fitFontSize, splitThreeWords, renderLogoImg, renderBrandBadgeInline, wrapHtml } = require('./templateUtils');
 const {
   script3dRainbowCoil,
   script3dFluidAqua,
@@ -141,9 +141,20 @@ function renderGlassNeon(d, variant) {
     .three-dots i { width: 10px; height: 10px; border-radius: 50%; background: ${cfg.ink}; display: block; }
     .sub-editorial {
       position: relative; z-index: 2;
-      margin-top: 42px; max-width: 500px;
-      font-size: 24px; line-height: 1.5; font-weight: 600; color: ${cfg.ink}; opacity: 0.9;
+      margin-top: 32px; max-width: 520px;
+      font-size: 24px; line-height: 1.48; font-weight: 600; color: ${cfg.ink}; opacity: 0.92;
     }
+    .key-lines {
+      position: relative; z-index: 2;
+      margin-top: 28px; width: 100%; max-width: 520px;
+      display: flex; flex-direction: column; gap: 10px;
+      border-top: 1.5px solid rgba(5,21,41,0.22);
+      padding-top: 20px; text-align: left;
+    }
+    .key-line {
+      font-size: 20px; line-height: 1.35; font-weight: 700; color: ${cfg.ink}; opacity: 0.92;
+    }
+    .key-line span { font-weight: 500; opacity: 0.85; }
     .foot-clean {
       position: absolute; bottom: 52px; left: 54px; right: 54px; z-index: 2;
       display: flex; flex-direction: column; align-items: center; gap: 10px;
@@ -154,7 +165,8 @@ function renderGlassNeon(d, variant) {
     }
     .foot-web {
       font-family: "Montserrat", sans-serif;
-      font-size: 20px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: ${cfg.ink}; opacity: 0.85;
+      font-size: 18px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: ${cfg.ink}; opacity: 0.88;
+      max-width: 410px; line-height: 1.4;
     }
   `;
 
@@ -181,14 +193,15 @@ function renderGlassNeon(d, variant) {
 
     <div class="glass-panel">
       <div class="glass-sheen"></div>
-      <div class="micro-kicker">· ${esc(d.brandName)} ·</div>
+      <div class="micro-kicker">${renderBrandBadgeInline(d, { size: 42, fontSize: 20, color: cfg.ink, light: false, letterSpacing: '0.28em' })}</div>
       <div class="hero-pill">${esc(d.headline)}</div>
       <div class="hero-thin">${esc(d.accent)}</div>
       <div class="three-dots"><i></i><i></i><i></i></div>
-      <div class="sub-editorial">${esc(clampText(d.detail, 98))}</div>
+      <div class="sub-editorial">${esc(clampText(d.detail, d.isStory ? 136 : 112))}</div>
+      ${d.isStory && d.bullets.length ? `<div class="key-lines">${d.bullets.slice(0, 3).map((b) => `<div class="key-line">— ${formatBulletLine(b, 56)}</div>`).join('')}</div>` : ''}
       <div class="foot-clean">
         ${d.price ? `<div class="foot-price">${esc(d.price)}</div>` : `<div class="foot-price">${esc(d.cta)}</div>`}
-        <div class="foot-web">${esc(d.website)}${d.whatsapp ? ` · ${esc(d.whatsapp)}` : ''}</div>
+        <div class="foot-web">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? `<br/>${esc(d.whatsapp)}` : ''}</div>
       </div>
     </div>
   `;
@@ -281,11 +294,13 @@ function renderGlassBlush(d) {
       <div>
         <div class="emboss-h">${esc(d.headline)}</div>
         <div class="emboss-a">${esc(d.accent)}</div>
-        <div class="blush-detail">${esc(clampText(d.detail, 94))}</div>
+        <div class="blush-detail">${esc(clampText(d.detail, d.isStory ? 132 : 108))}</div>
       </div>
 
       <div class="bezier-emblem">
-        <svg width="160" height="72" viewBox="0 0 160 72" fill="none">
+        ${d.logoDataUri
+          ? renderLogoImg(d, { size: 76, radius: 20, pad: 8, bg: 'rgba(255,255,255,0.52)', border: '2px solid rgba(255,255,255,0.85)' })
+          : `<svg width="160" height="72" viewBox="0 0 160 72" fill="none">
           <line x1="20" y1="16" x2="140" y2="16" stroke="rgba(255,255,255,0.88)" stroke-width="3" />
           <path d="M26,56 C38,14 122,14 134,56" stroke="rgba(255,255,255,0.92)" stroke-width="3" fill="none" />
           <circle cx="20" cy="16" r="6" fill="#fff" />
@@ -293,7 +308,7 @@ function renderGlassBlush(d) {
           <circle cx="80" cy="16" r="8" fill="#fff" />
           <circle cx="26" cy="56" r="6" fill="none" stroke="#fff" stroke-width="3" />
           <circle cx="134" cy="56" r="6" fill="none" stroke="#fff" stroke-width="3" />
-        </svg>
+        </svg>`}
         <div class="brand-label">${esc(d.brandName)}</div>
       </div>
 
@@ -399,7 +414,7 @@ function renderGlassBlack(d) {
     <div class="right-beam"></div>
 
     <div class="header">
-      <div class="sub-top">${esc(d.brandName)} · ${esc(d.tag)}</div>
+      <div class="sub-top">${renderBrandBadgeInline(d, { size: 40, fontSize: 22, color: 'rgba(255,255,255,0.88)', light: true, letterSpacing: '0.2em' })}</div>
       <div class="title-top">${esc(d.headline)}</div>
     </div>
 
@@ -461,10 +476,11 @@ function renderGlassBlack(d) {
       <div class="shield-content">
         <div class="shield-accent">${esc(d.accent)}</div>
         <div class="shield-detail">${esc(d.detail)}</div>
+        ${d.isStory && d.bullets.length ? `<div style="margin-top:22px;display:flex;flex-direction:column;gap:10px;width:100%;max-width:460px;text-align:left;">${d.bullets.slice(0, 3).map((b) => `<div style="font-size:20px;color:rgba(248,250,252,0.92);line-height:1.35;">• ${formatBulletLine(b, 52)}</div>`).join('')}</div>` : ''}
         <div class="shield-divider"></div>
         ${d.price ? `<div class="shield-price">${esc(d.price)}</div>` : ''}
         <div class="shield-cta">${esc(d.cta)}</div>
-        <div class="shield-web">${esc(d.website)}${d.whatsapp ? ` · ${esc(d.whatsapp)}` : ''}</div>
+        <div class="shield-web">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
       </div>
     </div>
   `;
@@ -545,13 +561,13 @@ function renderGlassGrey(d) {
   const body = `
     <canvas id="c3d-metal" class="layer-3d"></canvas>
     <div class="frost-square">
-      <div class="top-kicker">${esc(d.brandName)}</div>
+      <div class="top-kicker">${renderBrandBadgeInline(d, { size: 46, fontSize: 28, color: 'rgba(255,255,255,0.94)', light: true, letterSpacing: '0.04em', uppercase: false })}</div>
 
       <div class="center-hero">
         <div class="frost-h">${esc(d.headline)}</div>
         <div class="frost-a">${esc(d.accent)}</div>
         <div class="outline-capsule">${esc(d.price || d.cta)}</div>
-        <div class="frost-detail">${esc(clampText(d.detail, 96))}</div>
+        <div class="frost-detail">${esc(clampText(d.detail, d.isStory ? 136 : 112))}</div>
       </div>
 
       <div class="eps-footer">
@@ -643,7 +659,7 @@ function renderGlassRed(d) {
     <div class="gem-b"></div>
 
     <div class="header">
-      <div class="kicker">${esc(d.brandName)} · ${esc(d.tag)}</div>
+      <div class="kicker">${renderBrandBadgeInline(d, { size: 40, fontSize: 22, color: 'rgba(255,224,236,0.94)', light: true, letterSpacing: '0.22em' })}</div>
       <div class="title">${esc(d.headline)}</div>
     </div>
 
@@ -671,6 +687,7 @@ function renderGlassRed(d) {
       <div class="frame-inner">
         <div class="ruby-accent">${esc(d.accent)}</div>
         <div class="ruby-detail">${esc(d.detail)}</div>
+        ${d.isStory && d.bullets.length ? `<div style="display:flex;flex-direction:column;gap:8px;width:100%;max-width:460px;text-align:left;border-top:1px solid rgba(255,220,235,0.3);padding-top:18px;">${d.bullets.slice(0, 3).map((b) => `<div style="font-size:20px;color:rgba(255,240,245,0.92);line-height:1.35;">• ${formatBulletLine(b, 50)}</div>`).join('')}</div>` : ''}
         ${d.price ? `<div class="ruby-price">${esc(d.price)}</div>` : ''}
         <div class="ruby-cta">${esc(d.cta)}</div>
         <div class="ruby-web">${esc(d.website)}</div>
@@ -685,8 +702,8 @@ function renderGlassRed(d) {
 /* 8) ABSTRACT 3D COIL (Referencia exacta: 9745865.jpg — Fuente: Archivo!)   */
 /* ========================================================================= */
 function renderAbstractCoil(d) {
-  const heroWord = clampText(d.headline.split(/\s+/).slice(0, 2).join(' '), 14).toUpperCase();
-  const rowSize = fitFontSize(heroWord, 124, 72, 8);
+  const heroWord = clampText(d.productName.split(/\s+/).slice(0, 2).join(' '), 16).toUpperCase();
+  const rowSize = fitFontSize(heroWord, 124, 68, 8);
   const rows = [true, false, true, false, true, false, true, false, true];
 
   const styles = `
@@ -757,7 +774,7 @@ function renderAbstractCoil(d) {
   const body = `
     <div class="grain"></div>
     <div class="top-bar">
-      <div class="top-brand">${esc(d.brandName)}</div>
+      <div class="top-brand">${renderBrandBadgeInline(d, { size: 42, fontSize: 26, color: '#ffffff', light: true, letterSpacing: '0.32em' })}</div>
       <div class="rule"></div>
       <div class="top-sub">${esc(d.tag)} · ${esc(d.year)}</div>
     </div>
@@ -781,9 +798,9 @@ function renderAbstractCoil(d) {
     <canvas id="c3d-coil" class="coil-layer"></canvas>
 
     <div class="footer-block">
-      <div class="foot-title">${esc(d.accent)}</div>
+      <div class="foot-title">${esc(d.headline)} · ${esc(d.accent)}</div>
       <div class="rule"></div>
-      <div class="foot-desc">${esc(clampText(d.detail, 118))}</div>
+      <div class="foot-desc">${esc(clampText(d.detail, 136))}</div>
     </div>
   `;
 
@@ -843,7 +860,7 @@ function renderFluidAqua(d) {
 
   const body = `
     <canvas id="c3d-aqua" class="layer-3d"></canvas>
-    <div class="top-left">${esc(d.brandName)}<span>${esc(d.price || d.tag)}</span></div>
+    <div class="top-left">${renderBrandBadgeInline(d, { size: 44, fontSize: 30, color: '#ffffff', light: true, letterSpacing: '0.02em', uppercase: false })}<span>${esc(d.price || d.tag)}</span></div>
     <div class="top-right">${esc(d.website)}</div>
 
     <div class="v-word vw1">${esc(w1)}</div>
@@ -851,7 +868,7 @@ function renderFluidAqua(d) {
     <div class="v-word vw3">${esc(w3)}</div>
 
     <div class="bottom-strip">
-      <div class="b-desc">${esc(clampText(d.detail, 88))}</div>
+      <div class="b-desc"><strong>${esc(d.productName)}</strong> — ${esc(clampText(d.detail, 110))}</div>
       <div class="b-cta">${esc(d.cta)}</div>
     </div>
   `;
@@ -962,7 +979,7 @@ function renderY2kEnergy(d) {
     <canvas id="c3d-y2k" class="layer-3d"></canvas>
 
     <div class="micro-row">
-      <div>${esc(d.brandName)}<br/>EDICIÓN ${esc(d.year)}</div>
+      <div style="display:flex;align-items:center;gap:10px;">${renderLogoImg(d, { size: 40, radius: 10, pad: 4 })}<div>${esc(d.brandName)}<br/>EDICIÓN ${esc(d.year)}</div></div>
       <div>${esc(d.tag)}</div>
       <div style="text-align:right;">${esc(d.price || d.cta)}</div>
     </div>
@@ -988,8 +1005,8 @@ function renderY2kEnergy(d) {
 
     <div class="bottom-editorial">
       <div class="b-left">
-        ${esc(d.accent)}
-        <small>${esc(clampText(d.detail, 92))}</small>
+        ${esc(d.headline)} · ${esc(d.accent)}
+        <small>${esc(clampText(d.detail, 118))}</small>
       </div>
       <div class="b-right-vert">${esc(d.cta)}</div>
     </div>
@@ -1057,7 +1074,7 @@ function renderChromePink(d) {
 
   const body = `
     <div class="top-rule-bar">
-      <span>${esc(d.brandName)}</span>
+      <span>${renderBrandBadgeInline(d, { size: 44, fontSize: 28, color: '#ffffff', light: true, letterSpacing: '0.04em' })}</span>
       <div class="rule-line"></div>
       <span>${esc(d.year)}</span>
     </div>
@@ -1078,7 +1095,7 @@ function renderChromePink(d) {
 
     <div class="foot-bar">
       <div class="foot-cols">
-        <div class="f-left">${esc(clampText(d.detail, 42))}</div>
+        <div class="f-left" style="max-width:620px;font-size:23px;line-height:1.35;">${esc(clampText(d.detail, 86))}</div>
         <div class="f-right">Más info<strong>${esc(d.website)}</strong></div>
       </div>
     </div>
@@ -1169,7 +1186,7 @@ function renderLiquidPromo(d) {
 
     <canvas id="c3d-meta" class="meta-layer"></canvas>
 
-    <div class="top-brand">${esc(d.brandName)}</div>
+    <div class="top-brand">${renderBrandBadgeInline(d, { size: 48, fontSize: 30, color: 'rgba(255,255,255,0.95)', light: true, letterSpacing: '0.06em' })}</div>
 
     <div class="hero-left">
       <div class="lead-in">${esc(d.tag)}</div>
@@ -1179,8 +1196,8 @@ function renderLiquidPromo(d) {
     </div>
 
     <div class="bottom-left">
-      <div class="bot-desc">${esc(clampText(d.detail, 118))}</div>
-      <div class="bot-web">${esc(d.website)}</div>
+      <div class="bot-desc">${esc(clampText(d.detail, 146))}</div>
+      <div class="bot-web">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
     </div>
   `;
 

@@ -25,7 +25,20 @@ function clampText(str, maxLen, keepEmoji = false) {
   if (cleaned.length <= maxLen) return cleaned;
   const cut = cleaned.slice(0, maxLen);
   const sp = cut.lastIndexOf(' ');
-  return `${(sp > Math.floor(maxLen * 0.55) ? cut.slice(0, sp) : cut).trim()}`;
+  const out = (sp > Math.floor(maxLen * 0.55) ? cut.slice(0, sp) : cut).trim();
+  return out.replace(/[,;:\-–—]+$/, '').trim();
+}
+
+function formatBulletLine(b, descMax = 52) {
+  const t = String(b?.title || '').trim();
+  const desc = clampText(b?.desc || '', descMax);
+  if (!desc) return esc(t);
+  const tLow = t.toLowerCase();
+  const dLow = desc.toLowerCase();
+  if (!t || dLow === tLow || dLow.startsWith(tLow) || tLow.startsWith(dLow)) {
+    return esc(desc.length >= t.length ? desc : t);
+  }
+  return `<strong>${esc(t)}</strong>: <span>${esc(desc)}</span>`;
 }
 
 function fitFontSize(text, basePx, minPx, thresholdChars = 14) {
@@ -45,20 +58,33 @@ function splitThreeWords(headline, accent, fallbackA = 'CREA', fallbackB = 'TU',
   return [fallbackA, fallbackB, fallbackC];
 }
 
+function cleanPublicWebsite(rawUrl = '') {
+  const s = String(rawUrl || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  if (!s || /^(?:www\.)?(?:tumarca\.cl|trimix\.cl|trimix-production\.up\.railway\.app)$/i.test(s)) return '';
+  return s;
+}
+
+function cleanPublicWhatsapp(rawWa = '') {
+  const s = String(rawWa || '').trim();
+  if (!s || s === '+56 9 0000 0000' || s === '56900000000') return '';
+  return s;
+}
+
 function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'story', slideIndex = 0, logoDataUri = '', customTopic = '' }) {
   const isStory = format !== 'feed';
   const W = 1080;
   const H = isStory ? 1920 : 1350;
 
-  const brandName = clampText(brand?.name || 'Trimix Studio', 26);
-  const rawWebsite = String(topic?.ctaUrl || productOfTheDay?.ctaUrl || brand?.website || '').trim();
-  const website = rawWebsite.replace(/^https?:\/\//i, '').replace(/\/+$/, '') || 'trimix.cl';
-  const whatsapp = clampText(brand?.whatsapp || '', 22);
-  const price = clampText(productOfTheDay?.price || topic?.productPrice || '', 22);
+  const brandName = clampText(brand?.name || 'Tu Marca', 28);
+  const igHandle = clampText(brand?.deepProfile?.instagramUsername || brand?.credentials?.instagram?.oauthUsername || '', 26);
+  const whatsapp = clampText(cleanPublicWhatsapp(brand?.whatsapp || ''), 22);
+  const realWebsite = cleanPublicWebsite(topic?.ctaUrl || productOfTheDay?.ctaUrl || brand?.website || brand?.deepProfile?.discoveredWebsite || '');
+  const website = realWebsite || igHandle || whatsapp || brandName;
+  const price = clampText(productOfTheDay?.price || topic?.productPrice || '', 24);
 
   const productName = clampText(
     productOfTheDay?.name || topic?.productName || customTopic || topic?.headline || brandName,
-    36
+    40
   );
 
   let headline = stripEmojis(topic?.headline || customTopic || productOfTheDay?.name || brandName);
@@ -69,58 +95,70 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
     headline = words.slice(0, splitAt).join(' ');
     accent = words.slice(splitAt).join(' ');
   }
-  headline = clampText(headline, 30);
-  accent = clampText(accent || (price || 'Disponible hoy'), 30);
+  headline = clampText(headline, 38);
+  accent = clampText(accent || (price || 'Disponible hoy'), 36);
 
   const tag = clampText(
     topic?.tag || (isStory ? `DESTACADO · ${brandName}` : `OFERTA · ${brandName}`),
-    30
+    34
   );
+
+  const pdfSummary = Array.isArray(brand?.businessDocs) && brand.businessDocs.length
+    ? brand.businessDocs.map((doc) => doc.businessSummary).filter(Boolean).join(' ')
+    : '';
 
   const detail = clampText(
     topic?.detailDescription ||
     productOfTheDay?.description ||
     productOfTheDay?.summary ||
+    topic?.productDescription ||
+    pdfSummary ||
     brand?.deepProfile?.summary ||
     `Descubre ${productName} con atención directa, rápida y profesional en ${brandName}.`,
-    isStory ? 128 : 104
+    isStory ? 156 : 128
   );
 
   const rawCards = Array.isArray(topic?.cards) && topic.cards.length
     ? topic.cards
     : (Array.isArray(productOfTheDay?.features) && productOfTheDay.features.length
-      ? productOfTheDay.features.map((f, idx) => ({ title: clampText(f, 24), desc: clampText(f, 54), tag: `0${idx + 1}` }))
+      ? productOfTheDay.features.map((f, idx) => ({ title: clampText(f, 30), desc: clampText(f, 76), tag: `0${idx + 1}` }))
       : [
-          { title: 'Atención rápida', desc: `Respuesta directa de ${brandName}`, tag: 'PRO' },
-          { title: 'Calidad verificada', desc: 'Entregas claras y profesionales', tag: '100%' },
-          { title: 'Proceso simple', desc: price || 'Disponible 100% online', tag: 'HOY' }
+          { title: clampText(productName, 28), desc: clampText(detail, 70), tag: '01' },
+          { title: price ? `Valor ${price}` : `Respaldo ${brandName}`, desc: `Atención directa de ${brandName}`, tag: '02' },
+          { title: 'Contacto directo', desc: website, tag: '03' }
         ]);
 
   const bullets = rawCards.slice(0, 4).map((c) => ({
-    title: clampText(c.title || '', 28),
-    desc: clampText(c.desc || '', 58),
+    title: clampText(c.title || '', 34),
+    desc: clampText(c.desc || '', 78),
     tag: clampText(c.tag || '', 12),
-    time: clampText(c.time || '2 min', 12)
+    time: clampText(c.time || 'HOY', 12)
   }));
 
+  const realBenefits = Array.isArray(productOfTheDay?.benefits) ? productOfTheDay.benefits.filter(Boolean) : [];
+  const realFeatures = Array.isArray(productOfTheDay?.features) ? productOfTheDay.features.filter(Boolean) : [];
+  const allProductNames = (Array.isArray(brand?.products) ? brand.products : [])
+    .map((p) => clampText(p?.name || '', 18))
+    .filter(Boolean);
+
   const painPoints = [
-    'Procesos manuales',
-    'Esperar por horas',
-    'Errores y demoras',
-    'Perder tiempo hoy'
+    clampText(topic?.painPill || 'Demoras al cotizar', 24),
+    'Información poco clara',
+    'Falta de seguimiento',
+    'Perder tiempo buscando'
   ];
   const winPoints = [
-    bullets[0]?.title || productName,
-    bullets[1]?.title || 'Respuesta inmediata',
-    bullets[2]?.title || 'Calidad profesional',
-    bullets[3]?.title || 'Listo en minutos'
+    clampText(bullets[0]?.title || realFeatures[0] || productName, 26),
+    clampText(bullets[1]?.title || realBenefits[0] || `Respaldo ${brandName}`, 26),
+    clampText(bullets[2]?.title || realBenefits[1] || (price || 'Atención directa'), 26),
+    clampText(bullets[3]?.title || realFeatures[2] || 'Entrega ágil hoy', 26)
   ];
 
   const painUser = clampText(topic?.painUser || '@cliente_esperando', 22);
-  const painMsg = clampText(topic?.painMsg || `Llevo horas buscando ${productName} y nadie me responde claro.`, 72);
+  const painMsg = clampText(topic?.painMsg || `Llevo horas buscando ${productName} y nadie me responde claro.`, 78);
   const painPill = clampText(topic?.painPill || 'Sin solución · horas de espera', 34);
   const winUser = clampText(topic?.winUser || '@cliente_feliz', 22);
-  const winMsg = clampText(topic?.winMsg || `Qué rápido y profesional fue pedir ${productName} aquí.`, 72);
+  const winMsg = clampText(topic?.winMsg || `Qué rápido y profesional fue pedir ${productName} en ${brandName}.`, 78);
 
   const cta = clampText(topic?.ctaLabel || 'SOLICITAR AHORA', 24);
   const now = new Date();
@@ -136,7 +174,9 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
     slideIndex,
     brandName,
     productName,
+    allProductNames,
     website,
+    hasRealWebsite: Boolean(realWebsite),
     whatsapp,
     price,
     headline,
@@ -158,6 +198,24 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
     monthNum,
     dateBadge
   };
+}
+
+function renderLogoImg(d, { size = 44, radius = 12, pad = 3, bg = 'rgba(255,255,255,0.14)', border = '1px solid rgba(255,255,255,0.28)' } = {}) {
+  if (!d?.logoDataUri) return '';
+  return `<img src="${esc(d.logoDataUri)}" alt="${esc(d.brandName)}" style="width:${size}px;height:${size}px;border-radius:${radius}px;object-fit:contain;background:${bg};padding:${pad}px;border:${border};flex-shrink:0;vertical-align:middle;" />`;
+}
+
+function renderBrandBadgeInline(d, { size = 42, fontSize = 22, color = '#ffffff', light = true, letterSpacing = '0.12em', uppercase = true } = {}) {
+  const logo = d?.logoDataUri
+    ? renderLogoImg(d, {
+        size,
+        radius: Math.round(size * 0.24),
+        pad: 4,
+        bg: light ? 'rgba(255,255,255,0.16)' : 'rgba(15,23,42,0.06)',
+        border: light ? '1px solid rgba(255,255,255,0.32)' : '1px solid rgba(15,23,42,0.14)'
+      })
+    : '';
+  return `<span style="display:inline-flex;align-items:center;justify-content:center;gap:12px;">${logo}<span style="font-size:${fontSize}px;font-weight:800;letter-spacing:${letterSpacing};${uppercase ? 'text-transform:uppercase;' : ''}color:${color};">${esc(d.brandName)}</span></span>`;
 }
 
 function renderBrandMark(d, { light = true, size = 46, showBox = false } = {}) {
@@ -222,9 +280,14 @@ module.exports = {
   esc,
   stripEmojis,
   clampText,
+  formatBulletLine,
   fitFontSize,
   splitThreeWords,
+  cleanPublicWebsite,
+  cleanPublicWhatsapp,
   extractFlyerData,
+  renderLogoImg,
+  renderBrandBadgeInline,
   renderBrandMark,
   wrapHtml
 };

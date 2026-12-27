@@ -34,6 +34,33 @@ function isSocialDomain(urlStr) {
   return /(?:^https?:\/\/)?(?:www\.|m\.)?(?:facebook\.com|fb\.com|instagram\.com|tiktok\.com)/i.test(String(urlStr || ''));
 }
 
+function isLoginWallSnapshot(snap) {
+  if (!snap || typeof snap !== 'object') return true;
+  const finalUrl = String(snap.finalUrl || '').toLowerCase();
+  const title = String(snap.title || '').toLowerCase();
+  const text = String(snap.visibleText || '').toLowerCase();
+  const isSoc = isSocialDomain(finalUrl);
+
+  if (/\/accounts\/login|\/login\.php|\/checkpoint|\/r\.php|\/auth\/login|\/signin/i.test(finalUrl)) {
+    return true;
+  }
+  if (/^(?:log in|login|iniciar sesi[oó]n|entrar|sign in|sign up|facebook\s*[–\-|]\s*(?:log in|iniciar sesi[oó]n|entra o reg[ií]strate)|instagram)$/i.test(title.trim())) {
+    return true;
+  }
+  if (isSoc) {
+    const loginSignals = [
+      /log in to facebook|iniciar sesi[oó]n en facebook|entra o reg[ií]strate|create new account|crear cuenta nueva|forgot password|¿olvidaste tu contrase[nñ]a/i.test(text),
+      /log in to instagram|iniciar sesi[oó]n en instagram|sign up to see photos|reg[ií]strate para ver fotos|get the instagram app|descarga la app/i.test(text),
+      /log in to tiktok|iniciar sesi[oó]n en tiktok/i.test(text),
+      /you must log in to continue|debes iniciar sesi[oó]n para continuar/i.test(text)
+    ];
+    if (loginSignals.some(Boolean)) return true;
+    // Página social sin contenido real ni descripción útil
+    if (text.length < 120 && !snap.description) return true;
+  }
+  return false;
+}
+
 function normalizeUrl(raw) {
   let s = String(raw || '').trim();
   if (!s) return '';
@@ -97,13 +124,16 @@ async function extractLivePageSnapshot(page, url) {
     // Extraer tarjetas visibles de servicios/productos directamente del DOM renderizado
     const domCards = [];
     const seenCardTitles = new Set();
-    const cardContainers = document.querySelectorAll('article, [class*="card" i], [class*="product" i], [class*="service" i], [class*="plan" i], [class*="item" i], section > div > div');
+    const noiseCardRe = /^(?:inicio|home|men[uú]|contacto|cont[aá]ctanos|nosotros|qui[eé]nes somos|sobre nosotros|misi[oó]n|visi[oó]n|valores|iniciar sesi[oó]n|registrarse|crear cuenta|login|mi cuenta|carrito|checkout|privacidad|pol[ií]tica|t[eé]rminos|cookies|preguntas frecuentes|faq|testimonios|rese[nñ]as|opiniones|clientes|paso\s*\d|c[oó]mo funciona|por qu[eé] elegirnos|nuestros servicios|nuestros productos|s[ií]guenos|redes sociales|ubicaci[oó]n|direcci[oó]n|horario|env[ií]anos un mensaje|suscr[ií]bete|newsletter|derechos reservados|copyright)/i;
+    const cardContainers = document.querySelectorAll('article, [class*="card" i], [class*="product" i], [class*="service" i], [class*="plan" i], [class*="offer" i], [class*="item" i], [class*="catalog" i]');
     for (const box of cardContainers) {
       if (domCards.length >= 28) break;
+      if (box.closest('header, nav, footer, form')) continue;
       const h = box.querySelector('h2, h3, h4, [class*="title" i], [class*="name" i]');
       if (!h) continue;
       const name = clean(h.innerText || h.textContent);
       if (name.length < 4 || name.length > 72) continue;
+      if (noiseCardRe.test(name) || /^[¿?]|\?$/.test(name)) continue;
       const key = name.toLowerCase();
       if (seenCardTitles.has(key)) continue;
 
@@ -126,6 +156,7 @@ async function extractLivePageSnapshot(page, url) {
       const price = priceMatch ? clean(priceMatch[0]) : '';
 
       const desc = paragraphs[0] || bullets.join(' · ') || clean(boxText.replace(name, ''));
+      if (/^["“'«]/.test(desc.trim())) continue;
       if (desc.length < 18 && !price && bullets.length < 2) continue;
 
       seenCardTitles.add(key);
@@ -304,6 +335,7 @@ function extractWebsiteFromExternalLinks(externalLinks = []) {
     const u = String(item?.url || '');
     if (!/^https?:\/\//i.test(u)) continue;
     if (/facebook\.com|fb\.com|instagram\.com|tiktok\.com|wa\.me|whatsapp\.com|youtube\.com|youtu\.be|google\.com|apple\.com|play\.google|linktr\.ee|l\.facebook\.com|l\.instagram\.com/i.test(u)) {
+      // Desenvolver redirección l.facebook.com/l.php?u=... o l.instagram.com/?u=...
       if (/l\.(?:facebook|instagram)\.com/i.test(u)) {
         try {
           const parsed = new URL(u);
@@ -382,12 +414,13 @@ async function crawlSiteDeepWithPlaywright({
       const snap = await navigateAndExtract(context, targetUrl, firstTimeout);
       if (snap) {
         const isSoc = isSocialDomain(snap.finalUrl || targetUrl);
-        pages.push({ kind: isSoc ? 'social_public' : 'web_home', url: snap.finalUrl || targetUrl, ...snap });
-        crawledUrls.push(snap.finalUrl || targetUrl);
         if (isSoc) {
           discoveredWebFromSocial = extractWebsiteFromExternalLinks(snap.externalLinks);
-        } else {
-          primaryWebSnap = snap;
+        }
+        if (!isLoginWallSnapshot(snap)) {
+          pages.push({ kind: isSoc ? 'social_public' : 'web_home', url: snap.finalUrl || targetUrl, ...snap });
+          crawledUrls.push(snap.finalUrl || targetUrl);
+          if (!isSoc) primaryWebSnap = snap;
         }
       }
     }
@@ -395,7 +428,7 @@ async function crawlSiteDeepWithPlaywright({
     // 2) Si la URL inicial era social y descubrimos la web en su bio/enlaces, navegar la web real
     if (!primaryWebSnap && discoveredWebFromSocial && (Date.now() - startTime) < timeoutMs - 5000) {
       const webSnap = await navigateAndExtract(context, discoveredWebFromSocial, 9000);
-      if (webSnap) {
+      if (webSnap && !isLoginWallSnapshot(webSnap)) {
         primaryWebSnap = webSnap;
         pages.push({ kind: 'web_home', url: webSnap.finalUrl || discoveredWebFromSocial, ...webSnap });
         crawledUrls.push(webSnap.finalUrl || discoveredWebFromSocial);
@@ -418,7 +451,7 @@ async function crawlSiteDeepWithPlaywright({
           batch.map(async (lnk) => {
             const rem = Math.max(3500, Math.min(8000, timeoutMs - (Date.now() - startTime) - 1000));
             const s = await navigateAndExtract(context, lnk.url, rem);
-            return s ? { kind: 'web_subpage', anchor: lnk.anchor, url: s.finalUrl || lnk.url, ...s } : null;
+            return (s && !isLoginWallSnapshot(s)) ? { kind: 'web_subpage', anchor: lnk.anchor, url: s.finalUrl || lnk.url, ...s } : null;
           })
         );
         for (const s of batchSnaps) {
@@ -430,12 +463,12 @@ async function crawlSiteDeepWithPlaywright({
       }
     }
 
-    // 4) Inspeccionar hasta 1 perfil público social adicional si aporta contexto y queda tiempo
+    // 4) Inspeccionar hasta 1 perfil público social adicional si aporta contexto y queda tiempo (descartando muros de login)
     for (const socUrl of extraSocial.slice(0, 1)) {
       if (crawledUrls.includes(socUrl)) continue;
       if ((Date.now() - startTime) >= timeoutMs - 4000) break;
       const socSnap = await navigateAndExtract(context, socUrl, 7000);
-      if (socSnap) {
+      if (socSnap && !isLoginWallSnapshot(socSnap)) {
         pages.push({ kind: 'social_public', url: socSnap.finalUrl || socUrl, ...socSnap });
         crawledUrls.push(socSnap.finalUrl || socUrl);
       }
@@ -446,8 +479,8 @@ async function crawlSiteDeepWithPlaywright({
       .find(Boolean) || '';
 
     const logoCandidate = (primaryWebSnap?.logoCandidate) ||
-      pages.find((p) => p.logoCandidate)?.logoCandidate ||
-      pages.find((p) => p.ogImage)?.ogImage ||
+      pages.find((p) => p.kind !== 'social_public' && p.logoCandidate)?.logoCandidate ||
+      pages.find((p) => p.kind !== 'social_public' && p.ogImage)?.ogImage ||
       '';
 
     return {
@@ -477,5 +510,6 @@ module.exports = {
   crawlSiteDeepWithPlaywright,
   detectChromiumExecutable,
   scoreInternalLinks,
-  isSocialDomain
+  isSocialDomain,
+  isLoginWallSnapshot
 };

@@ -37,12 +37,15 @@ const { analyzeConnectedPage } = require('./analyzer/pageAnalyzer');
 const {
   CONTENT_ANGLE_OPTIONS,
   sanitizeContentAngles,
+  cleanBrandDomain,
+  cleanBrandWhatsapp,
+  buildBrandGroundedTopics,
   getLocalDateKey,
   buildProductCalendar,
   buildDailyBatchForBrand
 } = require('./analyzer/contentStrategy');
 const { parseBusinessPdfFile } = require('./analyzer/pdfCatalogParser');
-const { renderBrandKitAsset, buildTemplateInfoPreviewHtml, renderTemplateThumbnailJpeg } = require('./creative/trimixRenderer');
+const { renderBrandKitAsset, buildTemplateInfoPreviewHtml, renderTemplateThumbnailJpeg, resolveLogoDataUri } = require('./creative/trimixRenderer');
 const { getAiEngineStatus } = require('./creative/nanoBananaEngine');
 const {
   listCategories,
@@ -602,7 +605,10 @@ app.get('/api/templates/:templateId/preview', async (req, res) => {
     const brandId = String(req.query.brandId || defaultBrand?.id || '');
     const brand = getBrand(brandId, actor.ownerId) || defaultBrand;
     const format = req.query.format === 'feed' ? 'feed' : 'story';
-    const html = buildTemplateInfoPreviewHtml(brand, tpl, format);
+    const rawLogo = String(brand?.logoUrl || '').trim();
+    const useLogo = rawLogo && (brand?.logoCustom || rawLogo !== '/assets/trimix-symbol.png');
+    const logoDataUri = useLogo ? await resolveLogoDataUri(rawLogo) : '';
+    const html = buildTemplateInfoPreviewHtml(brand, tpl, format, logoDataUri);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
     return res.send(html);
@@ -673,6 +679,77 @@ app.get('/api/brands', (req, res) => {
   res.json({ ok: true, brands, plan: getPlan(actor.user.planId, actor.user) });
 });
 
+function syncBrandIdentityFromMetaOAuth(brandId, ownerId, { forceRename = false, triggerAutoAnalyze = true } = {}) {
+  const brand = getBrand(brandId, ownerId || null);
+  if (!brand) return null;
+  const resolvedOwner = brand.ownerId || ownerId || 'guest';
+  const summary = getBrandCredentialSummary(brand.id, { includeOwnerHandles: true });
+  const fbName = String(summary?.facebook?.oauthPageName || '').trim();
+  const igUser = String(summary?.instagram?.oauthUsername || '').trim();
+  const isDefaultName = !brand.name || ['Tu Marca Aquí', 'Mi Marca'].includes(String(brand.name).trim());
+  const nextName = (forceRename || isDefaultName) && (fbName || igUser)
+    ? (fbName || igUser.replace(/^@/, ''))
+    : brand.name;
+
+  const changedPage = Boolean(forceRename && fbName && brand.deepProfile?.facebookName && brand.deepProfile.facebookName !== fbName);
+  const patch = {
+    id: brand.id,
+    name: nextName
+  };
+  if (changedPage) {
+    // Al cambiar de Página de Facebook dentro del mismo espacio, limpiar productos detectados de la página anterior (mantener PDFs/manuales)
+    patch.products = (Array.isArray(brand.products) ? brand.products : []).filter((p) => p && (p.source === 'manual' || p.source === 'pdf_catalog'));
+    patch.deepProfile = null;
+  }
+  const draft = { ...brand, ...patch };
+  const batch = buildDailyBatchForBrand(draft, 0);
+  patch.topics = batch?.storyTopics?.length ? batch.storyTopics : buildBrandGroundedTopics(draft);
+  const updated = upsertBrand(patch, resolvedOwner);
+
+  const needsAutoAnalyze = triggerAutoAnalyze && (
+    changedPage ||
+    !Array.isArray(updated.products) ||
+    updated.products.length === 0 ||
+    !updated.deepProfile?.analyzedAt
+  );
+  if (needsAutoAnalyze) {
+    setImmediate(async () => {
+      try {
+        const freshBrand = getBrand(updated.id, resolvedOwner);
+        if (!freshBrand) return;
+        const analysis = await analyzeConnectedPage({
+          brandId: freshBrand.id,
+          existingBrand: freshBrand,
+          businessName: fbName || freshBrand.name,
+          platform: summary?.instagram?.oauthConnected ? 'instagram' : 'facebook',
+          handle: igUser,
+          usePlaywright: true
+        });
+        const a = analysis?.analyzed;
+        if (!a) return;
+        const latest = getBrand(updated.id, resolvedOwner) || freshBrand;
+        const keepCustomLogo = Boolean(latest.logoCustom && latest.logoUrl);
+        upsertBrand({
+          id: latest.id,
+          name: a.name || latest.name,
+          uniqueBadge: a.uniqueBadge,
+          shortBadge: a.shortBadge,
+          pillWin: a.pillWin,
+          website: a.website || latest.website,
+          whatsapp: a.whatsapp || latest.whatsapp,
+          logoUrl: keepCustomLogo ? latest.logoUrl : (a.logoUrl || latest.logoUrl),
+          logoCustom: keepCustomLogo,
+          palette: a.palette || latest.palette,
+          products: Array.isArray(a.products) && a.products.length ? a.products : latest.products,
+          deepProfile: a.deepProfile,
+          topics: Array.isArray(a.topics) && a.topics.length ? a.topics : latest.topics
+        }, resolvedOwner);
+      } catch {}
+    });
+  }
+  return updated;
+}
+
 app.post('/api/brands', (req, res) => {
   try {
     const actor = resolveActor(req);
@@ -680,10 +757,25 @@ app.post('/api/brands', (req, res) => {
     if (payload.contentAngles !== undefined) {
       payload.contentAngles = sanitizeContentAngles(payload.contentAngles);
     }
+    if (payload.website !== undefined) {
+      payload.website = cleanBrandDomain(payload.website);
+    }
+    if (payload.whatsapp !== undefined) {
+      payload.whatsapp = cleanBrandWhatsapp(payload.whatsapp);
+    }
+    const existing = payload.id ? getBrand(payload.id, actor.ownerId) : null;
+    const touchesContent = ['name', 'website', 'whatsapp', 'customTopic', 'contentAngles', 'contentCustomPrompt', 'products']
+      .some((k) => payload[k] !== undefined);
+    if (touchesContent && !Array.isArray(payload.topics)) {
+      const draft = { ...(existing || {}), ...payload };
+      const batch = buildDailyBatchForBrand(draft, 0);
+      payload.topics = batch?.storyTopics?.length ? batch.storyTopics : buildBrandGroundedTopics(draft);
+    }
     const saved = upsertBrand(payload, actor.ownerId);
     res.json({
       ok: true,
-      brand: { ...saved, credentials: getBrandCredentialSummary(saved.id, { includeOwnerHandles: !actor.isGuest }) }
+      brand: { ...saved, credentials: getBrandCredentialSummary(saved.id, { includeOwnerHandles: !actor.isGuest }) },
+      calendar: buildProductCalendar(saved, 14)
     });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
@@ -725,7 +817,7 @@ app.post('/api/brands/:brandId/oauth/sync-pages', (req, res) => {
 
       const targetBrand = existingMatch
         ? upsertBrand({ id: existingMatch.id, name: p.name }, actor.ownerId)
-        : upsertBrand({ name: p.name }, actor.ownerId);
+        : upsertBrand({ name: p.name, topics: buildBrandGroundedTopics({ name: p.name }) }, actor.ownerId);
 
       saveBrandOAuth(targetBrand.id, 'facebook', {
         userId: oFb.userId,
@@ -758,6 +850,7 @@ app.post('/api/brands/:brandId/oauth/sync-pages', (req, res) => {
         pageId: String(p.id),
         igUsername: p.igUsername || ''
       });
+      syncBrandIdentityFromMetaOAuth(targetBrand.id, actor.ownerId, { forceRename: false, triggerAutoAnalyze: true });
     }
 
     const refreshed = listBrands(actor.ownerId).map((b) => ({
@@ -833,6 +926,7 @@ app.post('/api/brands/:brandId/pdf', (req, res) => {
       const prevDocs = Array.isArray(brand.businessDocs) ? brand.businessDocs : [];
       const nextDocs = [docRecord, ...prevDocs].slice(0, 8);
 
+      // Combinar productos extraídos del PDF con los existentes de ESTA página (sin duplicar ni perder el orden)
       const prevProducts = Array.isArray(brand.products) ? brand.products : [];
       const byKey = new Map();
       const normKey = (name) => String(name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -1182,6 +1276,9 @@ app.get('/api/oauth/:platform/callback', async (req, res) => {
       query: req.query || {},
       publicBaseUrl: PUBLIC_BASE_URL
     });
+    if (out?.brandId) {
+      syncBrandIdentityFromMetaOAuth(out.brandId, null, { forceRename: false, triggerAutoAnalyze: true });
+    }
     const safePayload = JSON.stringify({
       type: 'trimix_oauth_done',
       ok: true,
@@ -1256,7 +1353,8 @@ app.post('/api/brands/:brandId/oauth/select-page', (req, res) => {
     const actor = resolveActor(req);
     if (!getBrand(req.params.brandId, actor.ownerId)) return res.status(404).json({ ok: false, error: 'Marca no encontrada' });
     const summary = selectMetaOAuthPage(req.params.brandId, String(req.body?.pageId || ''));
-    res.json({ ok: true, summary });
+    const updatedBrand = syncBrandIdentityFromMetaOAuth(req.params.brandId, actor.ownerId, { forceRename: true, triggerAutoAnalyze: true });
+    res.json({ ok: true, summary, brand: updatedBrand });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
   }
@@ -1325,6 +1423,7 @@ app.post('/api/jobs/run', (req, res) => {
       feedTemplateId,
       templateCategory
     } = req.body || {};
+    const hasCustomTopicField = Object.prototype.hasOwnProperty.call(req.body || {}, 'customTopic');
     const job = startTrimixBatchJob({
       brandId,
       ownerId: actor.ownerId,
@@ -1332,7 +1431,7 @@ app.post('/api/jobs/run', (req, res) => {
       targets,
       dayOffset,
       productIndex,
-      customTopic: String(customTopic || '').trim(),
+      ...(hasCustomTopicField ? { customTopic: String(customTopic || '').trim() } : {}),
       storyTemplateId,
       feedTemplateId,
       templateCategory,
