@@ -30,12 +30,26 @@ function slugify(text, fallbackIdx = 1) {
     .slice(0, 40) || `pdf-prod-${fallbackIdx}`;
 }
 
-function truncateClean(txt, maxLen = 160) {
+function truncateClean(txt, maxLen = 260) {
   const s = String(txt || '').replace(/\s+/g, ' ').trim();
-  if (s.length <= maxLen) return s;
-  const cut = s.slice(0, maxLen);
-  const sp = cut.lastIndexOf(' ');
-  return (sp > 20 ? cut.slice(0, sp) : cut).trim();
+  if (!s || s.length <= maxLen) return s;
+  // Conservar únicamente oraciones completas (jamás cortar a mitad de frase)
+  const sentences = s.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) || [s];
+  let acc = '';
+  for (const rawSent of sentences) {
+    const sent = rawSent.trim();
+    if (!sent) continue;
+    const cand = acc ? `${acc} ${sent}` : sent;
+    if (cand.length <= maxLen) {
+      acc = cand;
+    } else if (!acc) {
+      acc = sent;
+      break;
+    } else {
+      break;
+    }
+  }
+  return acc.trim();
 }
 
 function extractFirstPrice(text) {
@@ -191,13 +205,13 @@ function parseSpatialTablesAndBuildText(pages = [], fileName = 'catalogo.pdf', d
       // Separar descripción y pasos de solicitud si la columna menciona cómo se solicita
       const howSteps = [];
       if (/formulario|ingreso|selecci[oó]n|carga\s+de|solicitud|whatsapp/i.test(cleanDesc)) {
-        howSteps.push(truncateClean(cleanDesc, 125));
+        howSteps.push(truncateClean(cleanDesc, 260));
       }
 
       const features = [];
       if (cleanDesc) {
         const parts = cleanDesc.split(/[.;]\s+/).map((x) => x.trim()).filter((x) => x.length >= 10);
-        for (const pt of parts.slice(0, 3)) features.push(truncateClean(pt, 115));
+        for (const pt of parts.slice(0, 3)) features.push(truncateClean(pt, 240));
       }
       if (priceNormalized && !/seg[uú]n\s+cantidad/i.test(priceNormalized)) {
         features.push(`Valor: ${priceNormalized}`);
@@ -207,8 +221,8 @@ function parseSpatialTablesAndBuildText(pages = [], fileName = 'catalogo.pdf', d
         id: `pdf-${slugify(cleanName, tableProducts.length + 1)}`,
         name: cleanName,
         category: currentCategory || '',
-        summary: truncateClean(cleanDesc || `${cleanName}${priceNormalized ? ` (${priceNormalized})` : ''}`, 155),
-        description: truncateClean(cleanDesc || `${cleanName} incluido en ${fileName}.`, 280),
+        summary: truncateClean(cleanDesc || `${cleanName}${priceNormalized ? ` (${priceNormalized})` : ''}`, 280),
+        description: truncateClean(cleanDesc || `${cleanName} incluido en ${fileName}.`, 380),
         price: priceNormalized,
         features: [...new Set(features)].slice(0, 4),
         howToOrder: howSteps.slice(0, 3),

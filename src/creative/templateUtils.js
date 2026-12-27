@@ -22,9 +22,11 @@ function stripEmojis(str) {
 
 function clampText(str, maxLen, keepEmoji = false) {
   const cleaned = keepEmoji ? String(str || '').replace(/\s+/g, ' ').trim() : stripEmojis(str);
-  if (cleaned.length <= maxLen) return cleaned;
+  if (!cleaned || cleaned.length <= maxLen) return cleaned;
 
-  // Conservar oraciones completas para nunca dejar ideas inconclusas
+  // Regla absoluta: NUNCA cortar una palabra ni una oración a la mitad.
+  // Conservamos tantas oraciones completas como quepan en maxLen; si la primera oración
+  // completa excede maxLen, la conservamos entera para que el motor DOM auto-fit ajuste la tipografía.
   const sentences = cleaned.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) || [cleaned];
   let complete = '';
   for (const rawSent of sentences) {
@@ -34,31 +36,13 @@ function clampText(str, maxLen, keepEmoji = false) {
     if (cand.length <= maxLen) {
       complete = cand;
     } else if (!complete) {
-      // Si la primera oración excede maxLen por poco (<= 35 chars), mantenerla completa para no cortarla
-      if (sent.length <= maxLen + 35) {
-        complete = sent;
-      } else {
-        const slice = sent.slice(0, maxLen);
-        const clause = Math.max(slice.lastIndexOf('; '), slice.lastIndexOf(' · '), slice.lastIndexOf(', '));
-        if (clause >= Math.floor(maxLen * 0.58)) {
-          complete = slice.slice(0, clause).trim();
-        } else {
-          const sp = slice.lastIndexOf(' ');
-          complete = (sp > Math.floor(maxLen * 0.52) ? slice.slice(0, sp) : slice).trim();
-        }
-      }
+      complete = sent;
       break;
     } else {
       break;
     }
   }
-
-  return complete
-    .replace(/[,;:\-–—(·•|]+$/, '')
-    .replace(/\s+(?:y|e|o|u|de|del|al|a|en|con|para|por|sin|sobre|el|la|los|las|un|una|\+\d{1,3})$/i, '')
-    .replace(/\s*[·•|]\s*\d{1,3}$/i, '')
-    .replace(/[,;:\-–—(·•|]+$/, '')
-    .trim();
+  return complete.trim();
 }
 
 function formatBulletLine(b, descMax = 175) {
@@ -94,7 +78,7 @@ function renderAnglePoints(d, {
 
   const isSteps = d?.angleId === 'como_solicitar';
   const isFaq = d?.angleId === 'preguntas_frecuentes';
-  const descLimit = compact ? 130 : 185;
+  const descLimit = compact ? 260 : 320;
 
   const rowsHtml = items.map((b, idx) => {
     const desc = clampText(b.desc || '', descLimit);
@@ -179,20 +163,19 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
   const W = 1080;
   const H = isStory ? 1920 : 1350;
 
-  const brandName = clampText(brand?.name || 'Tu Marca', 28);
-  const igHandle = clampText(brand?.deepProfile?.instagramUsername || brand?.credentials?.instagram?.oauthUsername || '', 26);
-  const whatsapp = clampText(cleanPublicWhatsapp(brand?.whatsapp || ''), 22);
+  const brandName = clampText(brand?.name || 'Tu Marca', 52);
+  const igHandle = clampText(brand?.deepProfile?.instagramUsername || brand?.credentials?.instagram?.oauthUsername || '', 36);
+  const whatsapp = clampText(cleanPublicWhatsapp(brand?.whatsapp || ''), 28);
   const realWebsite = cleanPublicWebsite(topic?.ctaUrl || productOfTheDay?.ctaUrl || brand?.website || brand?.deepProfile?.discoveredWebsite || '');
   const website = realWebsite || igHandle || whatsapp || brandName;
-  const price = clampText(productOfTheDay?.price || topic?.productPrice || '', 56);
-  const priceShort = clampText(
-    price.replace(/\s*cat[aá]logo\s*\/.*$/i, '').replace(/\s*p[aá]gina\s+individual/i, '').trim() || price,
-    30
-  );
+  const price = clampText(productOfTheDay?.price || topic?.productPrice || '', 72);
+  const priceShortRaw = price.replace(/\s*cat[aá]logo\s*\/.*$/i, '').replace(/\s*p[aá]gina\s+individual/i, '').trim() || price;
+  const priceTokenMatch = priceShortRaw.match(/\$\s?\d{1,3}(?:[.,]\d{3})+(?:\s*CLP)?|\$\s?\d[\d.,]*|\d+%\s*OFF/i);
+  const priceShort = priceShortRaw.length <= 22 ? priceShortRaw : (priceTokenMatch ? priceTokenMatch[0].trim() : priceShortRaw);
 
   const productName = clampText(
     productOfTheDay?.name || topic?.productName || customTopic || topic?.headline || brandName,
-    54
+    84
   );
 
   let headline = stripEmojis(topic?.headline || customTopic || productOfTheDay?.name || brandName);
@@ -211,16 +194,16 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
     headline = words.slice(0, splitAt).join(' ');
     accent = words.slice(splitAt).join(' ');
   }
-  headline = clampText(headline, 52);
-  accent = clampText(accent || (priceShort || 'Disponible hoy'), 48);
+  headline = clampText(headline, 84);
+  accent = clampText(accent || (priceShort || 'Disponible hoy'), 76);
 
   const angleId = String(topic?.angleId || 'detallar_pedido').trim();
-  const angleLabel = clampText(topic?.angleLabel || 'DETALLE DEL PRODUCTO', 34);
-  const customNote = clampText(topic?.customNote || brand?.contentCustomPrompt || '', 220);
+  const angleLabel = clampText(topic?.angleLabel || 'DETALLE DEL PRODUCTO', 44);
+  const customNote = clampText(topic?.customNote || brand?.contentCustomPrompt || '', 340);
 
   const tag = clampText(
     topic?.tag || (isStory ? `DESTACADO · ${brandName}` : `OFERTA · ${brandName}`),
-    38
+    68
   );
 
   const pdfSummary = Array.isArray(brand?.businessDocs) && brand.businessDocs.length
@@ -235,15 +218,15 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
     pdfSummary ||
     brand?.deepProfile?.summary ||
     `Descubre ${productName} con atención directa, rápida y profesional en ${brandName}.`,
-    isStory ? 280 : 220
+    isStory ? 420 : 340
   );
 
   const rawCards = Array.isArray(topic?.cards) && topic.cards.length
     ? topic.cards
     : (Array.isArray(productOfTheDay?.features) && productOfTheDay.features.length
-      ? productOfTheDay.features.map((f, idx) => ({ title: clampText(f, 44), desc: clampText(f, 170), tag: `0${idx + 1}` }))
+      ? productOfTheDay.features.map((f, idx) => ({ title: `Detalle ${idx + 1}`, desc: clampText(f, 260), tag: `0${idx + 1}` }))
       : [
-          { title: clampText(productName, 44), desc: clampText(detail, 170), tag: '01' },
+          { title: productName, desc: detail, tag: '01' },
           { title: priceShort ? `Valor ${priceShort}` : `Respaldo ${brandName}`, desc: `Atención directa de ${brandName}.`, tag: '02' },
           { title: 'Contacto directo', desc: website, tag: '03' }
         ]);
@@ -252,8 +235,8 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
   const seenBullets = new Set();
   const bullets = [];
   for (const c of rawCards) {
-    const title = clampText(c.title || '', 64);
-    const desc = clampText(c.desc || '', 180);
+    const title = clampText(c.title || '', 96);
+    const desc = clampText(c.desc || '', 280);
     const key = `${title.toLowerCase()}|${desc.toLowerCase()}`;
     if (!title && !desc) continue;
     if (seenBullets.has(key)) continue;
@@ -265,18 +248,18 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
     bullets.push({
       title,
       desc,
-      tag: clampText(c.tag || '', 14),
-      time: clampText(c.time || 'HOY', 14)
+      tag: clampText(c.tag || '', 22),
+      time: clampText(c.time || 'HOY', 22)
     });
     if (bullets.length >= 4) break;
   }
   if (!bullets.length && rawCards.length) {
     for (const c of rawCards.slice(0, 3)) {
       bullets.push({
-        title: clampText(c.title || '', 64),
-        desc: clampText(c.desc || '', 180),
-        tag: clampText(c.tag || '', 14),
-        time: clampText(c.time || 'HOY', 14)
+        title: clampText(c.title || '', 96),
+        desc: clampText(c.desc || '', 280),
+        tag: clampText(c.tag || '', 22),
+        time: clampText(c.time || 'HOY', 22)
       });
     }
   }
@@ -284,29 +267,42 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
   const realBenefits = Array.isArray(productOfTheDay?.benefits) ? productOfTheDay.benefits.filter(Boolean) : [];
   const realFeatures = Array.isArray(productOfTheDay?.features) ? productOfTheDay.features.filter(Boolean) : [];
   const allProductNames = (Array.isArray(brand?.products) ? brand.products : [])
-    .map((p) => clampText(p?.name || '', 18))
+    .map((p) => clampText(p?.name || '', 36))
     .filter(Boolean);
 
   const painPoints = [
-    clampText(topic?.painPill || 'Demoras al cotizar', 24),
+    clampText(topic?.painPill || 'Demoras al cotizar', 44),
     'Información poco clara',
     'Falta de seguimiento',
     'Perder tiempo buscando'
   ];
-  const winPoints = [
-    clampText(bullets[0]?.title || realFeatures[0] || productName, 26),
-    clampText(bullets[1]?.title || realBenefits[0] || `Respaldo ${brandName}`, 26),
-    clampText(bullets[2]?.title || realBenefits[1] || (price || 'Atención directa'), 26),
-    clampText(bullets[3]?.title || realFeatures[2] || 'Entrega ágil hoy', 26)
+  const winCandidates = [
+    bullets[0]?.title || realFeatures[0] || productName,
+    bullets[1]?.title || realBenefits[0] || `Respaldo ${brandName}`,
+    bullets[2]?.title || realBenefits[1] || (priceShort ? `Valor ${priceShort}` : 'Atención directa'),
+    bullets[3]?.title || (priceShort ? `Valor claro: ${priceShort}` : '') || realBenefits[2] || 'Entrega ágil hoy',
+    `Respaldo ${brandName}`,
+    'Proceso 100% online',
+    'Atención directa hoy'
   ];
+  const winPoints = [];
+  const seenWin = new Set();
+  for (const cand of winCandidates) {
+    const clean = clampText(cand, 44);
+    const k = clean.toLowerCase();
+    if (!clean || seenWin.has(k)) continue;
+    seenWin.add(k);
+    winPoints.push(clean);
+    if (winPoints.length >= 4) break;
+  }
 
-  const painUser = clampText(topic?.painUser || '@cliente_esperando', 22);
-  const painMsg = clampText(topic?.painMsg || `Llevo horas buscando ${productName} y nadie me responde claro.`, 78);
-  const painPill = clampText(topic?.painPill || 'Sin solución · horas de espera', 34);
-  const winUser = clampText(topic?.winUser || '@cliente_feliz', 22);
-  const winMsg = clampText(topic?.winMsg || `Qué rápido y profesional fue pedir ${productName} en ${brandName}.`, 78);
+  const painUser = clampText(topic?.painUser || '@cliente_esperando', 28);
+  const painMsg = clampText(topic?.painMsg || `Llevo horas buscando ${productName} y nadie me responde claro.`, 160);
+  const painPill = clampText(topic?.painPill || 'Sin solución · horas de espera', 56);
+  const winUser = clampText(topic?.winUser || '@cliente_feliz', 28);
+  const winMsg = clampText(topic?.winMsg || `Qué rápido y profesional fue pedir ${productName} en ${brandName}.`, 160);
 
-  const cta = clampText(topic?.ctaLabel || 'SOLICITAR AHORA', 24);
+  const cta = clampText(topic?.ctaLabel || 'SOLICITAR AHORA', 30);
   const now = new Date();
   const year = String(now.getFullYear());
   const dayNum = String(now.getDate()).padStart(2, '0');
@@ -319,6 +315,7 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
     isStory,
     slideIndex,
     brandName,
+    igHandle,
     productName,
     allProductNames,
     website,
@@ -391,13 +388,13 @@ function buildAutoFitRuntimeScript() {
       var el = nodes[i];
       var maxH = Number(el.getAttribute('data-autofit-maxh') || 0);
       var scale = 1;
-      for (var step = 0; step < 14; step++) {
+      for (var step = 0; step < 20; step++) {
         var limitH = maxH > 0 ? maxH : el.clientHeight;
         var limitW = el.clientWidth;
         var overflowY = limitH > 0 && (el.scrollHeight > limitH + 2);
         var overflowX = limitW > 0 && (el.scrollWidth > limitW + 2);
         if (!overflowY && !overflowX) break;
-        scale = Math.max(0.56, scale * 0.93);
+        scale = Math.max(0.46, scale * 0.92);
         var kids = el.querySelectorAll('div, p, span, strong, small, li');
         for (var k = 0; k < kids.length; k++) {
           var child = kids[k];
@@ -409,7 +406,7 @@ function buildAutoFitRuntimeScript() {
             child.dataset.origPadT = parseFloat(cs.paddingTop) || 0;
             child.dataset.origPadB = parseFloat(cs.paddingBottom) || 0;
           }
-          var nextFs = Math.max(13, Math.round(Number(child.dataset.origFs) * scale * 10) / 10);
+          var nextFs = Math.max(11.5, Math.round(Number(child.dataset.origFs) * scale * 10) / 10);
           child.style.fontSize = nextFs + 'px';
           if (Number(child.dataset.origMt) > 6) {
             child.style.marginTop = Math.max(4, Math.round(Number(child.dataset.origMt) * scale)) + 'px';

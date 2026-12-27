@@ -59,15 +59,29 @@ function slugify(text, idx = 1) {
     .slice(0, 42) || `prod-${idx}`;
 }
 
-function cleanStr(val, maxLen = 280) {
+function cleanStr(val, maxLen = 360) {
   const s = String(val || '').replace(/\s+/g, ' ').trim();
-  if (s.length <= maxLen) return s;
-  const cut = s.slice(0, maxLen);
-  const sp = cut.lastIndexOf(' ');
-  return (sp > Math.floor(maxLen * 0.55) ? cut.slice(0, sp) : cut).trim();
+  if (!s || s.length <= maxLen) return s;
+  // Conservar únicamente oraciones completas (nunca cortar una frase a la mitad)
+  const sentences = s.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) || [s];
+  let acc = '';
+  for (const rawSent of sentences) {
+    const sent = rawSent.trim();
+    if (!sent) continue;
+    const cand = acc ? `${acc} ${sent}` : sent;
+    if (cand.length <= maxLen) {
+      acc = cand;
+    } else if (!acc) {
+      acc = sent;
+      break;
+    } else {
+      break;
+    }
+  }
+  return acc.trim();
 }
 
-function cleanArrayOfStrings(arr, maxItems = 5, maxLen = 140) {
+function cleanArrayOfStrings(arr, maxItems = 5, maxLen = 220) {
   if (!Array.isArray(arr)) return [];
   const seen = new Set();
   const out = [];

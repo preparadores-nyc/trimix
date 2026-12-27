@@ -60,11 +60,11 @@ function sanitizeContentAngles(angles) {
   return list.length ? list : [...DEFAULT_CONTENT_ANGLES];
 }
 
-function preserveCompleteText(txt, maxLen = 280) {
+function preserveCompleteText(txt, maxLen = 320) {
   const s = String(txt || '').replace(/\s+/g, ' ').trim();
   if (!s) return '';
   if (s.length <= maxLen) return s;
-  // Conservar solo oraciones completas que entren dentro de maxLen (nunca cortar una idea a la mitad)
+  // Conservar únicamente oraciones completas (jamás cortar una frase o palabra a la mitad)
   const sentences = s.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) || [s];
   let acc = '';
   for (const rawSent of sentences) {
@@ -74,19 +74,8 @@ function preserveCompleteText(txt, maxLen = 280) {
     if (cand.length <= maxLen) {
       acc = cand;
     } else if (!acc) {
-      // Si la primera oración excede maxLen, buscar un cierre de cláusula natural (; o :) o dejar la oración entera hasta maxLen + 60
-      if (sent.length <= maxLen + 60) {
-        acc = sent;
-      } else {
-        const sub = sent.slice(0, maxLen);
-        const clause = Math.max(sub.lastIndexOf('; '), sub.lastIndexOf('. '), sub.lastIndexOf(' · '));
-        if (clause >= Math.floor(maxLen * 0.55)) {
-          acc = `${sub.slice(0, clause).trim()}.`;
-        } else {
-          const sp = sub.lastIndexOf(' ');
-          acc = (sp > 24 ? sub.slice(0, sp) : sub).replace(/[,;:\-–—]+$/, '').trim();
-        }
-      }
+      // Si la primera oración completa excede maxLen, conservarla íntegra para nunca dejar una idea inconclusa
+      acc = sent;
       break;
     } else {
       break;
@@ -95,16 +84,21 @@ function preserveCompleteText(txt, maxLen = 280) {
   return acc.trim();
 }
 
-function truncateClean(txt, maxLen = 180) {
+function truncateClean(txt, maxLen = 260) {
   return preserveCompleteText(txt, maxLen);
 }
 
-function shortProductName(name, maxLen = 52) {
+function shortProductName(name) {
   const s = String(name || 'Nuestro Servicio').replace(/\s+/g, ' ').trim();
-  if (s.length <= maxLen) return s;
-  const cut = s.slice(0, maxLen);
-  const sp = cut.lastIndexOf(' ');
-  return (sp > 14 ? cut.slice(0, sp) : cut).trim();
+  return s || 'Nuestro Servicio';
+}
+
+function shortPriceToken(price, fallback = 'HOY') {
+  const raw = String(price || '').replace(/\s+/g, ' ').trim();
+  if (!raw) return fallback;
+  if (raw.length <= 16) return raw;
+  const m = raw.match(/\$\s?\d{1,3}(?:[.,]\d{3})+(?:\s*CLP)?|\$\s?\d[\d.,]*|\d+%\s*OFF/i);
+  return m ? m[0].trim() : fallback;
 }
 
 function cleanBrandDomain(rawUrl = '') {
@@ -130,12 +124,12 @@ function makeShortBulletTitle(text, fallback = 'Destacado') {
     .replace(/\s+/g, ' ')
     .trim();
   if (!clean) return fallback;
-  const beforeSep = clean.split(/[:–—|·]/)[0].trim();
-  const base = beforeSep.length >= 6 && beforeSep.length <= 32 ? beforeSep : clean;
-  if (base.length <= 32) return base;
-  const cut = base.slice(0, 32);
-  const sp = cut.lastIndexOf(' ');
-  return (sp > 10 ? cut.slice(0, sp) : cut).trim();
+  // Si viene con encabezado explícito antes de ":", usar ese título completo
+  const sepMatch = clean.match(/^([^:–—|·]{4,36})\s*[:–—|·]\s*(.+)$/);
+  if (sepMatch) return sepMatch[1].trim();
+  // Jamás cortar una frase a la mitad para hacer un título: si es larga, usar la etiqueta semántica completa
+  if (clean.length <= 34 && !/[,.]$/.test(clean)) return clean;
+  return fallback;
 }
 
 function buildBrandGroundedTopics(brand) {
@@ -508,7 +502,7 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         angleId: 'como_solicitar',
         angleLabel: 'CÓMO SOLICITAR PASO A PASO',
         customNote,
-        tag: `CÓMO SOLICITAR · ${brandName.toUpperCase().slice(0, 18)}`,
+        tag: `CÓMO SOLICITAR · ${brandName.toUpperCase()}`,
         headline: prodShort,
         accent: 'Cómo solicitarlo paso a paso',
         detailDescription: `Pedir ${prodName} en ${brandName} es simple, guiado y sin fricción. Sigue estos 3 pasos para recibirlo rápido.`,
@@ -539,9 +533,9 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         angleId: 'precios_ofertas',
         angleLabel: 'PRECIOS Y OFERTAS',
         customNote,
-        tag: `PRECIO Y VALOR · ${brandName.toUpperCase().slice(0, 18)}`,
+        tag: `PRECIO Y VALOR · ${brandName.toUpperCase()}`,
         headline: prodShort,
-        accent: price && price.length <= 18 ? (/^\$/.test(price) ? `Desde ${price}` : `Valor: ${price}`) : 'Tarifas claras y transparentes',
+        accent: price && price.length <= 22 ? (/^\$/.test(price) ? `Desde ${price}` : `Valor: ${price}`) : 'Tarifas claras y transparentes',
         detailDescription: summary,
         subQuoteHtml: `Aprovecha <span class="hl">${prodName}</span> ${price ? `(${price})` : 'con atención directa'} en <span class="hl">${brandName}</span>.`,
         painUser: '@cotizando_hoy',
@@ -554,7 +548,7 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         ctaUrl: domain,
         palette: brand?.palette || 'nycCoral',
         cards: [
-          { icon: '🏷️', title: price ? `Valor: ${price}` : 'Tarifa transparente', desc: features[0], tag: 'PRECIO', time: price ? price.slice(0, 12) : 'HOY' },
+          { icon: '🏷️', title: price ? `Valor: ${price}` : 'Tarifa transparente', desc: features[0], tag: 'PRECIO', time: shortPriceToken(price, 'HOY') },
           { icon: '📦', title: 'Qué incluye tu pedido', desc: features[1] || summary, tag: 'INCLUYE', time: '100%' },
           { icon: '⚡', title: 'Pedido directo hoy', desc: wa ? `Escríbenos al ${wa}${domain ? ` o ingresa a ${domain}` : ''}.` : `Disponible directamente en ${contactDisplay}.`, tag: 'ONLINE', time: 'HOY' }
         ]
@@ -577,7 +571,7 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         angleId: 'preguntas_frecuentes',
         angleLabel: 'PREGUNTAS FRECUENTES (FAQ)',
         customNote,
-        tag: `DUDAS FRECUENTES · ${brandName.toUpperCase().slice(0, 16)}`,
+        tag: `DUDAS FRECUENTES · ${brandName.toUpperCase()}`,
         headline: prodShort,
         accent: 'Respondemos tus dudas clave',
         detailDescription: `Todo lo que necesitas saber antes de solicitar ${prodName} en ${brandName}, explicado de forma clara y directa.`,
@@ -609,9 +603,9 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         angleId: 'casos_exito',
         angleLabel: 'PRUEBA SOCIAL Y CONFIANZA',
         customNote,
-        tag: `RESPALDO REAL · ${brandName.toUpperCase().slice(0, 18)}`,
+        tag: `RESPALDO REAL · ${brandName.toUpperCase()}`,
         headline: prodShort,
-        accent: `Por qué confían en ${shortProductName(brandName, 20)}`,
+        accent: `Por qué confían en ${brandName}`,
         detailDescription: summary,
         subQuoteHtml: `Clientes satisfechos eligen <span class="hl">${prodName}</span> en <span class="hl">${brandName}</span>.`,
         painUser: '@buscando_calidad',
@@ -640,9 +634,9 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         angleId: 'beneficios_diferenciales',
         angleLabel: 'BENEFICIOS Y POR QUÉ ELEGIRNOS',
         customNote,
-        tag: `POR QUÉ ELEGIRNOS · ${brandName.toUpperCase().slice(0, 16)}`,
+        tag: `POR QUÉ ELEGIRNOS · ${brandName.toUpperCase()}`,
         headline: prodShort,
-        accent: price && price.length <= 16 ? `${price} · Ventajas reales` : `Por qué elegir ${shortProductName(brandName, 18)}`,
+        accent: price && price.length <= 20 ? `${price} · Ventajas reales` : `Por qué elegir ${brandName}`,
         detailDescription: summary,
         subQuoteHtml: `Descubre las ventajas reales de <span class="hl">${prodName}</span> en <span class="hl">${brandName}</span>.`,
         painUser: '@cliente_cansado',
@@ -672,9 +666,9 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         angleId: 'detallar_pedido',
         angleLabel: 'DETALLE DEL PRODUCTO',
         customNote,
-        tag: `QUÉ INCLUYE · ${brandName.toUpperCase().slice(0, 18)}`,
+        tag: `QUÉ INCLUYE · ${brandName.toUpperCase()}`,
         headline: prodShort,
-        accent: price && price.length <= 18 ? `${price} · Disponible online` : 'Todo lo que incluye tu pedido',
+        accent: price && price.length <= 22 ? `${price} · Disponible online` : 'Todo lo que incluye tu pedido',
         detailDescription: summary,
         subQuoteHtml: `Conoce en detalle <span class="hl">${prodName}</span>: ${summary}`,
         painUser: '@cliente_buscando',
@@ -688,8 +682,8 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         palette: brand?.palette || 'nycCoral',
         cards: [
           { icon: '📦', title: makeShortBulletTitle(features[0], 'Qué incluye'), desc: features[0], tag: 'INCLUYE', time: '01' },
-          { icon: '✨', title: makeShortBulletTitle(features[1] || benefits[0], 'Especificaciones y valor'), desc: features[1] || benefits[0], tag: 'DETALLE', time: '02' },
-          { icon: '📲', title: makeShortBulletTitle(features[2] || steps[0], 'Cómo solicitarlo'), desc: features[2] || steps[0], tag: 'PEDIR', time: price ? price.slice(0, 12) : '03' }
+          { icon: '✨', title: makeShortBulletTitle(features[1] || benefits[0], 'Especificaciones y detalle'), desc: features[1] || benefits[0], tag: 'DETALLE', time: '02' },
+          { icon: '📲', title: makeShortBulletTitle(features[2] || steps[0], 'Entrega y solicitud'), desc: features[2] || steps[0], tag: 'PEDIR', time: shortPriceToken(price, '03') }
         ]
       };
   }
@@ -723,7 +717,7 @@ function buildDailyBatchForBrand(brand, dayOffset = 0, customTopicOverride = '',
       feedBase.cards[2] = {
         icon: '📲',
         title: 'Cómo solicitarlo hoy',
-        desc: truncateClean(howStep, 86),
+        desc: preserveCompleteText(howStep, 220),
         tag: 'PEDIR',
         time: 'RÁPIDO'
       };

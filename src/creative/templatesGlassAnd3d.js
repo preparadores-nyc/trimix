@@ -713,8 +713,10 @@ function renderGlassRed(d) {
 /* 8) ABSTRACT 3D COIL (Referencia exacta: 9745865.jpg — Fuente: Archivo!)   */
 /* ========================================================================= */
 function renderAbstractCoil(d) {
-  const heroWord = clampText(d.productName.split(/\s+/).slice(0, 2).join(' '), 16).toUpperCase();
-  const rowSize = fitFontSize(heroWord, 124, 68, 8);
+  const pWords = String(d.productName || d.brandName).trim().split(/\s+/).filter(Boolean);
+  const twoWords = pWords.slice(0, 2).join(' ');
+  const heroWord = (twoWords.length <= 20 ? twoWords : (pWords[0] || d.brandName)).toUpperCase();
+  const rowSize = fitFontSize(heroWord, 124, 52, 8);
   const rows = [true, false, true, false, true, false, true, false, true];
 
   const styles = `
@@ -895,14 +897,17 @@ function renderFluidAqua(d) {
 /* 10) VISUAL ENERGY Y2K (Referencia exacta: flyer trimix.png)               */
 /* ========================================================================= */
 function renderY2kEnergy(d) {
-  const wTop = clampText(d.headline.split(/\s+/)[0] || d.brandName, 11).toUpperCase();
-  const wRaw = clampText(d.headline.split(/\s+/).slice(1).join(' ') || d.accent.split(/\s+/)[0] || 'ENERGY', 9).toUpperCase();
+  const hWords = String(d.headline || d.brandName).trim().split(/\s+/).filter(Boolean);
+  const aWords = String(d.accent || 'ONLINE').trim().split(/\s+/).filter(Boolean);
+  const wTop = (hWords[0] || d.brandName).toUpperCase();
+  const wCandidate = hWords.slice(1).find((w) => w.length >= 4) || aWords.find((w) => w.length >= 4) || aWords[0] || 'ONLINE';
+  const wRaw = wCandidate.toUpperCase();
   // Dividir segunda palabra alrededor de un óvalo holográfico hueco (como P[O]ETRY en flyer trimix.png)
-  const splitIdx = Math.max(1, Math.min(2, Math.floor(wRaw.length / 2)));
+  const splitIdx = Math.max(1, Math.min(3, Math.floor(wRaw.length / 2)));
   const leftPart = wRaw.slice(0, splitIdx);
   const rightPart = wRaw.slice(splitIdx) || 'PRO';
-  const topSize = fitFontSize(wTop, 118, 72, 7);
-  const botSize = fitFontSize(wRaw, 106, 66, 7);
+  const topSize = fitFontSize(wTop, 118, 48, 7);
+  const botSize = fitFontSize(wRaw, 104, 46, 7);
 
   const styles = `
     .canvas {
@@ -1038,11 +1043,12 @@ function renderChromePink(d) {
   // Estilizar letras seleccionadas con grosor "quirky" grueso idéntico a HOW TO MAKE SIMPLE 3D SHAPES
   const quirky = (str) => esc(str).replace(/[OAM3P]/gi, (ch) => `<span class="q-thick">${ch}</span>`);
   const fullLines = [
-    clampText(d.headline, 18).toUpperCase(),
-    clampText(d.accent, 18).toUpperCase(),
-    clampText(d.price || d.cta, 16).toUpperCase()
+    String(d.headline || '').toUpperCase(),
+    String(d.accent || '').toUpperCase(),
+    String(d.priceShort || d.price || d.cta || '').toUpperCase()
   ];
-  const hSize = fitFontSize(fullLines[0], d.isStory ? 114 : 96, 62, 11);
+  const longestHeroLine = fullLines.reduce((m, s) => (s.length > m.length ? s : m), '');
+  const hSize = fitFontSize(longestHeroLine, d.isStory ? 96 : 82, 42, 12);
 
   const styles = `
     .canvas {
@@ -1095,7 +1101,7 @@ function renderChromePink(d) {
       <span>${esc(d.year)}</span>
     </div>
 
-    <div class="hero-quirky">
+    <div class="hero-quirky" data-autofit data-autofit-maxh="${d.isStory ? 410 : 300}" style="overflow:hidden;">
       <div>${quirky(fullLines[0])}</div>
       <div>${quirky(fullLines[1])}</div>
       <div>${quirky(fullLines[2])}</div>
@@ -1104,7 +1110,7 @@ function renderChromePink(d) {
     <div class="mid-rule-bar">
       <span>${esc(d.dateBadge)}</span>
       <div class="rule-line"></div>
-      <span>${esc(d.whatsapp || d.tag.slice(0, 12))}</span>
+      <span style="font-size:${fitFontSize(d.whatsapp || d.angleLabel, 36, 20, 14)}px;">${esc(d.whatsapp || d.angleLabel)}</span>
     </div>
 
     <canvas id="c3d-chrome" class="chrome-layer"></canvas>

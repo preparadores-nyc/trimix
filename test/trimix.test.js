@@ -1270,4 +1270,37 @@ test('All 6 content angles + custom instructions render complete sentences witho
     assert.equal(htmlFeed.includes('__TRIMIX_FIT_READY__'), true, `Template ${tpl.id} must include runtime auto-fit`);
     assert.equal(htmlFeed.includes('Paquete Premium Arriendo'), true, `Template ${tpl.id} must keep full product name`);
   }
+
+  // Regresión exacta del pantallazo del usuario: jamás cortar "PREPARADORES NYC CHILE", "fecha de nacimiento", "formulario digital" ni "$10.000" en ninguna de las 22 plantillas
+  const exactBrand = {
+    name: 'Preparadores NYC Chile',
+    website: 'www.preparadoresnyc.com',
+    whatsapp: '+56933686427'
+  };
+  const exactProduct = {
+    id: 'cert-ant',
+    name: 'Certificado de Antecedentes',
+    price: '$10.000',
+    description: 'Formulario con nombre, RUT, fecha de nacimiento, correo y WhatsApp.',
+    features: [
+      'Incluye nombre, RUT y fecha de nacimiento',
+      'Solicitud mediante formulario digital',
+      'Envío a correo y WhatsApp'
+    ],
+    ctaUrl: 'www.preparadoresnyc.com'
+  };
+  const exactTopic = buildTopicForAngle({ brand: exactBrand, product: exactProduct, angleId: 'detallar_pedido' });
+  for (const c of exactTopic.cards) {
+    assert.equal(/fecha de$/i.test(c.title.trim()), false, `Card title must never end mid-phrase: "${c.title}"`);
+    assert.equal(/mediante formulario$/i.test(c.title.trim()), false, `Card title must never drop final word: "${c.title}"`);
+  }
+  for (const tpl of TEMPLATES) {
+    for (const fmt of ['story', 'feed']) {
+      const html = buildHtmlFlyer({ brand: exactBrand, topic: exactTopic, productOfTheDay: exactProduct, template: tpl, format: fmt });
+      assert.equal(html.includes('PREPARADORES N<'), false, `${tpl.id} (${fmt}) must never chop brandName to PREPARADORES N`);
+      assert.equal(html.includes('PREPARADORES NYC C<'), false, `${tpl.id} (${fmt}) must never chop brandName to PREPARADORES NYC C`);
+      assert.equal(html.includes('fecha de<'), false, `${tpl.id} (${fmt}) must never chop "fecha de nacimiento" at "fecha de"`);
+      assert.equal(html.includes('>$10.00<'), false, `${tpl.id} (${fmt}) must never chop "$10.000" to "$10.00"`);
+    }
+  }
 });

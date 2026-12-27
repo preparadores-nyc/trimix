@@ -170,12 +170,8 @@ function runFfmpegAsync(ffmpegBin, args) {
   });
 }
 
-function clampWords(str, maxLen = 40) {
-  const s = String(str || '').replace(/\s+/g, ' ').trim();
-  if (s.length <= maxLen) return s;
-  const cut = s.slice(0, maxLen);
-  const sp = cut.lastIndexOf(' ');
-  return (sp > 14 ? cut.slice(0, sp) : cut).trim();
+function clampWords(str) {
+  return String(str || '').replace(/\s+/g, ' ').trim();
 }
 
 function buildDailyStoryAngles(featured, brand) {

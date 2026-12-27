@@ -218,10 +218,10 @@ function renderUltimateSale(d) {
     <canvas id="c3d-arcs" class="layer-3d" style="z-index:2;"></canvas>
 
     <div class="top-nav">
-      <div class="nav-logo" style="display:inline-flex;align-items:center;gap:14px;">${renderLogoImg(d, { size: 46, radius: 12, pad: 4 })}<span>${esc(d.brandName.slice(0, 20))}</span></div>
-      <div class="nav-links">
-        <span>${esc(d.tag.slice(0, 12))}</span>
-        <span class="act">${esc(d.price || 'HOY')}</span>
+      <div class="nav-logo" style="display:inline-flex;align-items:center;gap:14px;font-size:${fitFontSize(d.brandName, 30, 18, 16)}px;">${renderLogoImg(d, { size: 46, radius: 12, pad: 4 })}<span>${esc(d.brandName)}</span></div>
+      <div class="nav-links" style="gap:24px;font-size:${fitFontSize(d.angleLabel, 17, 13, 18)}px;">
+        <span>${esc(d.angleLabel)}</span>
+        <span class="act">${esc(d.priceShort || d.price || 'HOY')}</span>
       </div>
     </div>
 
@@ -518,7 +518,7 @@ function renderChromeKnot(d) {
     <div class="top-bar">
       <div class="ticket-pill" style="display:inline-flex;align-items:center;gap:10px;">${renderLogoImg(d, { size: 32, radius: 8, pad: 3 })}<span>${esc(d.website)}</span></div>
       <div class="social-r">
-        <span>@${esc(d.brandName.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16))}</span>
+        <span>${esc(d.igHandle || `@${d.brandName.toLowerCase().replace(/[^a-z0-9]/g, '')}`)}</span>
         <span class="soc-dot">f</span>
         <span class="soc-dot">ig</span>
       </div>
@@ -926,7 +926,7 @@ function renderBuzzProof(d) {
         <div style="margin-top:20px;font-size:20px;font-weight:700;letter-spacing:0.06em;color:#475569;">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
       </div>
 
-      <div class="right-col">
+      <div class="right-col" data-autofit data-autofit-maxh="${d.isStory ? 1680 : 1210}">
         <!-- Antes: mensaje frustrado -->
         <div class="chat-card">
           <div class="avatar-circle av-bad">${esc(d.painUser.replace('@', '').charAt(0).toUpperCase() || 'C')}</div>
@@ -952,26 +952,31 @@ function renderBuzzProof(d) {
           </div>
           <div class="status-dot dot-ok">✓</div>
         </div>
-        <div class="time-pill pill-orange">Con ${esc(d.brandName)} · ${esc(d.price || 'respuesta inmediata')}</div>
+        <div class="time-pill pill-orange">Con ${esc(d.brandName)} · ${esc(d.priceShort || d.price || 'respuesta inmediata')}</div>
 
         <!-- Tarjeta inclinada de resultados / bandeja unificada -->
         <div class="inbox-card">
           <div class="inbox-head">
-            <span>SOLUCIÓN · ${esc(d.brandName.toUpperCase().slice(0, 14))}</span>
-            <div class="mini-dots">
+            <span style="font-size:${fitFontSize(`SOLUCIÓN · ${d.brandName}`, 16, 12, 24)}px;line-height:1.25;">SOLUCIÓN · ${esc(d.brandName.toUpperCase())}</span>
+            <div class="mini-dots" style="flex-shrink:0;">
               <i style="background:#ec4899;"></i>
               <i style="background:#22c55e;"></i>
               <i style="background:#2563eb;"></i>
             </div>
           </div>
           ${d.bullets.slice(0, 3).map((b, i) => {
-            const sameDesc = !b.desc || b.desc.toLowerCase() === b.title.toLowerCase() || b.desc.toLowerCase().startsWith(b.title.toLowerCase());
-            const subLine = sameDesc ? (b.desc.length > b.title.length ? b.desc : `Incluido en ${d.brandName}`) : b.desc;
+            const tClean = String(b.title || '').trim();
+            const dClean = String(b.desc || '').trim();
+            const tLow = tClean.toLowerCase().replace(/[.!?]+$/, '');
+            const dLow = dClean.toLowerCase().replace(/[.!?]+$/, '');
+            const sameOrPrefix = !dClean || dLow === tLow || dLow.startsWith(tLow) || tLow.startsWith(dLow);
+            const primaryText = sameOrPrefix ? (dClean.length >= tClean.length ? dClean : tClean) : tClean;
+            const secondaryText = sameOrPrefix ? `Incluido en ${d.brandName}` : dClean;
             return `
             <div class="inbox-row">
               <div style="min-width:0;flex:1;">
-                <strong>${esc(b.title)}</strong>
-                <span style="display:block;line-height:1.35;">${esc(subLine)}</span>
+                <strong style="line-height:1.3;">${esc(primaryText)}</strong>
+                <span style="display:block;line-height:1.35;margin-top:2px;">${esc(secondaryText)}</span>
               </div>
               <div class="inbox-time">${esc(b.time || `${i + 1} min`)}</div>
             </div>
@@ -1126,28 +1131,32 @@ function renderSignpost3d(d) {
       <div class="pole-flare"></div>
 
       <div class="rows-grid">
-        ${[0, 1, 2, 3].map((i) => `
+        ${[0, 1, 2, 3].map((i) => {
+          const pTxt = String(d.painPoints[i] || '').trim();
+          const wTxt = String(d.winPoints[i] || '').trim();
+          return `
           <div class="sign-row">
             <div class="arrow-left">
               <div class="icon-badge ic-red">✕</div>
-              <span>${esc(clampText(d.painPoints[i], 24))}</span>
+              <span style="font-size:${fitFontSize(pTxt, 24, 15, 18)}px;">${esc(pTxt)}</span>
             </div>
             <div class="bracket"></div>
             <div class="arrow-right">
-              <span>${esc(clampText(d.winPoints[i], 24))}</span>
+              <span style="font-size:${fitFontSize(wTxt, 24, 15, 18)}px;">${esc(wTxt)}</span>
               <div class="icon-badge ic-green">✓</div>
             </div>
           </div>
-        `).join('')}
+        `;
+        }).join('')}
       </div>
     </div>
 
     <div class="bottom-bar" style="align-items:flex-end;">
       <div class="pill-white" style="flex-shrink:0;">${esc(d.cta)}</div>
-      <div class="bot-note" data-autofit data-autofit-maxh="${d.isStory ? 260 : 180}" style="max-width:560px;overflow:hidden;">
+      <div class="bot-note" data-autofit data-autofit-maxh="${d.isStory ? 260 : 180}" style="max-width:430px;">
         <div>${esc(d.detail)}</div>
         ${d.customNote ? `<div style="margin-top:4px;font-weight:700;color:#fde68a;">${esc(d.customNote)}</div>` : ''}
-        <div style="margin-top:6px;font-weight:800;letter-spacing:0.08em;color:#bae6fd;">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
+        <div style="margin-top:6px;font-weight:800;letter-spacing:0.06em;color:#bae6fd;font-size:${fitFontSize(`${d.website} · ${d.whatsapp}`, 19, 14, 28)}px;">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
       </div>
     </div>
   `;
@@ -1173,13 +1182,30 @@ function renderRoulette3d(d) {
     'Sin asesoría',
     'Postergar'
   ];
+  const splitSliceLines = (txt) => {
+    const words = String(txt || '').trim().split(/\s+/).filter(Boolean);
+    if (words.length <= 1 || txt.length <= 13) return [txt];
+    let bestSplit = 1;
+    let bestDiff = Infinity;
+    for (let i = 1; i < words.length; i++) {
+      const l1 = words.slice(0, i).join(' ');
+      const l2 = words.slice(i).join(' ');
+      const diff = Math.abs(l1.length - l2.length);
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        bestSplit = i;
+      }
+    }
+    return [words.slice(0, bestSplit).join(' '), words.slice(bestSplit).join(' ')];
+  };
+  const winBadge = d.priceShort && d.priceShort.length <= 10 ? d.priceShort : '+$';
   const fillerLabels = [...otherProds.slice(0, 4), ...defaultAlts];
   const slices = [
-    { label: clampText(d.productName, 16), badge: d.price ? d.price.slice(0, 6) : '+$', win: true },
+    { label: d.productName, badge: winBadge, win: true },
     ...Array.from({ length: 7 }, (_, i) => {
       const isCatalogItem = i < Math.min(4, otherProds.length);
       return {
-        label: clampText(fillerLabels[i] || defaultAlts[i], 15),
+        label: fillerLabels[i] || defaultAlts[i],
         badge: isCatalogItem ? 'PRO' : '-$',
         win: false
       };
@@ -1198,22 +1224,29 @@ function renderRoulette3d(d) {
     const ix2 = cx + Math.cos(a2) * rIn, iy2 = cy + Math.sin(a2) * rIn;
     const ix1 = cx + Math.cos(a1) * rIn, iy1 = cy + Math.sin(a1) * rIn;
 
-    const tx = cx + Math.cos(am) * 344;
-    const ty = cy + Math.sin(am) * 344;
-    const bx = cx + Math.cos(am) * 218;
-    const by = cy + Math.sin(am) * 218;
-    const ix = cx + Math.cos(am) * 282;
-    const iy = cy + Math.sin(am) * 282;
+    const lines = splitSliceLines(sl.label);
+    const lblRadius = lines.length > 1 ? 326 : 342;
+    const tx = cx + Math.cos(am) * lblRadius;
+    const ty = cy + Math.sin(am) * lblRadius;
+    const bx = cx + Math.cos(am) * 212;
+    const by = cy + Math.sin(am) * 212;
+    const ix = cx + Math.cos(am) * 274;
+    const iy = cy + Math.sin(am) * 274;
     const rotText = midDeg + 90;
+    const maxLineLen = lines.reduce((m, l) => Math.max(m, l.length), 0);
+    const lblFs = fitFontSize('x'.repeat(maxLineLen), sl.win ? 22 : 19, 12, 11);
+    const badgeFs = fitFontSize(sl.badge, 24, 12, 4);
 
     return `
       <path d="M ${ix1.toFixed(1)},${iy1.toFixed(1)} L ${x1.toFixed(1)},${y1.toFixed(1)} A ${R},${R} 0 0,1 ${x2.toFixed(1)},${y2.toFixed(1)} L ${ix2.toFixed(1)},${iy2.toFixed(1)} A ${rIn},${rIn} 0 0,0 ${ix1.toFixed(1)},${iy1.toFixed(1)} Z"
             fill="${sl.win ? 'url(#winSlice)' : 'url(#normSlice)'}"
             stroke="#ffffff" stroke-width="5.5" stroke-linejoin="round" />
       <g transform="translate(${tx.toFixed(1)},${ty.toFixed(1)}) rotate(${rotText})">
-        <text x="0" y="0" text-anchor="middle" dominant-baseline="middle"
+        <text x="0" y="${lines.length > 1 ? -Math.round(lblFs * 0.55) : 0}" text-anchor="middle" dominant-baseline="middle"
               fill="#ffffff" font-family="Fredoka, Plus Jakarta Sans, sans-serif"
-              font-size="${sl.win ? 25 : 22}" font-weight="700">${esc(sl.label)}</text>
+              font-size="${lblFs}" font-weight="700">
+          ${lines.map((ln, li) => `<tspan x="0" dy="${li === 0 ? 0 : Math.round(lblFs * 1.15)}">${esc(ln)}</tspan>`).join('')}
+        </text>
       </g>
       <!-- Insignia 3D geométrica limpia en cada gajo -->
       <circle cx="${ix.toFixed(1)}" cy="${iy.toFixed(1)}" r="22" fill="${sl.win ? '#fde047' : 'rgba(255,255,255,0.28)'}" />
@@ -1223,7 +1256,7 @@ function renderRoulette3d(d) {
       <!-- Moneda morada +$ / -$ -->
       <circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="34" fill="${sl.win ? '#3b0764' : '#6d28d9'}" stroke="rgba(255,255,255,0.4)" stroke-width="2.5" />
       <text x="${bx.toFixed(1)}" y="${(by + 2).toFixed(1)}" text-anchor="middle" dominant-baseline="middle"
-            fill="#ffffff" font-family="Fredoka, sans-serif" font-size="28" font-weight="700">${sl.badge}</text>
+            fill="#ffffff" font-family="Fredoka, sans-serif" font-size="${badgeFs}" font-weight="700">${esc(sl.badge)}</text>
     `;
   }).join('');
 
