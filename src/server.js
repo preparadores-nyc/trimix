@@ -287,7 +287,15 @@ app.post('/api/auth/google', async (req, res) => {
       const gResp = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`, { signal: AbortSignal.timeout(10000) });
       const info = await gResp.json();
       if (!gResp.ok || !info.email) return res.status(401).json({ ok: false, error: 'Token de Google inválido.' });
-      const allowed = GOOGLE_CLIENT_ID.split(',').map((s) => s.trim()).filter(Boolean);
+      const knownNativeGoogleIds = [
+        '157167801293-o8d2jn214f61qd1r8q3gl3o881afgoh9.apps.googleusercontent.com',
+        '3357726680-6he2hok3m45vlfm7g8jqju2haei721ss.apps.googleusercontent.com',
+        '3357726680-g183dm43asgph3m2a8usd0ahr95ore7t.apps.googleusercontent.com',
+        '3357726680-s5jhequspt93iafktnsci1uhbnmj97so.apps.googleusercontent.com',
+        '3357726680-dlm2c162uijookiie08p1jrd1jq8946j.apps.googleusercontent.com',
+        '3357726680-id3ut4kkmtjq1t318ant8e212gcoussp.apps.googleusercontent.com'
+      ];
+      const allowed = [...new Set([...GOOGLE_CLIENT_ID.split(',').map((s) => s.trim()).filter(Boolean), ...knownNativeGoogleIds])];
       if (allowed.length && info.aud && !allowed.includes(info.aud)) {
         return res.status(401).json({ ok: false, error: 'Token de Google no corresponde a Trimix.' });
       }

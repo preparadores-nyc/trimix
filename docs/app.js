@@ -1776,7 +1776,26 @@ $('btnOpenAuth')?.addEventListener('click', openAuthModal);
 $('btnTopAccount')?.addEventListener('click', openAuthModal);
 $('btnCloseAuth')?.addEventListener('click', () => $('authModal')?.classList.remove('open'));
 
+window.__trimixNativeAuthResult = async (payload) => {
+  if (payload?.ok && payload.token) {
+    authToken = String(payload.token);
+    localStorage.setItem('trimix_token', authToken);
+    if ($('authMsg')) $('authMsg').textContent = '';
+    $('authModal')?.classList.remove('open');
+    await refreshSessionAndBrands();
+    return;
+  }
+  if ($('authMsg')) {
+    $('authMsg').textContent = payload?.error || 'No se pudo completar el inicio de sesión.';
+  }
+};
+
 $('btnGoogleAuth')?.addEventListener('click', () => {
+  if (window.TrimixNativeAuth && typeof window.TrimixNativeAuth.postMessage === 'function') {
+    if ($('authMsg')) $('authMsg').textContent = 'Abriendo inicio de sesión con Google...';
+    window.TrimixNativeAuth.postMessage('google');
+    return;
+  }
   if (!authConfig.googleAuthEnabled || !authConfig.googleClientId || !window.google?.accounts?.oauth2) {
     $('authMsg').textContent = 'Acceso con Google no disponible en este momento; puedes ingresar con correo.';
     return;
@@ -1813,6 +1832,11 @@ window.addEventListener('message', async (evt) => {
 });
 
 $('btnAppleAuth')?.addEventListener('click', async () => {
+  if (window.TrimixNativeAuth && typeof window.TrimixNativeAuth.postMessage === 'function') {
+    if ($('authMsg')) $('authMsg').textContent = 'Conectando con Apple...';
+    window.TrimixNativeAuth.postMessage('apple');
+    return;
+  }
   if (!authConfig.appleWebEnabled || !authConfig.appleClientId || !window.AppleID?.auth) {
     $('authMsg').textContent = 'Acceso con Apple web pendiente; usa Google o correo.';
     return;
