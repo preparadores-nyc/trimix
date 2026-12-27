@@ -671,6 +671,18 @@
               </div>
             </div>
 
+            <!-- RESULTADOS VISUALES (CLIC PARA VER EN DETALLE) -->
+            <div id="previewGallerySection" class="preview-gallery-section" style="display:none;">
+              <div class="block-header" style="margin-bottom:14px;">
+                <div>
+                  <h3 id="previewGalleryTitle">Vistas previas generadas</h3>
+                  <p class="muted-sub">Haz clic en cualquier flyer o video para abrirlo en pantalla grande y revisar cada detalle.</p>
+                </div>
+                <span id="previewCountBadge" class="badge ok">0 contenidos</span>
+              </div>
+              <div class="preview-grid" id="previewGrid"></div>
+            </div>
+
             <!-- DESCRIPCIÓN GENERADA -->
             <div id="captionPreviewWrap" class="caption-section" style="display:none;">
               <div class="block-header" style="margin-bottom:10px;">
@@ -682,9 +694,6 @@
               </div>
               <pre id="captionPreviewText" class="caption-pre"></pre>
             </div>
-
-            <!-- RESULTADOS VISUALES -->
-            <div class="preview-grid" id="previewGrid"></div>
 
             <!-- HISTORIAL DE FLYERS DE ESTA PÁGINA (AISLADO POR PÁGINA) -->
             <div id="pageHistorySection" class="section-block" style="margin-top:32px;display:none;">
@@ -699,28 +708,27 @@
 
             <hr class="hairline" style="margin-top:36px;" />
 
-            <!-- PROGRAMACIÓN AUTOMÁTICA DIARIA DE ESTA PÁGINA -->
-            <div class="section-block">
+            <!-- CIERRE FINAL: PUBLICAR AHORA O INICIAR PROGRAMACIÓN DIARIA -->
+            <div class="section-block final-launch-panel">
               <div class="block-header">
                 <div>
-                  <h3 id="schedBrandTitle">Publicación automática diaria</h3>
-                  <p class="muted-sub">Horario exclusivo para esta página: publicará automáticamente el producto correspondiente del calendario.</p>
+                  <h3 id="schedBrandTitle">Finalizar: publica ahora o inicia tu programación diaria</h3>
+                  <p class="muted-sub">Cuando estés conforme con tus vistas previas, publica de inmediato o activa la publicación automática diaria para esta página.</p>
                 </div>
+                <span id="schedStatusBadge" class="badge">Modo manual</span>
               </div>
 
-              <div class="schedule-inline">
+              <div class="final-launch-grid">
                 <div class="field-clean">
-                  <label for="schedEnabled">Estado</label>
-                  <select id="schedEnabled">
-                    <option value="false">Manual</option>
-                    <option value="true">Automático todos los días</option>
-                  </select>
-                </div>
-                <div class="field-clean">
-                  <label for="schedTime">Hora diaria (Chile)</label>
+                  <label for="schedTime">Hora diaria de publicación (Chile)</label>
                   <input id="schedTime" type="time" value="11:00" />
                 </div>
-                <button id="btnSaveSchedule" type="button" class="btn-dark btn-sm" style="align-self:end;height:40px;">Guardar horario</button>
+                <input id="schedEnabled" type="hidden" value="false" />
+                <div class="inline-actions" style="align-self:end;">
+                  <button id="btnPublishFinal" type="button" class="btn-primary">Publicar ahora</button>
+                  <button id="btnStartSchedule" type="button" class="btn-dark">Iniciar programación diaria</button>
+                  <button id="btnPauseSchedule" type="button" class="btn-subtle" style="display:none;">Pausar programación</button>
+                </div>
               </div>
               <p id="schedMsg" class="feedback-line"></p>
             </div>
@@ -758,7 +766,7 @@
                   <div class="plan-amount">$19.990 <span>CLP / mes</span></div>
                   <ul class="plan-list">
                     <li>Conecta Instagram Profesional o Página de Facebook</li>
-                    <li>Flyers generados con Google Nano Banana e identidad de marca</li>
+                    <li>Flyers generados con IA e identidad de marca</li>
                     <li>12 lotes mensuales (3 Historias + 1 Flyer 4:5 por lote)</li>
                     <li>Publicación directa mediante Meta OAuth</li>
                   </ul>
@@ -775,7 +783,7 @@
                   <div class="plan-amount">$34.990 <span>CLP / mes</span></div>
                   <ul class="plan-list">
                     <li>Facebook e Instagram conectados en simultáneo</li>
-                    <li>3 Historias + 1 Video Reel MP4 diarios con IA Nano Banana</li>
+                    <li>3 Historias + 1 Video Reel MP4 diarios con IA</li>
                     <li>Programación automática diaria con rotación de productos</li>
                     <li>Mis Templates ilimitados a partir de tus propias referencias</li>
                   </ul>
@@ -890,6 +898,28 @@
         <button id="btnPayOnce" type="button" class="btn-dark" style="width:100%;justify-content:center;">Pago único por 1 mes →</button>
       </div>
       <p id="checkoutMsg" class="feedback-line"></p>
+    </div>
+  </div>
+
+  <!-- MODAL VISOR DE FLYER / VIDEO EN DETALLE (LIGHTBOX) -->
+  <div id="mediaLightboxModal" class="modal-backdrop lightbox-backdrop">
+    <div class="lightbox-sheet">
+      <div class="lightbox-head">
+        <div>
+          <strong id="lbTitle">Vista previa</strong>
+          <span id="lbMeta" class="muted-sub" style="display:block;font-size:12.5px;"></span>
+        </div>
+        <div class="inline-actions">
+          <a id="lbDownloadBtn" href="#" download class="btn-subtle btn-sm">Descargar</a>
+          <button id="btnCloseLightbox" type="button" class="icon-btn" aria-label="Cerrar">✕</button>
+        </div>
+      </div>
+      <div id="lbMediaStage" class="lightbox-stage"></div>
+      <div class="lightbox-nav">
+        <button id="btnLbPrev" type="button" class="btn-subtle btn-sm">← Anterior</button>
+        <span id="lbCounter" class="muted-sub" style="font-weight:700;">1 / 1</span>
+        <button id="btnLbNext" type="button" class="btn-subtle btn-sm">Siguiente →</button>
+      </div>
     </div>
   </div>
 

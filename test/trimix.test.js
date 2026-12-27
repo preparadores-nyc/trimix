@@ -1178,11 +1178,30 @@ test('Mutually exclusive topic modes (auto / custom all_days / custom per_day), 
   assert.equal(cap.includes('Certificado de Antecedentes'), true);
   assert.equal(cap.includes('$10.000'), true);
 
-  // 5) La interfaz HTML no menciona Playwright ni muestra consola negra de programador
+  // 5) La interfaz HTML no menciona Playwright ni nombres de proveedores IA ni muestra consola negra de programador
   const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'docs', 'index.html'), 'utf8');
-  assert.equal(/playwright/i.test(indexHtml), false, 'UI must not mention Playwright');
+  const appJs = fs.readFileSync(path.join(__dirname, '..', 'docs', 'app.js'), 'utf8');
+  assert.equal(/playwright|gemini|openai|nano banana/i.test(indexHtml), false, 'UI must not mention Playwright or specific AI vendor names');
+  assert.equal(/IA Gemini|IA OpenAI|Nano Banana/i.test(appJs), false, 'app.js must never display AI provider names to customers');
   assert.equal(indexHtml.includes('id="consoleBox"'), false, 'UI must not show black terminal consoleBox');
   assert.equal(indexHtml.includes('id="visualProgressCard"'), true, 'UI must render visualProgressCard');
+  assert.equal(indexHtml.includes('id="mediaLightboxModal"'), true, 'UI must include interactive lightbox modal');
+  assert.equal(indexHtml.includes('id="btnStartSchedule"'), true, 'UI must offer Start Daily Schedule button at the end');
+  assert.equal(indexHtml.includes('id="btnPublishFinal"'), true, 'UI must offer Publish Now button at the end');
+
+  // 6) Persistencia de analysisOptions: desmarcar "Analizar página web" (useWeb: false) NO debe revertirse en actualizaciones posteriores
+  const { upsertBrand, getBrand } = require('../src/jobs/scheduler');
+  const optReg = registerUser({ name: 'Opt Owner', email: `opt_owner_${Date.now()}@trimix.cl`, password: 'Password123!' });
+  try {
+    const bOpt = upsertBrand({ name: 'Solo PDF Test', analysisOptions: { useWeb: false, usePdf: true } }, optReg.user.id);
+    assert.equal(bOpt.analysisOptions.useWeb, false, 'useWeb: false must persist on save');
+    assert.equal(bOpt.analysisOptions.usePdf, true, 'usePdf: true must persist on save');
+    const bOptAfter = upsertBrand({ id: bOpt.id, whatsapp: '+56 9 1234 5678' }, optReg.user.id);
+    assert.equal(bOptAfter.analysisOptions.useWeb, false, 'Subsequent brand updates must NOT revert useWeb back to true');
+    assert.equal(getBrand(bOpt.id, optReg.user.id).analysisOptions.useWeb, false);
+  } finally {
+    deleteUserAccount(optReg.user.id);
+  }
 });
 
 test('All 6 content angles + custom instructions render complete sentences without mid-idea truncation across all 22 templates', () => {

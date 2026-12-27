@@ -20,6 +20,9 @@ let activeTplCategory = 'all';
 let contentAngleOptions = [];
 let aiEngineStatus = { enabled: true, primaryModel: 'Trimix HTML Pro (100% Gratis)' };
 let activeView = 'inicio';
+let lightboxItems = [];
+let lightboxIndex = 0;
+let analysisOptionsSavePromise = Promise.resolve();
 
 const VIEW_META = {
   inicio: { title: 'Inicio', stepIndex: 0 },
@@ -275,6 +278,28 @@ function syncAnalysisSourcePanels() {
   }
 }
 
+function persistAnalysisSourceOptions() {
+  if (!activeBrandId) return Promise.resolve();
+  const useWeb = Boolean($('chkAnalyzeWeb')?.checked);
+  const usePdf = Boolean($('chkAnalyzePdf')?.checked);
+  const idx = brands.findIndex((x) => x.id === activeBrandId);
+  if (idx >= 0) {
+    brands[idx] = {
+      ...brands[idx],
+      analysisOptions: { useWeb, usePdf }
+    };
+  }
+  const req = api('/api/brands', {
+    method: 'POST',
+    body: JSON.stringify({
+      id: activeBrandId,
+      analysisOptions: { useWeb, usePdf }
+    })
+  }).catch(() => {});
+  analysisOptionsSavePromise = req;
+  return req;
+}
+
 function updateVisualProgressCard({ state = 'idle', progress = 0, title = '', detail = '', mode = 'preview', stage = '' } = {}) {
   const card = $('visualProgressCard');
   if (!card) return;
@@ -480,11 +505,10 @@ function renderSavedLogoPanel(b) {
   if (resetBtn) resetBtn.style.display = b.logoCustom ? 'inline-flex' : 'none';
 }
 
-function formatAiEngineBadge(engine, model) {
-  if (engine === 'gemini_ai') return `✨ IA Gemini${model ? ` (${model})` : ''}`;
-  if (engine === 'openai_ai') return `✨ IA OpenAI${model ? ` (${model})` : ''}`;
-  if (engine === 'spatial_table_parser') return 'Tabla PDF';
-  return 'Texto PDF';
+function formatAiEngineBadge(engine) {
+  if (engine === 'gemini_ai' || engine === 'openai_ai') return '✨ Analizado con IA';
+  if (engine === 'spatial_table_parser') return 'Catálogo estructurado';
+  return 'Base de conocimiento';
 }
 
 function renderBrandPdfList(b) {
@@ -1086,6 +1110,7 @@ async function loadActiveBrandJobs(brandId) {
   const withManifest = activeBrandJobs.filter((j) => j.manifest);
   if (!withManifest.length) {
     if (histSec) histSec.style.display = 'none';
+    if ($('previewGallerySection')) $('previewGallerySection').style.display = 'none';
     if ($('previewGrid')) $('previewGrid').innerHTML = '';
     if ($('captionPreviewWrap')) $('captionPreviewWrap').style.display = 'none';
     updateVisualProgressCard({
@@ -1154,13 +1179,17 @@ $('productFocusSelect')?.addEventListener('change', updateLaunchSummary);
   $(id)?.addEventListener('change', syncTopicModePanels);
 });
 ['chkAnalyzeWeb', 'chkAnalyzePdf'].forEach((id) => {
-  $(id)?.addEventListener('change', syncAnalysisSourcePanels);
+  $(id)?.addEventListener('change', () => {
+    syncAnalysisSourcePanels();
+    persistAnalysisSourceOptions();
+  });
 });
 
 // =========================================================================
 // SESIÓN Y MARCAS
 // =========================================================================
 async function refreshSessionAndBrands() {
+  await analysisOptionsSavePromise.catch(() => {});
   const [cfgRes, plansRes, me, brandsRes] = await Promise.all([
     api('/api/auth/config').catch(() => ({})),
     api('/api/plans').catch(() => ({ plans: [] })),
@@ -1237,9 +1266,23 @@ async function refreshSessionAndBrands() {
     if ($('chkAnalyzeWeb')) $('chkAnalyzeWeb').checked = b.analysisOptions?.useWeb !== false;
     if ($('chkAnalyzePdf')) $('chkAnalyzePdf').checked = b.analysisOptions?.usePdf !== false;
     syncAnalysisSourcePanels();
-    if ($('schedEnabled')) $('schedEnabled').value = String(Boolean(b.schedule?.enabled));
-    if ($('schedTime')) $('schedTime').value = b.schedule?.time || '11:00';
-    if ($('schedBrandTitle')) $('schedBrandTitle').textContent = `Publicación automática diaria · ${b.name || 'Esta página'}`;
+    const scEnabled = Boolean(b.schedule?.enabled);
+    const scTime = b.schedule?.time || '11:00';
+    if ($('schedEnabled')) $('schedEnabled').value = String(scEnabled);
+    if ($('schedTime')) $('schedTime').value = scTime;
+    if ($('schedBrandTitle')) {
+      $('schedBrandTitle').textContent = `Finalizar: publica ahora o inicia tu programación diaria · ${b.name || 'Esta página'}`;
+    }
+    if ($('schedStatusBadge')) {
+      $('schedStatusBadge').textContent = scEnabled ? `Programación activa · ${scTime} hrs` : 'Modo manual';
+      $('schedStatusBadge').className = `badge ${scEnabled ? 'ok' : ''}`;
+    }
+    if ($('btnStartSchedule')) {
+      $('btnStartSchedule').textContent = scEnabled ? 'Actualizar hora programada' : 'Iniciar programación diaria';
+    }
+    if ($('btnPauseSchedule')) {
+      $('btnPauseSchedule').style.display = scEnabled ? 'inline-flex' : 'none';
+    }
 
     // Sincronizar canales seleccionados con los guardados para ESTA página
     const savedTargets = Array.isArray(b.schedule?.targets) && b.schedule.targets.length ? b.schedule.targets : ['instagram', 'facebook'];
@@ -1460,12 +1503,13 @@ $('btnUploadBrandPdf')?.addEventListener('click', async () => {
   $('btnUploadBrandPdf').disabled = true;
   if ($('brandPdfMsg')) $('brandPdfMsg').textContent = 'Analizando PDF con IA y guardándolo como base de conocimiento exclusiva de esta página...';
   try {
+    await persistAnalysisSourceOptions();
     const fd = new FormData();
     fd.append('pdf', file);
     const res = await api(`/api/brands/${encodeURIComponent(activeBrandId)}/pdf`, { method: 'POST', body: fd });
     if ($('brandPdfFile')) $('brandPdfFile').value = '';
     if ($('brandPdfMsg')) {
-      const eng = formatAiEngineBadge(res.doc?.analysisEngine, res.doc?.aiModel);
+      const eng = formatAiEngineBadge(res.doc?.analysisEngine);
       $('brandPdfMsg').textContent = `PDF "${res.doc.fileName}" guardado en esta página (${eng} · ${res.doc.numPages} pág. · ${res.doc.productsCount} productos extraídos).`;
     }
     await refreshSessionAndBrands();
@@ -1761,6 +1805,7 @@ $('btnAnalyze')?.addEventListener('click', async () => {
 
   $('btnAnalyze').disabled = true;
   try {
+    await persistAnalysisSourceOptions();
     // 1) Si el usuario marcó PDF y seleccionó un archivo nuevo en el selector, subirlo y analizarlo primero para ESTA página
     const pendingPdf = usePdf ? $('brandPdfFile')?.files?.[0] : null;
     let pdfSummaryNote = '';
@@ -1842,8 +1887,61 @@ $('btnSaveBrand')?.addEventListener('click', async () => {
   }
 });
 
+// Visor en detalle (Lightbox) para revisar cada flyer o video generado
+function renderLightboxAt(idx) {
+  if (!lightboxItems.length) return;
+  const total = lightboxItems.length;
+  lightboxIndex = ((idx % total) + total) % total;
+  const item = lightboxItems[lightboxIndex];
+  const stage = $('lbMediaStage');
+  if ($('lbTitle')) $('lbTitle').textContent = item.title || 'Vista previa';
+  if ($('lbMeta')) $('lbMeta').textContent = item.subtitle || item.badge || '';
+  if ($('lbCounter')) $('lbCounter').textContent = `${lightboxIndex + 1} / ${total}`;
+  if ($('lbDownloadBtn')) {
+    $('lbDownloadBtn').href = item.url;
+    $('lbDownloadBtn').setAttribute('download', item.fileName || 'trimix-flyer');
+  }
+  if ($('btnLbPrev')) $('btnLbPrev').disabled = total <= 1;
+  if ($('btnLbNext')) $('btnLbNext').disabled = total <= 1;
+  if (stage) {
+    if (item.type === 'video') {
+      stage.innerHTML = `<video controls autoplay playsinline src="${escHtml(item.url)}"></video>`;
+    } else {
+      stage.innerHTML = `<img src="${escHtml(item.url)}" alt="${escHtml(item.title || 'Flyer')}" />`;
+    }
+  }
+}
+
+function openMediaLightbox(index = 0) {
+  if (!lightboxItems.length) return;
+  renderLightboxAt(index);
+  $('mediaLightboxModal')?.classList.add('open');
+}
+
+function closeMediaLightbox() {
+  const modal = $('mediaLightboxModal');
+  if (!modal) return;
+  modal.classList.remove('open');
+  const stage = $('lbMediaStage');
+  if (stage) stage.innerHTML = '';
+}
+
+$('btnCloseLightbox')?.addEventListener('click', closeMediaLightbox);
+$('btnLbPrev')?.addEventListener('click', () => renderLightboxAt(lightboxIndex - 1));
+$('btnLbNext')?.addEventListener('click', () => renderLightboxAt(lightboxIndex + 1));
+$('mediaLightboxModal')?.addEventListener('click', (e) => {
+  if (e.target === $('mediaLightboxModal')) closeMediaLightbox();
+});
+document.addEventListener('keydown', (e) => {
+  const modal = $('mediaLightboxModal');
+  if (!modal?.classList.contains('open')) return;
+  if (e.key === 'Escape') closeMediaLightbox();
+  else if (e.key === 'ArrowLeft') renderLightboxAt(lightboxIndex - 1);
+  else if (e.key === 'ArrowRight') renderLightboxAt(lightboxIndex + 1);
+});
+
 // Generación y publicación 3+1
-function renderBatchPreviews(job) {
+function renderBatchPreviews(job, { scrollIntoView = false } = {}) {
   if (!job?.manifest) return;
   const m = job.manifest;
   if ($('captionPreviewWrap') && m.caption) {
@@ -1859,32 +1957,87 @@ function renderBatchPreviews(job) {
           : '';
     }
   }
-  const cards = [];
+
+  const stamp = Date.now();
+  const items = [];
   for (const s of m.stories || []) {
-    cards.push(`
-      <div class="media-card">
-        <img src="${API_BASE}/api/batches/${job.id}/${s.fileName}?t=${Date.now()}" alt="${escHtml(s.title)}" />
-        <span>Historia ${s.index}/3 · ${escHtml(s.title)}</span>
-      </div>
-    `);
+    items.push({
+      type: 'image',
+      badge: `Historia ${s.index}/3`,
+      title: `Historia ${s.index}/3 · ${s.title || 'Flyer 9:16'}`,
+      subtitle: 'Formato vertical 9:16 para Instagram y Facebook Stories',
+      fileName: s.fileName,
+      url: `${API_BASE}/api/batches/${job.id}/${s.fileName}?t=${stamp}`
+    });
   }
   if (m.feedFlyer) {
-    cards.push(`
-      <div class="media-card">
-        <img src="${API_BASE}/api/batches/${job.id}/${m.feedFlyer.fileName}?t=${Date.now()}" alt="Flyer Feed" />
-        <span>Feed 4:5 · ${escHtml(m.feedFlyer.title)}</span>
-      </div>
-    `);
+    items.push({
+      type: 'image',
+      badge: 'Feed 4:5',
+      title: `Flyer Feed · ${m.feedFlyer.title || 'Publicación 4:5'}`,
+      subtitle: 'Formato retrato 4:5 para el Feed',
+      fileName: m.feedFlyer.fileName,
+      url: `${API_BASE}/api/batches/${job.id}/${m.feedFlyer.fileName}?t=${stamp}`
+    });
   }
   if (m.feedReel) {
-    cards.push(`
-      <div class="media-card">
-        <video controls playsinline src="${API_BASE}/api/batches/${job.id}/${m.feedReel.fileName}?t=${Date.now()}"></video>
-        <span>Video Reel MP4</span>
-      </div>
-    `);
+    items.push({
+      type: 'video',
+      badge: 'Reel MP4',
+      title: 'Video Reel MP4',
+      subtitle: 'Video vertical animado para Reels',
+      fileName: m.feedReel.fileName,
+      url: `${API_BASE}/api/batches/${job.id}/${m.feedReel.fileName}?t=${stamp}`
+    });
   }
-  $('previewGrid').innerHTML = cards.join('');
+
+  lightboxItems = items;
+  const gallerySec = $('previewGallerySection');
+  if (gallerySec) gallerySec.style.display = items.length ? 'block' : 'none';
+  if ($('previewCountBadge')) {
+    $('previewCountBadge').textContent = `${items.length} contenido${items.length === 1 ? '' : 's'} listo${items.length === 1 ? '' : 's'}`;
+  }
+  if ($('previewGalleryTitle')) {
+    const prodLabel = m.featuredProduct ? formatProductWithPrice(m.featuredProduct) : '';
+    $('previewGalleryTitle').textContent = prodLabel ? `Vistas previas · ${prodLabel}` : 'Vistas previas generadas';
+  }
+
+  const grid = $('previewGrid');
+  if (grid) {
+    grid.innerHTML = items.map((item, idx) => `
+      <div class="media-card clickable" role="button" tabindex="0" data-lb-idx="${idx}" title="Haz clic para ver en detalle">
+        <div class="media-thumb-wrap">
+          <span class="media-badge-pill">${escHtml(item.badge)}</span>
+          ${item.type === 'video'
+            ? `<video muted playsinline preload="metadata" src="${escHtml(item.url)}"></video>`
+            : `<img src="${escHtml(item.url)}" alt="${escHtml(item.title)}" loading="lazy" />`}
+          <span class="media-zoom-hint">Ver en detalle</span>
+        </div>
+        <span class="media-card-caption">${escHtml(item.title)}</span>
+      </div>
+    `).join('');
+
+    grid.querySelectorAll('[data-lb-idx]').forEach((card) => {
+      const idx = Number(card.dataset.lbIdx);
+      card.addEventListener('click', () => openMediaLightbox(idx));
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openMediaLightbox(idx);
+        }
+      });
+    });
+  }
+
+  if (scrollIntoView && gallerySec && items.length) {
+    gallerySec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function setLaunchButtonsDisabled(disabled) {
+  if ($('btnPreview')) $('btnPreview').disabled = disabled;
+  if ($('btnPublish')) $('btnPublish').disabled = disabled;
+  if ($('btnPublishFinal')) $('btnPublishFinal').disabled = disabled;
 }
 
 async function pollJob(jobId) {
@@ -1913,18 +2066,16 @@ async function pollJob(jobId) {
       detail: job.stageDetail || job.errorFriendly || 'Procesando tu lote en alta definición...'
     });
 
-    if (job.manifest) renderBatchPreviews(job);
+    if (job.manifest) renderBatchPreviews(job, { scrollIntoView: !isRunning });
     $('twoFaModal').classList.toggle('open', job.status === 'waiting_2fa');
     if (isRunning) {
       pollTimer = setTimeout(() => pollJob(jobId), 1800);
     } else {
-      $('btnPreview').disabled = false;
-      $('btnPublish').disabled = false;
+      setLaunchButtonsDisabled(false);
       await loadActiveBrandJobs(activeBrandId);
     }
   } catch {
-    $('btnPreview').disabled = false;
-    $('btnPublish').disabled = false;
+    setLaunchButtonsDisabled(false);
   }
 }
 
@@ -1937,8 +2088,7 @@ async function launchJob(mode) {
   const focusVal = $('productFocusSelect')?.value;
   const productIndex = (topicMode === 'auto' && focusVal && focusVal !== 'auto' && !Number.isNaN(Number(focusVal))) ? Number(focusVal) : null;
 
-  $('btnPreview').disabled = true;
-  $('btnPublish').disabled = true;
+  setLaunchButtonsDisabled(true);
   updateVisualProgressCard({
     state: 'running',
     progress: 10,
@@ -1997,8 +2147,7 @@ async function launchJob(mode) {
       title: mode === 'publish' ? 'No se pudo iniciar la publicación' : 'No se pudieron crear los flyers',
       detail: err.message
     });
-    $('btnPreview').disabled = false;
-    $('btnPublish').disabled = false;
+    setLaunchButtonsDisabled(false);
     if (err.recommendedPlan) {
       navigateTo('planes');
     }
@@ -2007,6 +2156,10 @@ async function launchJob(mode) {
 
 $('btnPreview')?.addEventListener('click', () => launchJob('preview'));
 $('btnPublish')?.addEventListener('click', () => launchJob('publish'));
+$('btnPublishFinal')?.addEventListener('click', () => {
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  launchJob('publish');
+});
 
 $('btnCopyCaption')?.addEventListener('click', async () => {
   const txt = $('captionPreviewText')?.textContent || '';
@@ -2026,18 +2179,32 @@ $('btnSend2FA')?.addEventListener('click', async () => {
   $('twoFaModal').classList.remove('open');
 });
 
-$('btnSaveSchedule')?.addEventListener('click', async () => {
+async function updatePageSchedule(enabled) {
+  if (!activeBrandId) return;
+  const timeVal = $('schedTime')?.value || '11:00';
+  if ($('btnStartSchedule')) $('btnStartSchedule').disabled = true;
+  if ($('btnPauseSchedule')) $('btnPauseSchedule').disabled = true;
   try {
     await api(`/api/brands/${activeBrandId}/schedule`, {
       method: 'POST',
-      body: JSON.stringify({ enabled: $('schedEnabled').value === 'true', time: $('schedTime').value, targets: selectedChannels() })
+      body: JSON.stringify({ enabled, time: timeVal, targets: selectedChannels() })
     });
-    $('schedMsg').textContent = 'Horario diario guardado para esta página.';
+    if ($('schedMsg')) {
+      $('schedMsg').textContent = enabled
+        ? `¡Programación diaria iniciada! Se publicará automáticamente todos los días a las ${timeVal} hrs para esta página.`
+        : 'Programación diaria pausada. Ahora estás en modo manual para esta página.';
+    }
     await refreshSessionAndBrands();
   } catch (err) {
-    $('schedMsg').textContent = err.message;
+    if ($('schedMsg')) $('schedMsg').textContent = err.message;
+  } finally {
+    if ($('btnStartSchedule')) $('btnStartSchedule').disabled = false;
+    if ($('btnPauseSchedule')) $('btnPauseSchedule').disabled = false;
   }
-});
+}
+
+$('btnStartSchedule')?.addEventListener('click', () => updatePageSchedule(true));
+$('btnPauseSchedule')?.addEventListener('click', () => updatePageSchedule(false));
 
 $('btnDlAndroid')?.addEventListener('click', () => {
   fetch(`${API_BASE}/api/events/app-download`, {

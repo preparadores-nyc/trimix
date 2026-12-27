@@ -380,7 +380,7 @@ function startTrimixBatchJob({
 
   const appendLog = (msg) => {
     const clean = String(msg || '')
-      .replace(/playwright|chromium|ffmpeg/gi, 'Trimix')
+      .replace(/playwright|chromium|ffmpeg|gemini|openai|nano\s*banana|gpt-4[a-z0-9-]*/gi, 'IA')
       .replace(/\/app[^\s]*/g, '');
     job.logs.push(`[${new Date().toLocaleTimeString('es-CL', { hour12: false })}] ${clean}`);
     // Inferir avance amigable para la barra visual del cliente
@@ -497,7 +497,8 @@ function startTrimixBatchJob({
       job.progress = 100;
       job.stage = 'failed';
       job.stageTitle = mode === 'publish' ? 'No se pudo completar la publicación' : 'No se pudieron generar los flyers';
-      job.stageDetail = String(err.message || 'Ocurrió un inconveniente al crear tu lote. Inténtalo nuevamente.').replace(/playwright|chromium|ffmpeg/gi, 'el motor');
+      job.stageDetail = String(err.message || 'Ocurrió un inconveniente al crear tu lote. Inténtalo nuevamente.')
+        .replace(/playwright|chromium|ffmpeg|gemini|openai|nano\s*banana|gpt-4[a-z0-9-]*/gi, 'la IA');
       job.errorFriendly = job.stageDetail;
     } finally {
       job.finishedAt = new Date().toISOString();
