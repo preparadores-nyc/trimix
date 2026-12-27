@@ -495,12 +495,17 @@ async function generateTrimixBatch({
 
   let browser = null;
   let page = null;
+  const needsWebGl = String(brand?.reelConfig?.style || '') === 'cinema_3d';
   const ensureBrowserPage = async () => {
     if (!browser) {
+      const launchArgs = ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'];
+      if (needsWebGl) {
+        launchArgs.push('--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist');
+      }
       browser = await chromium.launch({
         headless: true,
         executablePath: detectChromiumExecutable(),
-        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
+        args: launchArgs
       });
       page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
     }

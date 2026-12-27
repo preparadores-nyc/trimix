@@ -390,7 +390,10 @@ test('22 HTML+Canvas 3D Pro templates converted 1-to-1 from reference flyers + M
       assert.equal(customRes.ok, true);
       assert.equal(customRes.template.category, 'mis-templates');
       assert.equal(customRes.template.isCustom, true);
+      assert.equal(customRes.template.convertedPro, true);
+      assert.equal(customRes.template.isHtmlTemplate, true);
       assert.match(customRes.template.referenceImageUrl, /\/api\/custom-templates\/image\//);
+      assert.match(customRes.template.convertedThumbUrl, /\/api\/custom-templates\/image\//);
 
       const customPrev = await fetch(`http://127.0.0.1:${port}/api/templates/${customRes.template.id}/preview?format=story`);
       assert.equal(customPrev.status, 200);
@@ -1191,6 +1194,9 @@ test('Mutually exclusive topic modes (auto / custom all_days / custom per_day), 
   assert.equal(indexHtml.includes('id="reelStylesGrid"'), true, 'UI must include independent Reel styles selector');
   assert.equal(indexHtml.includes('id="reelCustomPrompt"'), true, 'UI must include custom Reel prompt textarea');
   assert.equal(indexHtml.includes('id="sumReelStyleName"'), true, 'UI Paso 5 summary must show active Reel style');
+  assert.equal(indexHtml.includes('id="btnTplPrev"'), true, 'UI must include horizontal carousel Prev button');
+  assert.equal(indexHtml.includes('id="btnTplNext"'), true, 'UI must include horizontal carousel Next button');
+  assert.equal(indexHtml.includes('tpl-carousel-track'), true, 'UI must render templates as a horizontal sliding gallery');
 
   // 6) Persistencia de analysisOptions: desmarcar "Analizar página web" (useWeb: false) NO debe revertirse en actualizaciones posteriores
   const { upsertBrand, getBrand } = require('../src/jobs/scheduler');
@@ -1400,19 +1406,21 @@ test('Trimix Pro Reels Studio renders 30fps kinetic 1080x1920 MP4 with procedura
   }
 });
 
-test('Multi-style Reel Director: 6 independent styles, custom prompt, API /api/reel-styles, and per-page persistence', async () => {
+test('Multi-style Reel Director: 7 independent styles (incl. Cinema 3D Three.js), custom prompt, API /api/reel-styles, and per-page persistence', async () => {
   const { REEL_STYLE_OPTIONS, REEL_PACE_OPTIONS, REEL_AUDIO_OPTIONS, sanitizeReelConfig, buildReelStoryboard } = require('../src/creative/reelDirector');
   const { buildReelStudioHtml } = require('../src/creative/reelStudioEngine');
+  const { buildCinema3dReelHtml } = require('../src/creative/reelCinema3dEngine');
   const { upsertBrand, getBrand } = require('../src/jobs/scheduler');
 
-  assert.equal(REEL_STYLE_OPTIONS.length, 6);
+  assert.equal(REEL_STYLE_OPTIONS.length, 7);
+  assert.equal(REEL_STYLE_OPTIONS.some((s) => s.id === 'cinema_3d' && s.independent === true), true);
   assert.equal(REEL_PACE_OPTIONS.length, 3);
   assert.equal(REEL_AUDIO_OPTIONS.length, 3);
 
   const customPrompt = 'Haz una animación explicando en 3 pasos cómo pedir online sin dinero por adelantado. Luego muestra que el documento llega en menos de 2 minutos. Finalmente invita a escribir por WhatsApp.';
 
-  // 1) Cada estilo independiente respeta el prompt del cliente sin cortar frases
-  for (const st of ['animation_2d', 'paper_cut', 'kinetic_neon', 'stick_story', 'minimal_luxury']) {
+  // 1) Cada estilo independiente (incluyendo cinema_3d Three.js) respeta el prompt del cliente sin cortar frases
+  for (const st of ['cinema_3d', 'animation_2d', 'paper_cut', 'kinetic_neon', 'stick_story', 'minimal_luxury']) {
     const sb = await buildReelStoryboard({
       brand: {
         name: 'Preparadores NYC Chile',
@@ -1431,10 +1439,18 @@ test('Multi-style Reel Director: 6 independent styles, custom prompt, API /api/r
     assert.equal(sb.durationSec, 10.5);
     assert.equal(sb.scenes.length, 3);
     assert.match(sb.scenes[0].body, /sin dinero por adelantado/i);
-    const html = buildReelStudioHtml({ storyboard: sb, captionChunks: [] });
-    assert.equal(html.includes('drawStyledStandaloneScene'), true);
-    assert.equal(html.includes('split(/\\s+/)'), true, 'wrapLines regex inside HTML must preserve \\s+ and never split on letter s');
-    assert.equal(html.includes(st), true);
+    if (st === 'cinema_3d') {
+      const html3d = buildCinema3dReelHtml({ storyboard: sb, captionChunks: [] });
+      assert.equal(html3d.includes('three.module.js'), true);
+      assert.equal(html3d.includes('buildPixarHero'), true);
+      assert.equal(html3d.includes('buildMagicalPortal'), true);
+      assert.equal(html3d.includes('split(/\\s+/)'), true);
+    } else {
+      const html = buildReelStudioHtml({ storyboard: sb, captionChunks: [] });
+      assert.equal(html.includes('drawStyledStandaloneScene'), true);
+      assert.equal(html.includes('split(/\\s+/)'), true, 'wrapLines regex inside HTML must preserve \\s+ and never split on letter s');
+      assert.equal(html.includes(st), true);
+    }
   }
 
   // 2) sanitizeReelConfig limpia valores inválidos con defaults seguros
@@ -1454,23 +1470,24 @@ test('Multi-style Reel Director: 6 independent styles, custom prompt, API /api/r
     const port = server.address().port;
     const res = await fetch(`http://127.0.0.1:${port}/api/reel-styles`).then((r) => r.json());
     assert.equal(res.ok, true);
-    assert.equal(res.styles.length, 6);
+    assert.equal(res.styles.length, 7);
+    assert.equal(res.styles.some((s) => s.id === 'cinema_3d' && s.independent === true), true);
     assert.equal(res.styles.some((s) => s.id === 'animation_2d' && s.independent === true), true);
 
     const b1 = upsertBrand({
-      name: 'Marca Animada',
-      reelConfig: { style: 'animation_2d', pace: 'energetic', audioMode: 'music_soft', prompt: customPrompt, showCaptions: true }
+      name: 'Marca 3D Pixar',
+      reelConfig: { style: 'cinema_3d', pace: 'cinematic', audioMode: 'music_sfx', prompt: customPrompt, showCaptions: true }
     }, reg.user.id);
     const b2 = upsertBrand({ name: 'Marca Default' }, reg.user.id);
 
-    assert.equal(getBrand(b1.id, reg.user.id).reelConfig.style, 'animation_2d');
+    assert.equal(getBrand(b1.id, reg.user.id).reelConfig.style, 'cinema_3d');
     assert.equal(getBrand(b1.id, reg.user.id).reelConfig.prompt, customPrompt);
     assert.equal(getBrand(b2.id, reg.user.id).reelConfig.style, 'flyer_sync');
     assert.equal(getBrand(b2.id, reg.user.id).reelConfig.prompt, '');
 
-    // Actualizar otro campo de Marca Animada NO debe borrar su reelConfig
+    // Actualizar otro campo de Marca 3D NO debe borrar su reelConfig
     upsertBrand({ id: b1.id, whatsapp: '+56 9 5555 4444' }, reg.user.id);
-    assert.equal(getBrand(b1.id, reg.user.id).reelConfig.style, 'animation_2d');
+    assert.equal(getBrand(b1.id, reg.user.id).reelConfig.style, 'cinema_3d');
     assert.equal(getBrand(b1.id, reg.user.id).reelConfig.prompt, customPrompt);
   } finally {
     deleteUserAccount(reg.user.id);

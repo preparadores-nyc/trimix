@@ -19,6 +19,13 @@ const REEL_STYLE_OPTIONS = [
     independent: false
   },
   {
+    id: 'cinema_3d',
+    name: 'Animación 3D Cinematográfica',
+    badge: '3D Pixar',
+    desc: 'Mundo 3D real con personaje estilizado, puertas mágicas iluminadas, cámara de cine, partículas y cierre con fuegos artificiales.',
+    independent: true
+  },
+  {
     id: 'animation_2d',
     name: 'Animación 2D / Explicativo',
     badge: 'Animación',
@@ -113,6 +120,7 @@ function detectMoodPalette(prompt = '', style = 'animation_2d') {
 
   // Paletas signature por defecto para cada estilo independiente
   const defaults = {
+    cinema_3d: { bgA: '#16113a', bgB: '#4c1d95', accent: '#38bdf8', accent2: '#fbbf24', ink: '#ffffff', soft: 'rgba(224,242,254,0.94)' },
     animation_2d: { bgA: '#1d4ed8', bgB: '#7c3aed', accent: '#ff3b9a', accent2: '#fde047', ink: '#ffffff', soft: 'rgba(255,255,255,0.94)' },
     paper_cut: { bgA: '#f7efe3', bgB: '#ebd9c0', accent: '#d93829', accent2: '#d97706', ink: '#1c1917', soft: '#44403c' },
     kinetic_neon: { bgA: '#070914', bgB: '#1e103c', accent: '#ff2f87', accent2: '#00f5ff', ink: '#ffffff', soft: 'rgba(241,245,249,0.92)' },

@@ -275,15 +275,17 @@ const DEFAULT_TEMPLATE_ID = 'glass-pink';
 const ARCHETYPES = [...new Set(TEMPLATES.map((t) => t.archetype))];
 
 function enrichTemplate(t) {
+  const customThumb = t.convertedThumbUrl || t.referenceImageUrl || `/api/templates/${t.id}/thumb.svg?format=feed`;
   return {
     ...t,
     isCustom: Boolean(t.isCustom),
-    isHtmlTemplate: !t.isCustom,
+    convertedPro: Boolean(t.convertedPro || !t.isCustom),
+    isHtmlTemplate: true,
     thumbStoryUrl: t.isCustom
-      ? (t.referenceImageUrl || `/api/templates/${t.id}/thumb.svg?format=story`)
+      ? customThumb
       : `/assets/templates/${t.id}.jpg?v=2`,
     thumbFeedUrl: t.isCustom
-      ? (t.referenceImageUrl || `/api/templates/${t.id}/thumb.svg?format=feed`)
+      ? customThumb
       : `/assets/templates/${t.id}.jpg?v=2`
   };
 }

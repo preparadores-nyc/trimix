@@ -17,6 +17,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { DATA_DIR } = require('../vault/cryptoVault');
 const { analyzeReferenceFlyerWithGemini } = require('./nanoBananaEngine');
+const { analyzeCustomTemplateImage, renderConvertedCustomThumbnail } = require('./customTemplateAnalyzer');
 
 const CUSTOM_TPL_FILE = path.join(DATA_DIR, 'trimix-custom-templates.json');
 const CUSTOM_IMG_DIR = path.join(DATA_DIR, 'custom-templates');
@@ -71,12 +72,17 @@ function deleteCustomTemplate(id, ownerId = 'guest') {
   if (target.referenceImagePath && fs.existsSync(target.referenceImagePath)) {
     try { fs.unlinkSync(target.referenceImagePath); } catch {}
   }
+  if (target.convertedThumbPath && fs.existsSync(target.convertedThumbPath)) {
+    try { fs.unlinkSync(target.convertedThumbPath); } catch {}
+  }
   writeAllCustomTemplates(all.filter((t) => !(t.id === id && (t.ownerId || 'guest') === ownerId)));
   return true;
 }
 
 /**
- * Crea un template personalizado desde una imagen de referencia subida por el usuario
+ * Crea un template personalizado desde una imagen de referencia subida por el usuario,
+ * lo convierte mediante el MISMO proceso profesional que las 22 plantillas integradas
+ * (extracción cromática real, arquetipo visual, polaridad claro/oscuro y miniatura HD convertida)
  * y lo guarda en "Mis Templates".
  */
 async function createCustomTemplateFromImage({ ownerId = 'guest', brandId = '', name = '', imagePath, fileName }) {
@@ -84,28 +90,17 @@ async function createCustomTemplateFromImage({ ownerId = 'guest', brandId = '', 
   const id = `custom_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
   const cleanName = String(name || 'Mi Estilo de Flyer').trim().slice(0, 48) || 'Mi Estilo de Flyer';
 
-  // Análisis opcional con Gemini Vision para detectar qué contenido original se debe remover
-  const aiStyleGuide = await analyzeReferenceFlyerWithGemini(imagePath).catch(() => null);
+  // 1) Análisis visual real 100% gratis (extrae paleta real, luminancia claro/oscuro y arquetipo 3D/glass/editorial)
+  const [visualDna, aiStyleGuide] = await Promise.all([
+    analyzeCustomTemplateImage(imagePath).catch(() => null),
+    analyzeReferenceFlyerWithGemini(imagePath).catch(() => null)
+  ]);
 
-  const tagline = aiStyleGuide?.visualStyle
-    ? aiStyleGuide.visualStyle
-    : 'Estilo personalizado guardado para esta página en Mis Templates.';
-
-  const tpl = {
-    id,
-    ownerId,
-    ...(brandId ? { brandId } : {}),
-    isCustom: true,
-    name: cleanName,
-    category: 'mis-templates',
-    archetype: 'nano_banana_reference',
-    badge: 'MI TEMPLATE IA',
-    tagline,
+  const dna = visualDna || {
     dark: true,
-    referenceImageFile: fileName,
-    referenceImagePath: imagePath,
-    referenceImageUrl: `/api/custom-templates/image/${encodeURIComponent(fileName)}`,
-    aiStyleGuide: aiStyleGuide || null,
+    layoutStyle: '3d_glow_stage',
+    fontStyle: 'unbounded',
+    glassCard: true,
     colors: {
       bg: '#0f172a',
       bg2: '#1e1b4b',
@@ -115,8 +110,46 @@ async function createCustomTemplateFromImage({ ownerId = 'guest', brandId = '', 
       muted: '#cbd5e1',
       border: 'rgba(236,72,153,0.45)'
     },
+    tagline: 'Plantilla personalizada convertida al motor Trimix Pro.'
+  };
+
+  const tagline = aiStyleGuide?.visualStyle
+    ? aiStyleGuide.visualStyle
+    : dna.tagline;
+
+  const tpl = {
+    id,
+    ownerId,
+    ...(brandId ? { brandId } : {}),
+    isCustom: true,
+    convertedPro: true,
+    isHtmlTemplate: true,
+    name: cleanName,
+    category: 'mis-templates',
+    archetype: `custom_${dna.layoutStyle || '3d_glow_stage'}`,
+    layoutStyle: dna.layoutStyle || '3d_glow_stage',
+    fontStyle: dna.fontStyle || 'unbounded',
+    glassCard: dna.glassCard !== false,
+    badge: 'MI TEMPLATE PRO',
+    tagline,
+    dark: dna.dark !== false,
+    referenceImageFile: fileName,
+    referenceImagePath: imagePath,
+    referenceImageUrl: `/api/custom-templates/image/${encodeURIComponent(fileName)}`,
+    aiStyleGuide: aiStyleGuide || null,
+    colors: dna.colors,
     createdAt: new Date().toISOString()
   };
+
+  // 2) Renderizar miniatura HD convertida usando exactamente el mismo motor HTML Pro que las 22 plantillas del sistema
+  const thumbFile = `${id}-thumb.jpg`;
+  const thumbPath = path.join(CUSTOM_IMG_DIR, thumbFile);
+  const thumbOk = await renderConvertedCustomThumbnail(tpl, thumbPath).catch(() => false);
+  if (thumbOk) {
+    tpl.convertedThumbFile = thumbFile;
+    tpl.convertedThumbPath = thumbPath;
+    tpl.convertedThumbUrl = `/api/custom-templates/image/${encodeURIComponent(thumbFile)}`;
+  }
 
   const all = readAllCustomTemplates();
   all.unshift(tpl);

@@ -573,22 +573,30 @@
               <p>Todas las plantillas se renderizan en alta definición con tu marca, tu tema y tus productos de forma instantánea y sin límites de cuota.</p>
             </header>
 
-            <!-- FILTROS POR CATEGORÍA -->
+            <!-- FILTROS POR CATEGORÍA + GALERÍA HORIZONTAL DESLIZABLE -->
             <div class="section-block">
               <div class="block-header" style="align-items:center;">
                 <div id="tplCategoryTabs" class="category-pills"></div>
-                <span id="tplCountBadge" class="muted-count">22 plantillas</span>
+                <div class="carousel-controls-bar">
+                  <span id="tplCountBadge" class="muted-count">22 plantillas</span>
+                  <button type="button" id="btnTplPrev" class="carousel-nav-btn" aria-label="Plantillas anteriores" title="Deslizar a la izquierda">‹</button>
+                  <button type="button" id="btnTplNext" class="carousel-nav-btn" aria-label="Siguientes plantillas" title="Deslizar a la derecha">›</button>
+                </div>
               </div>
 
-              <div id="tplGalleryGrid" class="my-templates-grid"></div>
+              <p class="carousel-hint">Desliza hacia los lados (o usa las flechas) para explorar y elegir tu plantilla.</p>
+              <div class="tpl-carousel-shell">
+                <div id="tplGalleryGrid" class="my-templates-grid tpl-carousel-track"></div>
+              </div>
             </div>
 
             <hr class="hairline" />
 
-            <!-- OPCIONAL: SUBIR IMAGEN PROPIA A MIS TEMPLATES -->
+            <!-- OPCIONAL: SUBIR IMAGEN PROPIA A MIS TEMPLATES (CONVERSIÓN PRO AUTOMÁTICA) -->
             <details class="minimal-details">
-              <summary>¿Quieres agregar una imagen propia a Mis Templates?</summary>
-              <div class="upload-strip" style="margin-top:16px;">
+              <summary>¿Quieres subir tu propia plantilla a Mis Templates? (Se convierte automáticamente al mismo nivel Pro)</summary>
+              <p class="muted-sub" style="margin-top:10px;">Al subir tu diseño de referencia, Trimix extrae su paleta real, polaridad (claro/oscuro) y estilo 3D/glass para convertirlo en una plantilla totalmente usable con tu marca, productos y textos completos — igual que las 22 plantillas integradas.</p>
+              <div class="upload-strip" style="margin-top:14px;">
                 <div class="field-clean">
                   <label for="customTplName">Nombre de tu plantilla</label>
                   <input id="customTplName" type="text" placeholder="Ej: Estilo fondo propio" />
@@ -597,7 +605,7 @@
                   <label for="customTplFile">Imagen de referencia (PNG, JPG o WEBP)</label>
                   <input id="customTplFile" type="file" accept="image/png,image/jpeg,image/webp" />
                 </div>
-                <button type="button" id="btnCreateCustomTpl" class="btn-primary btn-sm" style="align-self:end;height:40px;">Subir a Mis Templates</button>
+                <button type="button" id="btnCreateCustomTpl" class="btn-primary btn-sm" style="align-self:end;height:40px;">Convertir y guardar</button>
               </div>
               <p id="customTplMsg" class="feedback-line"></p>
             </details>
@@ -609,7 +617,7 @@
               <div class="block-header">
                 <div>
                   <h3>Estilo y personalización del Video Reel</h3>
-                  <p class="muted-sub">Puedes elegir un estilo de video distinto a tu plantilla de flyer (por ejemplo Animación 2D, Papel Recortado o Stick Story) y escribir un prompt con lo que quieres que muestre tu Reel.</p>
+                  <p class="muted-sub">Puedes elegir un estilo de video distinto a tu plantilla de flyer (por ejemplo Animación 3D Cinematográfica tipo Pixar, Animación 2D, Papel Recortado o Stick Story) y escribir un prompt con lo que quieres que muestre tu Reel.</p>
                 </div>
                 <span id="reelStyleActiveBadge" class="badge ok">Sincronizado con tus Flyers</span>
               </div>
@@ -618,8 +626,9 @@
 
               <div class="field-clean" style="margin-top:18px;">
                 <label for="reelCustomPrompt">Indicaciones personalizadas para tu Video Reel (prompt libre · opcional)</label>
-                <textarea id="reelCustomPrompt" rows="3" placeholder="Ej: Haz una animación explicando en 3 pasos cómo pedir online sin pagar por adelantado, destaca el envío en menos de 2 minutos y un tono energético..."></textarea>
+                <textarea id="reelCustomPrompt" rows="3" placeholder="Ej: Historia animada 3D que abra puertas hacia la solución, explicando cómo pedir online sin pagar por adelantado y con entrega en menos de 2 minutos..."></textarea>
                 <div class="reel-prompt-chips">
+                  <button type="button" class="quick-prod-chip" data-reel-preset="Historia emotiva en animación 3D donde se abren nuevas puertas hacia una solución rápida, confiable y sin cobros por adelantado.">Historia 3D inspiradora</button>
                   <button type="button" class="quick-prod-chip" data-reel-preset="Explica en 3 pasos simples cómo solicitar el servicio desde el celular sin filas ni demoras.">Explicación en 3 pasos</button>
                   <button type="button" class="quick-prod-chip" data-reel-preset="Muestra el problema común de esperar horas por una respuesta y cómo nuestra solución entrega todo rápido y sin pago adelantado.">Problema → Solución</button>
                   <button type="button" class="quick-prod-chip" data-reel-preset="Video dinámico de alto impacto destacando el precio, beneficios principales y llamado a pedir hoy mismo.">Oferta alto impacto</button>

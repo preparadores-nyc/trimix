@@ -1368,92 +1368,164 @@ function renderRoulette3d(d) {
 }
 
 /* ========================================================================= */
-/* COMPOSITOR LIMPIO PARA "MIS TEMPLATES" (SIN FONDO DESENFOCADO NI TRAMPA)  */
+/* COMPOSITOR PRO PARA "MIS TEMPLATES" (MISMO NIVEL QUE LAS 22 PLANTILLAS)   */
 /* ========================================================================= */
 function renderCustomEditorialStudio(d, tpl) {
   const c = tpl?.colors || {};
-  const bg = c.bg || '#0c0f1d';
-  const bg2 = c.bg2 || '#1e1b4b';
+  const isDark = tpl?.dark !== false;
+  const layoutStyle = String(tpl?.layoutStyle || '3d_glow_stage');
+  const fontStyle = String(tpl?.fontStyle || 'unbounded');
+  const bg = c.bg || (isDark ? '#0c0f1d' : '#f8fafc');
+  const bg2 = c.bg2 || (isDark ? '#1e1b4b' : '#e2e8f0');
   const accent = c.accent || '#ec4899';
   const accent2 = c.accent2 || '#8b5cf6';
-  const ink = c.ink || '#ffffff';
-  const hSize = fitFontSize(d.headline, 108, 58, 11);
-  const aSize = fitFontSize(d.accent, 74, 44, 14);
+  const ink = c.ink || (isDark ? '#ffffff' : '#0f172a');
+  const subInk = isDark ? 'rgba(255,255,255,0.94)' : 'rgba(15,23,42,0.88)';
+  const divider = isDark ? 'rgba(255,255,255,0.24)' : 'rgba(15,23,42,0.16)';
+  const glassBg = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.72)';
+  const glassBorder = isDark ? 'rgba(255,255,255,0.26)' : 'rgba(15,23,42,0.12)';
+  const useGlassPanel = layoutStyle === 'glass_panel' || layoutStyle === 'editorial_light';
+
+  const headlineFont = fontStyle === 'playfair'
+    ? '"Playfair Display", "Montserrat", serif'
+    : fontStyle === 'montserrat'
+      ? '"Montserrat", sans-serif'
+      : '"Unbounded", "Montserrat", sans-serif';
+  const googleFonts = fontStyle === 'playfair'
+    ? 'family=Playfair+Display:wght@700;800;900&family=Unbounded:wght@800;900'
+    : 'family=Unbounded:wght@800;900';
+
+  const hSize = fitFontSize(d.headline, d.isStory ? 104 : 88, 52, 12);
+  const aSize = fitFontSize(d.accent, d.isStory ? 66 : 54, 38, 16);
 
   const styles = `
     .canvas {
       background:
-        radial-gradient(circle at 82% 20%, ${accent}44 0%, transparent 46%),
-        radial-gradient(circle at 16% 84%, ${accent2}40 0%, transparent 48%),
+        radial-gradient(circle at 84% 18%, ${accent}${isDark ? '52' : '2c'} 0%, transparent 48%),
+        radial-gradient(circle at 14% 84%, ${accent2}${isDark ? '4a' : '28'} 0%, transparent 50%),
         linear-gradient(155deg, ${bg} 0%, ${bg2} 100%);
       color: ${ink};
       display: flex; flex-direction: column; justify-content: space-between;
-      padding: ${d.isStory ? '110px 76px 92px' : '74px 70px 68px'};
+      padding: ${d.isStory ? '96px 68px 82px' : '64px 62px 58px'};
       font-family: "Plus Jakarta Sans", sans-serif;
     }
+    /* Elementos 3D volumétricos siempre DETRÁS del texto (z-index: 2) */
+    .custom-3d-orb-a, .custom-3d-orb-b, .custom-3d-ring {
+      position: absolute; pointer-events: none; z-index: 2; border-radius: 50%;
+    }
+    .custom-3d-orb-a {
+      width: ${d.isStory ? 540 : 440}px; height: ${d.isStory ? 540 : 440}px;
+      right: -170px; top: ${d.isStory ? 210 : 120}px;
+      background: radial-gradient(circle at 30% 30%, #ffffff 0%, ${accent} 32%, ${accent2} 72%, transparent 100%);
+      opacity: ${isDark ? 0.34 : 0.24};
+      filter: blur(2px);
+      box-shadow: inset -28px -28px 60px rgba(0,0,0,0.35), 0 30px 90px ${accent}55;
+    }
+    .custom-3d-orb-b {
+      width: ${d.isStory ? 460 : 380}px; height: ${d.isStory ? 460 : 380}px;
+      left: -165px; bottom: ${d.isStory ? 240 : 140}px;
+      background: radial-gradient(circle at 35% 30%, #ffffff 0%, ${accent2} 36%, ${accent} 76%, transparent 100%);
+      opacity: ${isDark ? 0.28 : 0.20};
+      box-shadow: inset -20px -20px 52px rgba(0,0,0,0.28);
+    }
+    .custom-3d-ring {
+      width: ${d.isStory ? 660 : 540}px; height: ${d.isStory ? 660 : 540}px;
+      right: -230px; top: ${d.isStory ? 150 : 70}px;
+      border: 3px solid ${accent}66;
+      box-shadow: 0 0 42px ${accent}44;
+    }
+    .top-row, .main-copy, .bot-row { position: relative; z-index: 6; }
     .top-row {
-      display: flex; justify-content: space-between; align-items: center;
-      padding-bottom: 24px; border-bottom: 1.5px solid rgba(255,255,255,0.22);
+      display: flex; justify-content: space-between; align-items: center; gap: 18px;
+      padding-bottom: 22px; border-bottom: 2px solid ${divider};
     }
     .top-tag {
       font-family: "Montserrat", sans-serif;
-      font-size: 20px; font-weight: 800; letter-spacing: 0.24em; text-transform: uppercase;
-      color: ${accent};
+      font-size: 21px; font-weight: 900; letter-spacing: 0.16em; text-transform: uppercase;
+      padding: 10px 22px; border-radius: 999px;
+      background: linear-gradient(90deg, ${accent}, ${accent2});
+      color: #ffffff;
+      box-shadow: 0 10px 26px ${accent}44;
+      white-space: nowrap;
     }
-    .main-copy { margin: auto 0; }
+    .main-copy {
+      margin: auto 0;
+      ${useGlassPanel ? `
+        padding: ${d.isStory ? '44px 42px' : '34px 36px'};
+        border-radius: 36px;
+        background: ${glassBg};
+        border: 2px solid ${glassBorder};
+        backdrop-filter: blur(22px);
+        box-shadow: 0 28px 70px rgba(0,0,0,${isDark ? '0.32' : '0.10'});
+      ` : ''}
+    }
     .hero-big {
-      font-family: "Unbounded", "Montserrat", sans-serif;
-      font-size: ${hSize}px; font-weight: 900; line-height: 0.98; letter-spacing: -0.02em;
+      font-family: ${headlineFont};
+      font-size: ${hSize}px; font-weight: 900; line-height: 1.02; letter-spacing: -0.025em;
       color: ${ink};
+      ${isDark ? `text-shadow: 0 12px 32px rgba(0,0,0,0.42);` : ''}
     }
     .hero-acc {
-      margin-top: 18px;
+      margin-top: 16px;
       font-family: "Montserrat", sans-serif;
-      font-size: ${aSize}px; font-weight: 300; line-height: 1.1;
-      background: linear-gradient(90deg, ${accent}, ${accent2});
-      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      font-size: ${aSize}px; font-weight: 800; line-height: 1.12;
+      color: ${accent};
     }
     .hero-detail {
-      margin-top: 28px; max-width: 940px;
-      font-size: 38px; line-height: 1.38; font-weight: 500; color: rgba(255,255,255,0.96);
+      margin-top: 22px; max-width: 940px;
+      font-size: ${d.isStory ? 38 : 30}px; line-height: 1.36; font-weight: 600; color: ${subInk};
+    }
+    .hero-custom-note {
+      margin-top: 16px;
+      font-size: ${d.isStory ? 30 : 24}px; line-height: 1.34; font-weight: 700;
+      color: ${isDark ? '#fde047' : accent2};
     }
     .bot-row {
-      display: flex; justify-content: space-between; align-items: center; gap: 24px;
-      padding-top: 28px; border-top: 1.5px solid rgba(255,255,255,0.22);
+      display: flex; justify-content: space-between; align-items: center; gap: 22px;
+      padding-top: 24px; border-top: 2px solid ${divider};
     }
     .cta-btn {
-      padding: 22px 48px; border-radius: 999px;
+      padding: ${d.isStory ? '22px 44px' : '18px 36px'}; border-radius: 999px;
       background: linear-gradient(90deg, ${accent}, ${accent2});
       color: #ffffff;
       font-family: "Montserrat", sans-serif;
-      font-size: 24px; font-weight: 900; letter-spacing: 0.1em; text-transform: uppercase;
+      font-size: ${fitFontSize(d.price ? `${d.cta} · ${d.priceShort || d.price}` : d.cta, 26, 18, 22)}px;
+      font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase;
+      box-shadow: 0 16px 36px ${accent}52;
+      flex-shrink: 0;
     }
     .web-right {
-      text-align: right; font-size: 24px; font-weight: 700; color: rgba(255,255,255,0.88);
+      text-align: right; font-size: ${d.isStory ? 26 : 22}px; font-weight: 800; color: ${ink};
+      min-width: 0;
     }
-    .web-right small { display: block; font-size: 20px; font-weight: 400; opacity: 0.78; margin-top: 4px; }
+    .web-right small { display: block; font-size: ${d.isStory ? 22 : 19}px; font-weight: 600; opacity: 0.82; margin-top: 4px; }
   `;
 
   const body = `
+    <div class="custom-3d-orb-a"></div>
+    <div class="custom-3d-ring"></div>
+    <div class="custom-3d-orb-b"></div>
+
     <div class="top-row">
-      ${renderBrandMark(d, { light: true, size: 52 })}
+      ${renderBrandMark(d, { light: isDark, size: 54 })}
       <div class="top-tag">${esc(d.tag)}</div>
     </div>
 
-    <div class="main-copy" data-autofit data-autofit-maxh="${d.isStory ? 1480 : 980}" style="overflow:hidden;">
+    <div class="main-copy" data-autofit data-autofit-maxh="${d.isStory ? 1360 : 900}" style="overflow:hidden;">
       <div class="hero-big">${esc(d.headline)}</div>
       <div class="hero-acc">${esc(d.accent)}</div>
       <div class="hero-detail">${esc(d.detail)}</div>
-      ${renderAnglePoints(d, { ink: ink, subInk: 'rgba(255,255,255,0.98)', accent: accent, divider: 'rgba(255,255,255,0.3)', fontSize: d.isStory ? 32 : 26, maxItems: 3, compact: !d.isStory })}
+      ${d.customNote ? `<div class="hero-custom-note">${esc(d.customNote)}</div>` : ''}
+      ${renderAnglePoints(d, { ink, subInk, accent, divider, fontSize: d.isStory ? 31 : 24, maxItems: 3, compact: !d.isStory })}
     </div>
 
     <div class="bot-row">
-      <div class="cta-btn">${esc(d.price ? `${d.cta} · ${d.price}` : d.cta)}</div>
+      <div class="cta-btn">${esc(d.price ? `${d.cta} · ${d.priceShort || d.price}` : d.cta)}</div>
       <div class="web-right">${esc(d.website)}<small>${esc(d.whatsapp || d.brandName)}</small></div>
     </div>
   `;
 
-  return wrapHtml(d, 'family=Unbounded:wght@800;900', styles, body);
+  return wrapHtml(d, googleFonts, styles, body);
 }
 
 module.exports = {

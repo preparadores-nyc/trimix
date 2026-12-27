@@ -16,6 +16,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { generateProceduralReelAudioWav } = require('./reelAudioSynth');
 const { buildReelStoryboard, sanitizeReelConfig } = require('./reelDirector');
+const { attachOfflineThreeRoute, buildCinema3dReelHtml } = require('./reelCinema3dEngine');
 const { stripEmojis } = require('./templateUtils');
 
 function fileToDataUri(filePath, mime = 'image/jpeg') {
@@ -1160,18 +1161,29 @@ async function renderProReelMp4({
         ? [fileToDataUri(s0), fileToDataUri(s1), fileToDataUri(s2)]
         : [];
 
-      const html = buildReelStudioHtml({
-        storyDataUris,
-        logoDataUri,
-        storyboard,
-        captionChunks
-      });
+      const isCinema3d = cfg.style === 'cinema_3d';
+      if (isCinema3d) {
+        await attachOfflineThreeRoute(page);
+      }
+
+      const html = isCinema3d
+        ? buildCinema3dReelHtml({
+            logoDataUri,
+            storyboard,
+            captionChunks
+          })
+        : buildReelStudioHtml({
+            storyDataUris,
+            logoDataUri,
+            storyboard,
+            captionChunks
+          });
 
       await page.setViewportSize({ width: 1080, height: 1920 });
       await page.setContent(html, { waitUntil: 'networkidle', timeout: 25000 }).catch(async () => {
         await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 25000 });
       });
-      await page.waitForFunction(() => window.__TRIMIX_REEL_READY__ === true, { timeout: 10000 }).catch(() => {});
+      await page.waitForFunction(() => window.__TRIMIX_REEL_READY__ === true, { timeout: 15000 }).catch(() => {});
 
       const totalFrames = Math.round(durationSec * fps);
       const audioInputs = useSilent

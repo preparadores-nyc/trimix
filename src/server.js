@@ -566,15 +566,19 @@ app.post('/api/templates/custom', uploadTemplateRef.single('image'), async (req,
         name: tpl.name,
         category: tpl.category,
         archetype: tpl.archetype,
+        layoutStyle: tpl.layoutStyle || '3d_glow_stage',
         badge: tpl.badge,
         tagline: tpl.tagline,
         dark: tpl.dark,
         isCustom: true,
+        convertedPro: true,
+        isHtmlTemplate: true,
         referenceImageUrl: tpl.referenceImageUrl,
+        convertedThumbUrl: tpl.convertedThumbUrl || tpl.referenceImageUrl,
         aiStyleGuide: tpl.aiStyleGuide || null,
         colors: tpl.colors,
-        thumbStoryUrl: tpl.referenceImageUrl,
-        thumbFeedUrl: tpl.referenceImageUrl
+        thumbStoryUrl: tpl.convertedThumbUrl || tpl.referenceImageUrl,
+        thumbFeedUrl: tpl.convertedThumbUrl || tpl.referenceImageUrl
       }
     });
   } catch (err) {

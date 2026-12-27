@@ -1032,7 +1032,17 @@ async function saveBrandStyleSelection(templateId) {
   }
 }
 
-function renderMyTemplatesGallery() {
+function updateTemplateCarouselButtons() {
+  const track = $('tplGalleryGrid');
+  const btnPrev = $('btnTplPrev');
+  const btnNext = $('btnTplNext');
+  if (!track || !btnPrev || !btnNext) return;
+  const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth - 4);
+  btnPrev.disabled = track.scrollLeft <= 4;
+  btnNext.disabled = track.scrollLeft >= maxScroll;
+}
+
+function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
   const grid = $('tplGalleryGrid');
   const tabsWrap = $('tplCategoryTabs');
   if (!grid) return;
@@ -1054,6 +1064,7 @@ function renderMyTemplatesGallery() {
       btn.addEventListener('click', () => {
         activeTplCategory = btn.dataset.catTab;
         renderMyTemplatesGallery();
+        if (grid) grid.scrollTo({ left: 0, behavior: 'smooth' });
       });
     });
   }
@@ -1070,9 +1081,10 @@ function renderMyTemplatesGallery() {
     grid.innerHTML = `
       <div class="empty-state-clean">
         <strong>Sin plantillas en esta categoría</strong>
-        Sube tu propia imagen de referencia abajo o elige cualquiera de las 22 plantillas HTML Pro en "Todas".
+        Sube tu propia imagen de referencia abajo para convertirla automáticamente al motor Pro, o desliza en "Todas".
       </div>
     `;
+    updateTemplateCarouselButtons();
     return;
   }
 
@@ -1081,9 +1093,9 @@ function renderMyTemplatesGallery() {
     const imgSrc = t.thumbFeedUrl ? `${API_BASE}${t.thumbFeedUrl}` : `${API_BASE}/api/templates/${encodeURIComponent(t.id)}/thumb.svg`;
     const previewUrl = `${API_BASE}/api/templates/${encodeURIComponent(t.id)}/preview?format=feed&brandId=${encodeURIComponent(activeBrandId || '')}`;
     return `
-      <article class="my-tpl-item ${isSel ? 'active' : ''}">
+      <article class="my-tpl-item ${isSel ? 'active' : ''}" data-tpl-card="${escHtml(t.id)}">
         <div class="my-tpl-thumb">
-          <span class="my-tpl-tag ${isSel ? 'active' : ''}">${isSel ? 'Activa' : escHtml(t.badge || 'HTML PRO')}</span>
+          <span class="my-tpl-tag ${isSel ? 'active' : ''}">${isSel ? 'Activa' : escHtml(t.badge || 'PRO')}</span>
           <img src="${imgSrc}" alt="${escHtml(t.name)}" loading="lazy" />
         </div>
         <div class="my-tpl-meta">
@@ -1091,7 +1103,7 @@ function renderMyTemplatesGallery() {
             <strong>${escHtml(t.name)}</strong>
             ${t.isCustom ? `<button type="button" class="text-btn danger" style="font-size:12px;" data-del-custom="${escHtml(t.id)}">Eliminar</button>` : ''}
           </div>
-          <p>${escHtml(t.tagline || 'Plantilla HTML Pro renderizada en alta definición.')}</p>
+          <p>${escHtml(t.tagline || 'Plantilla Pro renderizada en alta definición con tu marca.')}</p>
           <div class="my-tpl-actions">
             <button type="button" class="${isSel ? 'btn-primary' : 'btn-dark'} btn-sm" style="flex:1;justify-content:center;" data-use-tpl="${escHtml(t.id)}">
               ${isSel ? 'Seleccionada' : 'Usar plantilla'}
@@ -1118,6 +1130,14 @@ function renderMyTemplatesGallery() {
       updateLaunchSummary();
     });
   });
+
+  if (scrollToActive) {
+    const activeCard = grid.querySelector('.my-tpl-item.active');
+    if (activeCard) {
+      activeCard.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  }
+  requestAnimationFrame(updateTemplateCarouselButtons);
 }
 
 function collectReelConfigFromDom(overrideStyle = null) {
@@ -1661,6 +1681,19 @@ $('btnResetLogo')?.addEventListener('click', async () => {
   }
 });
 
+$('btnTplPrev')?.addEventListener('click', () => {
+  const track = $('tplGalleryGrid');
+  if (!track) return;
+  track.scrollBy({ left: -Math.max(266, Math.round(track.clientWidth * 0.75)), behavior: 'smooth' });
+});
+$('btnTplNext')?.addEventListener('click', () => {
+  const track = $('tplGalleryGrid');
+  if (!track) return;
+  track.scrollBy({ left: Math.max(266, Math.round(track.clientWidth * 0.75)), behavior: 'smooth' });
+});
+$('tplGalleryGrid')?.addEventListener('scroll', updateTemplateCarouselButtons, { passive: true });
+window.addEventListener('resize', updateTemplateCarouselButtons);
+
 $('btnCreateCustomTpl')?.addEventListener('click', async () => {
   const file = $('customTplFile')?.files?.[0];
   if (!file) {
@@ -1668,7 +1701,7 @@ $('btnCreateCustomTpl')?.addEventListener('click', async () => {
     return;
   }
   $('btnCreateCustomTpl').disabled = true;
-  $('customTplMsg').textContent = 'Guardando tu plantilla en Mis Templates para esta página...';
+  $('customTplMsg').textContent = 'Convirtiendo tu diseño al motor profesional Trimix (paleta real, composición y miniatura HD)...';
   try {
     const fd = new FormData();
     fd.append('image', file);
@@ -1676,10 +1709,12 @@ $('btnCreateCustomTpl')?.addEventListener('click', async () => {
     fd.append('name', $('customTplName')?.value?.trim() || file.name.replace(/\.[^.]+$/, ''));
     const res = await api('/api/templates/custom', { method: 'POST', body: fd });
     await loadMyTemplatesAndAngles(true, activeBrandId);
+    activeTplCategory = 'mis-templates';
     await saveBrandStyleSelection(res.template.id);
+    renderMyTemplatesGallery({ scrollToActive: true });
     if ($('customTplName')) $('customTplName').value = '';
     if ($('customTplFile')) $('customTplFile').value = '';
-    $('customTplMsg').textContent = `"${res.template.name}" guardado en Mis Templates de esta página.`;
+    $('customTplMsg').textContent = `"${res.template.name}" convertido al motor Pro y listo para usar en esta página.`;
   } catch (err) {
     $('customTplMsg').textContent = err.message;
   } finally {
