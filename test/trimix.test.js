@@ -1184,3 +1184,71 @@ test('Mutually exclusive topic modes (auto / custom all_days / custom per_day), 
   assert.equal(indexHtml.includes('id="consoleBox"'), false, 'UI must not show black terminal consoleBox');
   assert.equal(indexHtml.includes('id="visualProgressCard"'), true, 'UI must render visualProgressCard');
 });
+
+test('All 6 content angles + custom instructions render complete sentences without mid-idea truncation across all 22 templates', () => {
+  const { CONTENT_ANGLE_OPTIONS, buildTopicForAngle } = require('../src/analyzer/contentStrategy');
+  const { buildHtmlFlyer } = require('../src/creative/htmlTemplates');
+
+  const brand = {
+    name: 'Preparadores NYC',
+    website: 'preparadoresnyc.com/chile',
+    whatsapp: '+56 9 8877 6655',
+    contentCustomPrompt: 'Somos los únicos en Chile con software propio: sin dinero por adelantado y entrega en menos de 2 minutos.',
+    deepProfile: {
+      faqs: [
+        { q: '¿Debo pagar antes de ver el documento?', a: 'No, revisas una vista previa completa antes de pagar.' },
+        { q: '¿Cuánto demora la entrega?', a: 'Todo el proceso es automático y lo recibes en menos de 2 minutos.' }
+      ]
+    }
+  };
+  const product = {
+    id: 'paquete-arriendo',
+    name: 'Paquete Premium Arriendo',
+    price: '$35.000',
+    description: 'Incluye contrato laboral, seis liquidaciones de sueldo, certificado de cotizaciones AFP y DICOM. Formulario rápido con antecedentes personales, laborales y financieros.',
+    features: [
+      'Incluye contrato de trabajo y seis liquidaciones de sueldo completas.',
+      'Certificado de cotizaciones AFP e informe comercial DICOM actualizados.',
+      'Formulario guiado 100% online con entrega directa en tu correo.'
+    ],
+    howToOrder: [
+      'Ingresa a preparadoresnyc.com/chile y selecciona Paquete Premium Arriendo.',
+      'Completa el formulario con tus antecedentes personales, laborales y financieros.',
+      'Revisa tu vista previa sin compromiso y recibe todo en menos de 2 minutos.'
+    ],
+    benefits: [
+      'Ahorras horas de trámites con todos tus documentos listos en un solo paquete.',
+      'Precio único transparente de $35.000 sin cobros por adelantado.',
+      'Soporte directo por WhatsApp en cada paso del proceso.'
+    ],
+    ctaUrl: 'preparadoresnyc.com/chile'
+  };
+
+  assert.equal(CONTENT_ANGLE_OPTIONS.length, 6);
+  for (const angle of CONTENT_ANGLE_OPTIONS) {
+    const topic = buildTopicForAngle({
+      brand,
+      product,
+      angleId: angle.id,
+      customInstruction: brand.contentCustomPrompt
+    });
+    assert.equal(topic.detailDescription.includes('…'), false, `Angle ${angle.id} detail must not end with truncated ellipsis`);
+    assert.equal(topic.customNote, brand.contentCustomPrompt, `Angle ${angle.id} must preserve full custom instruction`);
+    for (const c of topic.cards) {
+      assert.equal(c.desc.includes('…'), false, `Angle ${angle.id} card "${c.title}" must not truncate mid-sentence`);
+    }
+
+    // Probar renderizado completo en varias plantillas + comprobar auto-fit runtime en todas las 22
+    const htmlStory = buildHtmlFlyer({ brand, topic, productOfTheDay: product, template: TEMPLATES[0], format: 'story' });
+    assert.equal(htmlStory.includes('__TRIMIX_FIT_READY__'), true);
+    assert.equal(htmlStory.includes('entrega en menos de 2 minutos'), true, `Angle ${angle.id} must render full custom instruction`);
+  }
+
+  // Verificar que las 22 plantillas incluyen el motor auto-fit y muestran el texto completo del enfoque FAQ
+  const faqTopic = buildTopicForAngle({ brand, product, angleId: 'preguntas_frecuentes', customInstruction: brand.contentCustomPrompt });
+  for (const tpl of TEMPLATES) {
+    const htmlFeed = buildHtmlFlyer({ brand, topic: faqTopic, productOfTheDay: product, template: tpl, format: 'feed' });
+    assert.equal(htmlFeed.includes('__TRIMIX_FIT_READY__'), true, `Template ${tpl.id} must include runtime auto-fit`);
+    assert.equal(htmlFeed.includes('Paquete Premium Arriendo'), true, `Template ${tpl.id} must keep full product name`);
+  }
+});

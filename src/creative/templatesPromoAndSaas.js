@@ -5,7 +5,7 @@
  * + Compositor editorial limpio para Mis Templates (SIN fondo desenfocado).
  */
 
-const { esc, clampText, formatBulletLine, fitFontSize, renderLogoImg, renderBrandBadgeInline, renderBrandMark, wrapHtml } = require('./templateUtils');
+const { esc, clampText, formatBulletLine, renderAnglePoints, fitFontSize, renderLogoImg, renderBrandBadgeInline, renderBrandMark, wrapHtml } = require('./templateUtils');
 const {
   script3dChromeKnot,
   script3dNeonPebbles,
@@ -122,13 +122,14 @@ function renderSuperSale(d) {
 
     <canvas id="c3d-sale" class="props-layer"></canvas>
 
-    <div class="sale-core">
+    <div class="sale-core" data-autofit data-autofit-maxh="${d.isStory ? 1320 : 940}" style="overflow:hidden;">
       <div class="l-bracket-tr"></div>
       <div class="top-kicker">${renderBrandBadgeInline(d, { size: 44, fontSize: 28, color: '#ffffff', light: true, letterSpacing: '0.14em' })}</div>
       <div class="ribbon ribbon-1"><span class="ribbon-text r1-t">${esc(d.headline)}</span></div>
       <div class="ribbon ribbon-2"><span class="ribbon-text r2-t">${esc(d.accent)}</span></div>
       <div class="ribbon ribbon-3"><span class="ribbon-text r3-t">${esc(d.price || d.cta)}</span></div>
-      <div style="margin-top:24px;max-width:760px;font-size:22px;line-height:1.42;font-weight:600;color:rgba(255,255,255,0.92);text-shadow:0 3px 12px rgba(15,0,42,0.55);">${esc(clampText(d.detail, 118))}</div>
+      <div style="margin-top:22px;max-width:780px;font-size:21px;line-height:1.42;font-weight:600;color:rgba(255,255,255,0.95);text-shadow:0 3px 12px rgba(15,0,42,0.55);">${esc(d.detail)}</div>
+      <div style="width:100%;max-width:760px;">${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(255,255,255,0.94)', accent: '#fde047', divider: 'rgba(255,255,255,0.28)', fontSize: d.isStory ? 18 : 16, maxItems: 3, compact: true })}</div>
       <div class="l-line-bl">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
     </div>
   `;
@@ -242,11 +243,14 @@ function renderUltimateSale(d) {
         <path d="M120,285 Q124,322 162,326 Q124,330 120,368 Q116,330 78,326 Q116,322 120,285 Z" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="2" />
       </svg>
 
-      <div class="futur-upper">${esc(d.headline)}</div>
-      <div class="script-over">${esc(d.accent)}</div>
-      <div class="promo-copy">${esc(clampText(d.detail, 114))}</div>
-      <div class="cta-rect">${esc(d.cta)}</div>
-      <div class="sub-web">${esc(d.website)}</div>
+      <div data-autofit data-autofit-maxh="${d.isStory ? 1420 : 1020}" style="position:relative;z-index:6;width:100%;max-width:860px;display:flex;flex-direction:column;align-items:center;overflow:hidden;">
+        <div class="futur-upper">${esc(d.headline)}</div>
+        <div class="script-over">${esc(d.accent)}</div>
+        <div class="promo-copy">${esc(d.detail)}</div>
+        <div style="width:100%;max-width:740px;">${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(241,245,249,0.92)', accent: '#38bdf8', divider: 'rgba(255,255,255,0.22)', fontSize: d.isStory ? 18 : 16, maxItems: 3, compact: true })}</div>
+        <div class="cta-rect">${esc(d.price ? `${d.cta} · ${d.priceShort || d.price}` : d.cta)}</div>
+        <div class="sub-web">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
+      </div>
     </div>
   `;
 
@@ -340,7 +344,10 @@ function renderSocialPop(d) {
         <div class="c-date">${esc(d.dayNum)}<br/>${esc(d.monthNum)}</div>
       </div>
 
-      <div class="pop-desc">${esc(clampText(d.detail, 134))}</div>
+      <div class="pop-desc" data-autofit data-autofit-maxh="${d.isStory ? 380 : 250}" style="width:100%;overflow:hidden;">
+        <div>${esc(d.detail)}</div>
+        ${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(255,255,255,0.95)', accent: '#520a86', divider: 'rgba(255,255,255,0.35)', fontSize: 17, maxItems: d.isStory ? 3 : 2, compact: true })}
+      </div>
       <div class="brand-bold">${renderBrandBadgeInline(d, { size: 46, fontSize: 34, color: '#ffffff', light: true, letterSpacing: '0.05em' })}</div>
       <div class="web-frame">${esc(d.website)}</div>
     </div>
@@ -426,12 +433,10 @@ function renderNeonBlobs(d) {
       <div class="blob-year">${esc(d.price || d.year)}</div>
     </div>
 
-    <div class="lower-meta">
+    <div class="lower-meta" data-autofit data-autofit-maxh="${d.isStory ? 440 : 260}" style="overflow:hidden;">
       <div class="doors">${esc(d.cta)}</div>
-      <div class="two-cols">
-        <span>${esc(d.bullets[0]?.title || d.brandName)}</span>
-        <span>${esc(d.bullets[1]?.title || d.tag)}</span>
-      </div>
+      <div style="margin-top:10px;font-size:19px;line-height:1.42;color:rgba(241,245,255,0.92);max-width:820px;margin-left:auto;margin-right:auto;">${esc(d.detail)}</div>
+      <div style="max-width:780px;margin:0 auto;">${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(235,240,255,0.92)', accent: '#38bdf8', divider: 'rgba(255,255,255,0.24)', fontSize: 16, maxItems: d.isStory ? 3 : 2, compact: true })}</div>
     </div>
 
     <div class="foot-url">${esc(d.website)}</div>
@@ -532,9 +537,10 @@ function renderChromeKnot(d) {
     </div>
 
     <div class="foot-bar">
-      <div class="foot-l">
+      <div class="foot-l" data-autofit data-autofit-maxh="${d.isStory ? 340 : 220}" style="flex:1;overflow:hidden;">
         <strong>${esc(d.dateBadge)} | ${esc(d.price || d.cta)} | ${esc(d.brandName)}</strong>
-        <p>${esc(clampText(d.detail, 108))}</p>
+        <p>${esc(d.detail)}</p>
+        ${renderAnglePoints(d, { ink: '#ffffff', subInk: '#d4d4d8', accent: '#ffffff', divider: 'rgba(255,255,255,0.22)', fontSize: 16, maxItems: d.isStory ? 3 : 2, compact: true })}
       </div>
       <div class="qr-sq">${qr.map((b) => `<i class="${b ? '' : 'w'}"></i>`).join('')}</div>
     </div>
@@ -638,12 +644,13 @@ function renderGoldStage(d) {
 
     <canvas id="c3d-gold-title" class="title-3d-canvas"></canvas>
 
-    <div class="stage-footer">
+    <div class="stage-footer" data-autofit data-autofit-maxh="${d.isStory ? 440 : 270}" style="overflow:hidden;">
       <div class="lineup">${esc(d.bullets[0]?.title || d.cta)} | ${esc(d.bullets[1]?.title || d.brandName)}</div>
-      <div class="sub-lines">
-        ${esc(clampText(d.detail, 68).replace(/\s+(?:y|con|en|para|de)$/i, ''))}<br/>
-        ${esc(d.website)}${d.whatsapp ? ` • ${esc(d.whatsapp)}` : ''}
+      <div class="sub-lines" style="text-transform:none;letter-spacing:0.04em;font-weight:600;">
+        ${esc(d.detail)}
       </div>
+      <div style="max-width:820px;margin:0 auto;">${renderAnglePoints(d, { ink: '#fef3c7', subInk: 'rgba(254,243,199,0.92)', accent: '#fbbf24', divider: 'rgba(253,230,138,0.28)', fontSize: 16, maxItems: d.isStory ? 3 : 2, compact: true })}</div>
+      <div class="sub-lines" style="margin-top:10px;">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` • ${esc(d.whatsapp)}` : ''}</div>
     </div>
   `;
 
@@ -741,7 +748,7 @@ function renderBoltSaas(d) {
     <div class="blue-horizon"></div>
     <div class="bottom-navy"></div>
 
-    <div class="top-area">
+    <div class="top-area" data-autofit data-autofit-maxh="${d.isStory ? 1240 : 860}" style="overflow:hidden;">
       <div class="bolt-brand">
         ${d.logoDataUri ? `<img src="${esc(d.logoDataUri)}" alt="${esc(d.brandName)}" />` : ''}
         <span>${esc(d.brandName)}</span>
@@ -749,7 +756,8 @@ function renderBoltSaas(d) {
       </div>
 
       <div class="bolt-headline">${esc(headlineFull)}</div>
-      <div class="bolt-sub">${esc(clampText(d.detail, 108))}</div>
+      <div class="bolt-sub">${esc(d.detail)}</div>
+      ${renderAnglePoints(d, { ink: '#0f172a', subInk: '#334155', accent: '#2563eb', divider: 'rgba(15,23,42,0.14)', fontSize: d.isStory ? 21 : 18, maxItems: 3, compact: !d.isStory })}
     </div>
 
     <div class="prompt-glass">
@@ -897,14 +905,15 @@ function renderBuzzProof(d) {
     <div class="halftone-bl"></div>
 
     <div class="layout">
-      <div class="left-col">
+      <div class="left-col" data-autofit data-autofit-maxh="${d.isStory ? 1620 : 1160}" style="overflow:hidden;">
         <div class="brand-row">${renderBrandMark(d, { light: false, size: 52 })}</div>
         <div class="h-black">${esc(d.headline)}</div>
         <div class="h-grad">${esc(d.accent)}</div>
 
         <div class="accent-quote">
-          ${esc(clampText(d.detail, 64).replace(/\s+(?:y|con|en|para|de)$/i, ''))} <span class="or">con ${esc(d.brandName)}</span>
+          ${esc(d.detail)} <span class="or">· ${esc(d.brandName)}</span>
         </div>
+        ${d.customNote ? `<div style="margin-top:16px;font-size:20px;line-height:1.4;font-weight:700;color:#be185d;">${esc(d.customNote)}</div>` : ''}
 
         <div class="cta-wrap">
           <div class="cta-grad-btn">${esc(d.cta)}</div>
@@ -957,12 +966,12 @@ function renderBuzzProof(d) {
           </div>
           ${d.bullets.slice(0, 3).map((b, i) => {
             const sameDesc = !b.desc || b.desc.toLowerCase() === b.title.toLowerCase() || b.desc.toLowerCase().startsWith(b.title.toLowerCase());
-            const subLine = sameDesc ? (b.desc.length > b.title.length ? clampText(b.desc, 46) : `Incluido en ${d.brandName}`) : clampText(b.desc, 46);
+            const subLine = sameDesc ? (b.desc.length > b.title.length ? b.desc : `Incluido en ${d.brandName}`) : b.desc;
             return `
             <div class="inbox-row">
-              <div>
+              <div style="min-width:0;flex:1;">
                 <strong>${esc(b.title)}</strong>
-                <span>${esc(subLine)}</span>
+                <span style="display:block;line-height:1.35;">${esc(subLine)}</span>
               </div>
               <div class="inbox-time">${esc(b.time || `${i + 1} min`)}</div>
             </div>
@@ -1133,9 +1142,13 @@ function renderSignpost3d(d) {
       </div>
     </div>
 
-    <div class="bottom-bar">
-      <div class="pill-white">${esc(d.cta)}</div>
-      <div class="bot-note">${esc(clampText(d.detail, 76).replace(/\s+(?:y|con|en|para|de)$/i, ''))}.<div style="margin-top:6px;font-weight:800;letter-spacing:0.08em;color:#bae6fd;">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div></div>
+    <div class="bottom-bar" style="align-items:flex-end;">
+      <div class="pill-white" style="flex-shrink:0;">${esc(d.cta)}</div>
+      <div class="bot-note" data-autofit data-autofit-maxh="${d.isStory ? 260 : 180}" style="max-width:560px;overflow:hidden;">
+        <div>${esc(d.detail)}</div>
+        ${d.customNote ? `<div style="margin-top:4px;font-weight:700;color:#fde68a;">${esc(d.customNote)}</div>` : ''}
+        <div style="margin-top:6px;font-weight:800;letter-spacing:0.08em;color:#bae6fd;">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
+      </div>
     </div>
   `;
 
@@ -1303,11 +1316,13 @@ function renderRoulette3d(d) {
       </svg>
     </div>
 
-    <div class="bottom-cta-block">
+    <div class="bottom-cta-block" data-autofit data-autofit-maxh="${d.isStory ? 620 : 350}" style="overflow:hidden;">
       <div class="big-white">${esc(d.headline)}</div>
       <div class="big-white-2">${esc(d.accent)}</div>
-      <div class="cyan-pill">${esc(d.price ? `${d.cta} · ${d.price}` : `${d.cta} · ${d.brandName}`)}</div>
-      <div style="margin-top:14px;font-family:'Plus Jakarta Sans',sans-serif;font-size:20px;font-weight:700;letter-spacing:0.1em;color:rgba(255,255,255,0.9);">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
+      <div style="margin:12px auto 0;max-width:860px;font-family:'Plus Jakarta Sans',sans-serif;font-size:${d.isStory ? 21 : 17}px;line-height:1.4;font-weight:500;color:rgba(255,255,255,0.94);">${esc(d.detail)}</div>
+      ${d.isStory ? `<div style="max-width:820px;margin:0 auto;">${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(255,255,255,0.92)', accent: '#fde047', divider: 'rgba(255,255,255,0.28)', fontSize: 17, maxItems: 3, compact: true })}</div>` : (d.customNote ? `<div style="margin-top:8px;font-family:'Plus Jakarta Sans',sans-serif;font-size:16px;font-weight:700;color:#fde047;">${esc(d.customNote)}</div>` : '')}
+      <div class="cyan-pill">${esc(d.price ? `${d.cta} · ${d.priceShort || d.price}` : `${d.cta} · ${d.brandName}`)}</div>
+      <div style="margin-top:12px;font-family:'Plus Jakarta Sans',sans-serif;font-size:19px;font-weight:700;letter-spacing:0.1em;color:rgba(255,255,255,0.92);">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
     </div>
   `;
 
@@ -1387,11 +1402,11 @@ function renderCustomEditorialStudio(d, tpl) {
       <div class="top-tag">${esc(d.tag)}</div>
     </div>
 
-    <div class="main-copy">
+    <div class="main-copy" data-autofit data-autofit-maxh="${d.isStory ? 1380 : 940}" style="overflow:hidden;">
       <div class="hero-big">${esc(d.headline)}</div>
       <div class="hero-acc">${esc(d.accent)}</div>
       <div class="hero-detail">${esc(d.detail)}</div>
-      ${d.bullets.length ? `<div style="margin-top:34px;display:flex;flex-direction:column;gap:14px;max-width:820px;border-top:1px solid rgba(255,255,255,0.2);padding-top:24px;">${d.bullets.slice(0, 3).map((b) => `<div style="font-size:23px;line-height:1.4;color:rgba(255,255,255,0.92);">• ${formatBulletLine(b, 72)}</div>`).join('')}</div>` : ''}
+      ${renderAnglePoints(d, { ink: ink, subInk: 'rgba(255,255,255,0.92)', accent: accent, divider: 'rgba(255,255,255,0.22)', fontSize: d.isStory ? 22 : 19, maxItems: 3, compact: !d.isStory })}
     </div>
 
     <div class="bot-row">

@@ -365,13 +365,13 @@ function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story', resolvedLogo
   });
 }
 
-async function waitForFlyerReady(page, timeoutMs = 3000) {
+async function waitForFlyerReady(page, timeoutMs = 3500) {
   await page.evaluate(async (ms) => {
-    const wait3d = new Promise((resolve) => {
-      if (window.__TRIMIX_3D_READY__) return resolve();
+    const waitReady = new Promise((resolve) => {
+      if (window.__TRIMIX_3D_READY__ && window.__TRIMIX_FIT_READY__) return resolve();
       const t0 = Date.now();
       const iv = setInterval(() => {
-        if (window.__TRIMIX_3D_READY__ || Date.now() - t0 > ms) {
+        if ((window.__TRIMIX_3D_READY__ && window.__TRIMIX_FIT_READY__) || Date.now() - t0 > ms) {
           clearInterval(iv);
           resolve();
         }
@@ -379,7 +379,7 @@ async function waitForFlyerReady(page, timeoutMs = 3000) {
     });
     const waitFonts = document.fonts ? document.fonts.ready.catch(() => {}) : Promise.resolve();
     await Promise.race([
-      Promise.all([wait3d, waitFonts]),
+      Promise.all([waitReady, waitFonts]),
       new Promise((r) => setTimeout(r, ms))
     ]);
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));

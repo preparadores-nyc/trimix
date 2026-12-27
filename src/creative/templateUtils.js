@@ -23,16 +23,37 @@ function stripEmojis(str) {
 function clampText(str, maxLen, keepEmoji = false) {
   const cleaned = keepEmoji ? String(str || '').replace(/\s+/g, ' ').trim() : stripEmojis(str);
   if (cleaned.length <= maxLen) return cleaned;
-  const slice = cleaned.slice(0, maxLen);
-  const sentenceEnd = Math.max(slice.lastIndexOf('. '), slice.lastIndexOf('! '), slice.lastIndexOf('? '));
-  let out = '';
-  if (sentenceEnd >= Math.floor(maxLen * 0.58)) {
-    out = slice.slice(0, sentenceEnd + 1).trim();
-  } else {
-    const sp = slice.lastIndexOf(' ');
-    out = (sp > Math.floor(maxLen * 0.52) ? slice.slice(0, sp) : slice).trim();
+
+  // Conservar oraciones completas para nunca dejar ideas inconclusas
+  const sentences = cleaned.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) || [cleaned];
+  let complete = '';
+  for (const rawSent of sentences) {
+    const sent = rawSent.trim();
+    if (!sent) continue;
+    const cand = complete ? `${complete} ${sent}` : sent;
+    if (cand.length <= maxLen) {
+      complete = cand;
+    } else if (!complete) {
+      // Si la primera oración excede maxLen por poco (<= 35 chars), mantenerla completa para no cortarla
+      if (sent.length <= maxLen + 35) {
+        complete = sent;
+      } else {
+        const slice = sent.slice(0, maxLen);
+        const clause = Math.max(slice.lastIndexOf('; '), slice.lastIndexOf(' · '), slice.lastIndexOf(', '));
+        if (clause >= Math.floor(maxLen * 0.58)) {
+          complete = slice.slice(0, clause).trim();
+        } else {
+          const sp = slice.lastIndexOf(' ');
+          complete = (sp > Math.floor(maxLen * 0.52) ? slice.slice(0, sp) : slice).trim();
+        }
+      }
+      break;
+    } else {
+      break;
+    }
   }
-  return out
+
+  return complete
     .replace(/[,;:\-–—(·•|]+$/, '')
     .replace(/\s+(?:y|e|o|u|de|del|al|a|en|con|para|por|sin|sobre|el|la|los|las|un|una|\+\d{1,3})$/i, '')
     .replace(/\s*[·•|]\s*\d{1,3}$/i, '')
@@ -40,16 +61,78 @@ function clampText(str, maxLen, keepEmoji = false) {
     .trim();
 }
 
-function formatBulletLine(b, descMax = 76) {
+function formatBulletLine(b, descMax = 175) {
   const t = String(b?.title || '').trim();
   const desc = clampText(b?.desc || '', descMax);
   if (!desc) return esc(t);
-  const tLow = t.toLowerCase();
-  const dLow = desc.toLowerCase();
+  const tLow = t.toLowerCase().replace(/[.!?]+$/, '');
+  const dLow = desc.toLowerCase().replace(/[.!?]+$/, '');
   if (!t || dLow === tLow || dLow.startsWith(tLow) || tLow.startsWith(dLow)) {
     return esc(desc.length >= t.length ? desc : t);
   }
   return `<strong>${esc(t)}</strong>: <span>${esc(desc)}</span>`;
+}
+
+/**
+ * Renderiza el bloque editorial adaptado al enfoque elegido (Detalle, Paso a paso,
+ * Beneficios, Precios/Ofertas, FAQ o Prueba social) + Indicaciones adicionales completas.
+ * Sin tablas pesadas ni cortes a mitad de oración; compatible con el motor DOM auto-fit.
+ */
+function renderAnglePoints(d, {
+  ink = '#ffffff',
+  subInk = 'rgba(255,255,255,0.88)',
+  accent = '#f472b6',
+  divider = 'rgba(255,255,255,0.22)',
+  fontSize = 19,
+  maxItems = 3,
+  compact = false,
+  align = 'left'
+} = {}) {
+  const items = Array.isArray(d?.bullets) ? d.bullets.slice(0, maxItems) : [];
+  const customNote = String(d?.customNote || '').trim();
+  if (!items.length && !customNote) return '';
+
+  const isSteps = d?.angleId === 'como_solicitar';
+  const isFaq = d?.angleId === 'preguntas_frecuentes';
+  const descLimit = compact ? 130 : 185;
+
+  const rowsHtml = items.map((b, idx) => {
+    const desc = clampText(b.desc || '', descLimit);
+    const title = String(b.title || '').trim();
+    const tLow = title.toLowerCase().replace(/[.!?]+$/, '');
+    const dLow = desc.toLowerCase().replace(/[.!?]+$/, '');
+    const redundant = !title || dLow === tLow || dLow.startsWith(tLow) || tLow.startsWith(dLow);
+
+    if (isSteps) {
+      const text = redundant ? esc(desc.length >= title.length ? desc : title) : `<strong style="color:${ink};">${esc(title)}:</strong> ${esc(desc)}`;
+      return `<div class="af-item" style="display:flex;align-items:flex-start;gap:10px;font-size:${fontSize}px;line-height:1.38;color:${subInk};text-align:${align};">
+        <span style="flex-shrink:0;font-weight:900;color:${accent};font-size:${Math.max(14, fontSize - 2)}px;margin-top:1px;">0${idx + 1}</span>
+        <span>${text}</span>
+      </div>`;
+    }
+    if (isFaq) {
+      return `<div class="af-item" style="font-size:${fontSize}px;line-height:1.36;color:${subInk};text-align:${align};">
+        <strong style="display:block;color:${ink};">${esc(title || 'Consulta clave')}</strong>
+        <span>${esc(desc)}</span>
+      </div>`;
+    }
+    const lineHtml = redundant
+      ? esc(desc.length >= title.length ? desc : title)
+      : `<strong style="color:${ink};">${esc(title)}:</strong> ${esc(desc)}`;
+    return `<div class="af-item" style="display:flex;align-items:flex-start;gap:9px;font-size:${fontSize}px;line-height:1.38;color:${subInk};text-align:${align};">
+      <span style="flex-shrink:0;color:${accent};font-weight:900;">—</span>
+      <span>${lineHtml}</span>
+    </div>`;
+  }).join('');
+
+  const noteHtml = customNote
+    ? `<div class="af-note" style="margin-top:${compact ? 8 : 12}px;padding-left:12px;border-left:3px solid ${accent};font-size:${Math.max(15, fontSize - 1)}px;line-height:1.4;font-weight:700;color:${ink};text-align:${align};">${esc(customNote)}</div>`
+    : '';
+
+  return `<div class="af-points" style="width:100%;margin-top:${compact ? 14 : 20}px;padding-top:${compact ? 12 : 16}px;border-top:1.5px solid ${divider};display:flex;flex-direction:column;gap:${compact ? 7 : 10}px;">
+    ${rowsHtml}
+    ${noteHtml}
+  </div>`;
 }
 
 function fitFontSize(text, basePx, minPx, thresholdChars = 14) {
@@ -101,22 +184,22 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
   const whatsapp = clampText(cleanPublicWhatsapp(brand?.whatsapp || ''), 22);
   const realWebsite = cleanPublicWebsite(topic?.ctaUrl || productOfTheDay?.ctaUrl || brand?.website || brand?.deepProfile?.discoveredWebsite || '');
   const website = realWebsite || igHandle || whatsapp || brandName;
-  const price = clampText(productOfTheDay?.price || topic?.productPrice || '', 42);
+  const price = clampText(productOfTheDay?.price || topic?.productPrice || '', 56);
   const priceShort = clampText(
     price.replace(/\s*cat[aá]logo\s*\/.*$/i, '').replace(/\s*p[aá]gina\s+individual/i, '').trim() || price,
-    24
+    30
   );
 
   const productName = clampText(
     productOfTheDay?.name || topic?.productName || customTopic || topic?.headline || brandName,
-    42
+    54
   );
 
   let headline = stripEmojis(topic?.headline || customTopic || productOfTheDay?.name || brandName);
   let accent = stripEmojis(topic?.accent || '');
 
-  if (customTopic && headline.length > 34) {
-    const sepMatch = headline.match(/^(.{8,32}?)\s*(?:—|–|:|\||-)\s*(.{6,})$/);
+  if (customTopic && headline.length > 36) {
+    const sepMatch = headline.match(/^(.{8,36}?)\s*(?:—|–|:|\||-)\s*(.{6,})$/);
     if (sepMatch) {
       headline = sepMatch[1].trim();
       if (!accent || accent === 'Disponible hoy') accent = sepMatch[2].trim();
@@ -128,12 +211,16 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
     headline = words.slice(0, splitAt).join(' ');
     accent = words.slice(splitAt).join(' ');
   }
-  headline = clampText(headline, 38);
-  accent = clampText(accent || (priceShort || 'Disponible hoy'), 38);
+  headline = clampText(headline, 52);
+  accent = clampText(accent || (priceShort || 'Disponible hoy'), 48);
+
+  const angleId = String(topic?.angleId || 'detallar_pedido').trim();
+  const angleLabel = clampText(topic?.angleLabel || 'DETALLE DEL PRODUCTO', 34);
+  const customNote = clampText(topic?.customNote || brand?.contentCustomPrompt || '', 220);
 
   const tag = clampText(
     topic?.tag || (isStory ? `DESTACADO · ${brandName}` : `OFERTA · ${brandName}`),
-    34
+    38
   );
 
   const pdfSummary = Array.isArray(brand?.businessDocs) && brand.businessDocs.length
@@ -148,16 +235,16 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
     pdfSummary ||
     brand?.deepProfile?.summary ||
     `Descubre ${productName} con atención directa, rápida y profesional en ${brandName}.`,
-    isStory ? 160 : 132
+    isStory ? 280 : 220
   );
 
   const rawCards = Array.isArray(topic?.cards) && topic.cards.length
     ? topic.cards
     : (Array.isArray(productOfTheDay?.features) && productOfTheDay.features.length
-      ? productOfTheDay.features.map((f, idx) => ({ title: clampText(f, 30), desc: clampText(f, 76), tag: `0${idx + 1}` }))
+      ? productOfTheDay.features.map((f, idx) => ({ title: clampText(f, 44), desc: clampText(f, 170), tag: `0${idx + 1}` }))
       : [
-          { title: clampText(productName, 28), desc: clampText(detail, 70), tag: '01' },
-          { title: priceShort ? `Valor ${priceShort}` : `Respaldo ${brandName}`, desc: `Atención directa de ${brandName}`, tag: '02' },
+          { title: clampText(productName, 44), desc: clampText(detail, 170), tag: '01' },
+          { title: priceShort ? `Valor ${priceShort}` : `Respaldo ${brandName}`, desc: `Atención directa de ${brandName}.`, tag: '02' },
           { title: 'Contacto directo', desc: website, tag: '03' }
         ]);
 
@@ -165,22 +252,33 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
   const seenBullets = new Set();
   const bullets = [];
   for (const c of rawCards) {
-    const title = clampText(c.title || '', 34);
-    const desc = clampText(c.desc || '', 78);
+    const title = clampText(c.title || '', 64);
+    const desc = clampText(c.desc || '', 180);
     const key = `${title.toLowerCase()}|${desc.toLowerCase()}`;
     if (!title && !desc) continue;
     if (seenBullets.has(key)) continue;
-    if (desc && desc.length > 24 && detailNorm.includes(desc.toLowerCase()) && rawCards.length > 2 && bullets.length >= 2) {
+    // Evitar repetir en bullet exactamente el mismo párrafo que ya está en detail (salvo en FAQ / Paso a paso)
+    if (angleId !== 'como_solicitar' && angleId !== 'preguntas_frecuentes' && desc && desc.length > 28 && detailNorm.includes(desc.toLowerCase()) && rawCards.length > 2) {
       continue;
     }
     seenBullets.add(key);
     bullets.push({
       title,
       desc,
-      tag: clampText(c.tag || '', 12),
-      time: clampText(c.time || 'HOY', 12)
+      tag: clampText(c.tag || '', 14),
+      time: clampText(c.time || 'HOY', 14)
     });
     if (bullets.length >= 4) break;
+  }
+  if (!bullets.length && rawCards.length) {
+    for (const c of rawCards.slice(0, 3)) {
+      bullets.push({
+        title: clampText(c.title || '', 64),
+        desc: clampText(c.desc || '', 180),
+        tag: clampText(c.tag || '', 14),
+        time: clampText(c.time || 'HOY', 14)
+      });
+    }
   }
 
   const realBenefits = Array.isArray(productOfTheDay?.benefits) ? productOfTheDay.benefits.filter(Boolean) : [];
@@ -228,6 +326,9 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
     whatsapp,
     price,
     priceShort,
+    angleId,
+    angleLabel,
+    customNote,
     headline,
     accent,
     tag,
@@ -281,6 +382,61 @@ function renderBrandMark(d, { light = true, size = 46, showBox = false } = {}) {
   </div>`;
 }
 
+function buildAutoFitRuntimeScript() {
+  return `<script>
+(function(){
+  function runAutoFit() {
+    var nodes = document.querySelectorAll('[data-autofit]');
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      var maxH = Number(el.getAttribute('data-autofit-maxh') || 0);
+      var scale = 1;
+      for (var step = 0; step < 14; step++) {
+        var limitH = maxH > 0 ? maxH : el.clientHeight;
+        var limitW = el.clientWidth;
+        var overflowY = limitH > 0 && (el.scrollHeight > limitH + 2);
+        var overflowX = limitW > 0 && (el.scrollWidth > limitW + 2);
+        if (!overflowY && !overflowX) break;
+        scale = Math.max(0.56, scale * 0.93);
+        var kids = el.querySelectorAll('div, p, span, strong, small, li');
+        for (var k = 0; k < kids.length; k++) {
+          var child = kids[k];
+          if (!child.dataset.origFs) {
+            var cs = window.getComputedStyle(child);
+            child.dataset.origFs = parseFloat(cs.fontSize) || 18;
+            child.dataset.origMt = parseFloat(cs.marginTop) || 0;
+            child.dataset.origGap = parseFloat(cs.gap) || 0;
+            child.dataset.origPadT = parseFloat(cs.paddingTop) || 0;
+            child.dataset.origPadB = parseFloat(cs.paddingBottom) || 0;
+          }
+          var nextFs = Math.max(13, Math.round(Number(child.dataset.origFs) * scale * 10) / 10);
+          child.style.fontSize = nextFs + 'px';
+          if (Number(child.dataset.origMt) > 6) {
+            child.style.marginTop = Math.max(4, Math.round(Number(child.dataset.origMt) * scale)) + 'px';
+          }
+          if (Number(child.dataset.origGap) > 4) {
+            child.style.gap = Math.max(3, Math.round(Number(child.dataset.origGap) * scale)) + 'px';
+          }
+          if (Number(child.dataset.origPadT) > 10) {
+            child.style.paddingTop = Math.max(6, Math.round(Number(child.dataset.origPadT) * scale)) + 'px';
+          }
+          if (Number(child.dataset.origPadB) > 10) {
+            child.style.paddingBottom = Math.max(6, Math.round(Number(child.dataset.origPadB) * scale)) + 'px';
+          }
+        }
+      }
+    }
+    window.__TRIMIX_FIT_READY__ = true;
+  }
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(function(){ requestAnimationFrame(runAutoFit); }).catch(runAutoFit);
+  } else {
+    requestAnimationFrame(runAutoFit);
+  }
+})();
+</script>`;
+}
+
 function wrapHtml(d, extraFonts, styles, bodyHtml, extraScripts = '') {
   const baseFonts = 'family=Montserrat:wght@200;300;400;600;700;800;900&family=Plus+Jakarta+Sans:wght@300;400;600;700;800';
   const fontUrl = `https://fonts.googleapis.com/css2?${baseFonts}${extraFonts ? `&${extraFonts}` : ''}&display=swap`;
@@ -330,7 +486,7 @@ function wrapHtml(d, extraFonts, styles, bodyHtml, extraScripts = '') {
 </head>
 <body>
   <div class="canvas">${bodyHtml}</div>
-  ${extraScripts}${readyFallback}
+  ${extraScripts}${readyFallback}${buildAutoFitRuntimeScript()}
 </body>
 </html>`;
 }
@@ -340,6 +496,7 @@ module.exports = {
   stripEmojis,
   clampText,
   formatBulletLine,
+  renderAnglePoints,
   fitFontSize,
   splitThreeWords,
   cleanPublicWebsite,

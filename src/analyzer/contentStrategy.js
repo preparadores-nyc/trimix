@@ -60,15 +60,46 @@ function sanitizeContentAngles(angles) {
   return list.length ? list : [...DEFAULT_CONTENT_ANGLES];
 }
 
-function truncateClean(txt, maxLen = 110) {
+function preserveCompleteText(txt, maxLen = 280) {
   const s = String(txt || '').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
   if (s.length <= maxLen) return s;
-  const cut = s.slice(0, maxLen);
-  const sp = cut.lastIndexOf(' ');
-  return `${(sp > 20 ? cut.slice(0, sp) : cut).trim()}…`;
+  // Conservar solo oraciones completas que entren dentro de maxLen (nunca cortar una idea a la mitad)
+  const sentences = s.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) || [s];
+  let acc = '';
+  for (const rawSent of sentences) {
+    const sent = rawSent.trim();
+    if (!sent) continue;
+    const cand = acc ? `${acc} ${sent}` : sent;
+    if (cand.length <= maxLen) {
+      acc = cand;
+    } else if (!acc) {
+      // Si la primera oración excede maxLen, buscar un cierre de cláusula natural (; o :) o dejar la oración entera hasta maxLen + 60
+      if (sent.length <= maxLen + 60) {
+        acc = sent;
+      } else {
+        const sub = sent.slice(0, maxLen);
+        const clause = Math.max(sub.lastIndexOf('; '), sub.lastIndexOf('. '), sub.lastIndexOf(' · '));
+        if (clause >= Math.floor(maxLen * 0.55)) {
+          acc = `${sub.slice(0, clause).trim()}.`;
+        } else {
+          const sp = sub.lastIndexOf(' ');
+          acc = (sp > 24 ? sub.slice(0, sp) : sub).replace(/[,;:\-–—]+$/, '').trim();
+        }
+      }
+      break;
+    } else {
+      break;
+    }
+  }
+  return acc.trim();
 }
 
-function shortProductName(name, maxLen = 44) {
+function truncateClean(txt, maxLen = 180) {
+  return preserveCompleteText(txt, maxLen);
+}
+
+function shortProductName(name, maxLen = 52) {
   const s = String(name || 'Nuestro Servicio').replace(/\s+/g, ' ').trim();
   if (s.length <= maxLen) return s;
   const cut = s.slice(0, maxLen);
@@ -427,7 +458,7 @@ function buildProductCalendar(brand, days = 14) {
 function buildTopicForAngle({ brand, product, angleId, customInstruction = '', slotIndex = 0 }) {
   const brandName = String(brand?.name || 'Tu Marca').trim();
   const prodName = String(product?.name || brandName).trim();
-  const prodShort = shortProductName(prodName, 36);
+  const prodShort = shortProductName(prodName, 50);
   const domain = cleanBrandDomain(product?.ctaUrl || brand?.website || brand?.deepProfile?.discoveredWebsite || '');
   const wa = cleanBrandWhatsapp(brand?.whatsapp || '');
   const igHandle = String(brand?.deepProfile?.instagramUsername || brand?.credentials?.instagram?.oauthUsername || '').trim();
@@ -436,36 +467,35 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
   const pdfSummary = Array.isArray(brand?.businessDocs) && brand.businessDocs.length
     ? brand.businessDocs.map((d) => d.businessSummary).filter(Boolean).join(' ')
     : '';
-  const summary = truncateClean(
+  const summary = preserveCompleteText(
     product?.description || product?.summary || pdfSummary || brand?.deepProfile?.summary || `Conoce ${prodName} de ${brandName}: atención rápida, transparente y profesional.`,
-    165
+    320
   );
   const features = Array.isArray(product?.features) && product.features.length
-    ? product.features.filter(Boolean)
+    ? product.features.filter(Boolean).map((f) => preserveCompleteText(f, 180))
     : [
         summary,
-        price ? `Disponible hoy con ${price}` : `Respaldo directo de ${brandName}`,
-        domain ? `Disponible en ${domain}` : (wa ? `Escríbenos al ${wa}` : `Atención personalizada en ${brandName}`)
+        price ? `Disponible hoy con tarifa clara: ${price}.` : `Respaldo directo y atención dedicada de ${brandName}.`,
+        domain ? `Solicítalo online en ${domain}${wa ? ` o vía WhatsApp ${wa}` : ''}.` : (wa ? `Escríbenos directamente al WhatsApp ${wa}.` : `Atención personalizada en ${brandName}.`)
       ];
   const steps = Array.isArray(product?.howToOrder) && product.howToOrder.length >= 3
-    ? product.howToOrder
+    ? product.howToOrder.map((st) => preserveCompleteText(st, 180))
     : [
         domain
-          ? `Ingresa a ${domain}${wa ? ` o escríbenos al ${wa}` : ''} por "${prodShort}"`
-          : `Escríbenos${wa ? ` al ${wa}` : ` por DM en ${igHandle || brandName}`} indicando "${prodShort}"`,
-        'Envíanos los datos básicos o requerimientos de tu pedido',
-        'Confirma los detalles y recibe tu entrega lista'
+          ? `Ingresa a ${domain}${wa ? ` o escríbenos al ${wa}` : ''} y selecciona "${prodShort}".`
+          : `Escríbenos${wa ? ` al ${wa}` : ` por mensaje directo en ${igHandle || brandName}`} indicando "${prodShort}".`,
+        'Completa o envíanos los datos necesarios para preparar tu solicitud.',
+        'Revisa la confirmación y recibe tu pedido listo sin complicaciones.'
       ];
   const benefits = Array.isArray(product?.benefits) && product.benefits.length
-    ? product.benefits.filter(Boolean)
+    ? product.benefits.filter(Boolean).map((bf) => preserveCompleteText(bf, 180))
     : [
-        features[0] || `Calidad profesional en ${prodShort}`,
-        price ? `Valor transparente: ${price}` : `Respaldo directo de ${brandName}`,
-        `Contacto rápido vía ${contactDisplay}`
+        features[0] || `Calidad profesional en ${prodShort} con atención ágil.`,
+        price ? `Condiciones claras y valor transparente: ${price}.` : `Respaldo oficial y garantía directa de ${brandName}.`,
+        `Soporte cercano y contacto directo en ${contactDisplay}.`
       ];
 
-  const customNote = String(customInstruction || '').trim();
-  const withCustom = (base) => (customNote ? truncateClean(`${base} ${customNote}`, 170) : base);
+  const customNote = preserveCompleteText(customInstruction, 220);
 
   switch (angleId) {
     case 'como_solicitar':
@@ -476,25 +506,26 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         productPrice: price,
         productDescription: summary,
         angleId: 'como_solicitar',
-        angleLabel: 'CÓMO SOLICITAR',
-        tag: `CÓMO SOLICITAR · ${brandName.toUpperCase().slice(0, 16)}`,
+        angleLabel: 'CÓMO SOLICITAR PASO A PASO',
+        customNote,
+        tag: `CÓMO SOLICITAR · ${brandName.toUpperCase().slice(0, 18)}`,
         headline: prodShort,
-        accent: 'Cómo pedirlo en 3 pasos',
-        detailDescription: withCustom(`Solicita ${prodName} en ${brandName} en minutos: ${truncateClean(steps[0], 95)}.`),
+        accent: 'Cómo solicitarlo paso a paso',
+        detailDescription: `Pedir ${prodName} en ${brandName} es simple, guiado y sin fricción. Sigue estos 3 pasos para recibirlo rápido.`,
         subQuoteHtml: `Solicita <span class="hl">${prodName}</span> paso a paso en <span class="hl">${contactDisplay}</span>.`,
         painUser: '@cliente_nuevo',
         painMsg: `¿Cómo pido ${prodShort}? En otros lados es súper enredado.`,
         painPill: 'Trámites largos sin orientación',
         winUser: '@cliente_feliz',
-        winMsg: `¡Seguí los 3 pasos en ${brandName} y mi ${prodShort} quedó listo rapidísimo!`,
+        winMsg: `Seguí los 3 pasos en ${brandName} y mi ${prodShort} quedó listo rapidísimo.`,
         panelTitle: `PASO A PASO · ${prodShort.toUpperCase()}`,
         ctaLabel: 'SOLICITAR AHORA',
         ctaUrl: domain,
         palette: brand?.palette || 'nycIndigo',
         cards: [
-          { icon: '1️⃣', title: '1. Inicia tu solicitud', desc: truncateClean(steps[0], 86), tag: 'PASO 1', time: 'Paso 1' },
-          { icon: '2️⃣', title: '2. Envía tus datos', desc: truncateClean(steps[1], 86), tag: 'PASO 2', time: 'Paso 2' },
-          { icon: '3️⃣', title: '3. Recibe tu pedido', desc: truncateClean(steps[2], 86), tag: 'LISTO', time: 'Paso 3' }
+          { icon: '1️⃣', title: 'Paso 1 · Inicia tu solicitud', desc: steps[0], tag: 'PASO 1', time: 'Paso 1' },
+          { icon: '2️⃣', title: 'Paso 2 · Envía tus datos', desc: steps[1], tag: 'PASO 2', time: 'Paso 2' },
+          { icon: '3️⃣', title: 'Paso 3 · Recibe tu entrega', desc: steps[2], tag: 'LISTO', time: 'Paso 3' }
         ]
       };
 
@@ -506,30 +537,37 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         productPrice: price,
         productDescription: summary,
         angleId: 'precios_ofertas',
-        angleLabel: 'PRECIO Y OFERTA',
-        tag: `OFERTA DEL DÍA · ${brandName.toUpperCase().slice(0, 16)}`,
+        angleLabel: 'PRECIOS Y OFERTAS',
+        customNote,
+        tag: `PRECIO Y VALOR · ${brandName.toUpperCase().slice(0, 18)}`,
         headline: prodShort,
-        accent: price && price.length <= 16 ? (/^\$/.test(price) ? `Desde ${price}` : `Con ${price}`) : 'Tarifas claras hoy',
-        detailDescription: withCustom(summary),
+        accent: price && price.length <= 18 ? (/^\$/.test(price) ? `Desde ${price}` : `Valor: ${price}`) : 'Tarifas claras y transparentes',
+        detailDescription: summary,
         subQuoteHtml: `Aprovecha <span class="hl">${prodName}</span> ${price ? `(${price})` : 'con atención directa'} en <span class="hl">${brandName}</span>.`,
         painUser: '@cotizando_hoy',
-        painMsg: `Me cobran carísimo por ${prodShort} y no explican qué incluye.`,
-        painPill: 'Precios poco claros',
+        painMsg: `Me cobran de más por ${prodShort} y nunca explican qué incluye.`,
+        painPill: 'Precios poco claros y letra chica',
         winUser: '@cliente_ahorro',
-        winMsg: `Excelente valor por ${prodShort} y atención transparente en ${brandName}.`,
-        panelTitle: `OFERTA · ${prodShort.toUpperCase()}`,
-        ctaLabel: price ? `PEDIR (${price.slice(0, 14)})` : 'COTIZAR HOY',
+        winMsg: `Excelente valor por ${prodShort} y total transparencia en ${brandName}.`,
+        panelTitle: `TARIFAS Y VALOR · ${prodShort.toUpperCase()}`,
+        ctaLabel: price && price.length <= 14 ? `PEDIR (${price})` : 'SOLICITAR HOY',
         ctaUrl: domain,
         palette: brand?.palette || 'nycCoral',
         cards: [
-          { icon: '🏷️', title: price ? `Valor: ${price}` : makeShortBulletTitle(features[0], 'Precio claro'), desc: truncateClean(features[0], 86), tag: 'OFERTA', time: price || 'HOY' },
-          { icon: '📦', title: makeShortBulletTitle(features[1] || benefits[0], 'Incluye en tu pedido'), desc: truncateClean(features[1] || summary, 86), tag: 'INCLUYE', time: '100%' },
-          { icon: '⚡', title: makeShortBulletTitle(steps[0], 'Pedido directo'), desc: truncateClean(wa ? `Pídelo hoy al ${wa}${domain ? ` o en ${domain}` : ''}` : `Disponible hoy en ${contactDisplay}`, 86), tag: 'ONLINE', time: 'HOY' }
+          { icon: '🏷️', title: price ? `Valor: ${price}` : 'Tarifa transparente', desc: features[0], tag: 'PRECIO', time: price ? price.slice(0, 12) : 'HOY' },
+          { icon: '📦', title: 'Qué incluye tu pedido', desc: features[1] || summary, tag: 'INCLUYE', time: '100%' },
+          { icon: '⚡', title: 'Pedido directo hoy', desc: wa ? `Escríbenos al ${wa}${domain ? ` o ingresa a ${domain}` : ''}.` : `Disponible directamente en ${contactDisplay}.`, tag: 'ONLINE', time: 'HOY' }
         ]
       };
 
     case 'preguntas_frecuentes': {
-      const firstFaq = Array.isArray(brand?.deepProfile?.faqs) && brand.deepProfile.faqs[0] ? brand.deepProfile.faqs[0] : null;
+      const faqs = Array.isArray(brand?.deepProfile?.faqs) ? brand.deepProfile.faqs.filter((f) => f?.q && f?.a) : [];
+      const q1 = faqs[0]?.q || `¿Qué incluye ${prodShort}?`;
+      const a1 = preserveCompleteText(faqs[0]?.a || features[0] || summary, 180);
+      const q2 = faqs[1]?.q || '¿Cómo y cuánto demora la entrega?';
+      const a2 = preserveCompleteText(faqs[1]?.a || steps[2] || 'Proceso ágil y 100% digital con confirmación directa.', 180);
+      const q3 = faqs[2]?.q || (price ? '¿Cuál es su valor y cómo pedirlo?' : '¿Cómo puedo solicitarlo hoy?');
+      const a3 = preserveCompleteText(faqs[2]?.a || `${price ? `Valor: ${price}. ` : ''}${steps[0]}`, 180);
       return {
         slug: `faq-${product?.id || slotIndex}`,
         productId: product?.id || '',
@@ -537,15 +575,16 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         productPrice: price,
         productDescription: summary,
         angleId: 'preguntas_frecuentes',
-        angleLabel: 'DUDAS FRECUENTES',
-        tag: `DUDAS CLAVE · ${brandName.toUpperCase().slice(0, 16)}`,
+        angleLabel: 'PREGUNTAS FRECUENTES (FAQ)',
+        customNote,
+        tag: `DUDAS FRECUENTES · ${brandName.toUpperCase().slice(0, 16)}`,
         headline: prodShort,
-        accent: 'Tus dudas resueltas',
-        detailDescription: withCustom(firstFaq ? `${firstFaq.q} ${firstFaq.a}` : summary),
+        accent: 'Respondemos tus dudas clave',
+        detailDescription: `Todo lo que necesitas saber antes de solicitar ${prodName} en ${brandName}, explicado de forma clara y directa.`,
         subQuoteHtml: `Resuelve tus dudas sobre <span class="hl">${prodName}</span> con <span class="hl">${brandName}</span>.`,
         painUser: '@usuario_duda',
         painMsg: `¿Qué incluye ${prodShort} y cómo puedo pedirlo hoy?`,
-        painPill: 'Dudas antes de pedir',
+        painPill: 'Dudas sin responder antes de pedir',
         winUser: '@cliente_seguro',
         winMsg: `Me explicaron todo clarísimo y recibí mi ${prodShort} sin problemas.`,
         panelTitle: `FAQ · ${prodShort.toUpperCase()}`,
@@ -553,9 +592,9 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         ctaUrl: domain,
         palette: brand?.palette || 'nycTeal',
         cards: [
-          { icon: '❓', title: firstFaq ? makeShortBulletTitle(firstFaq.q, '¿Qué incluye?') : '¿Qué incluye?', desc: truncateClean(firstFaq?.a || features[0], 86), tag: 'INCLUYE', time: '100%' },
-          { icon: '⏱️', title: '¿Cómo se entrega?', desc: truncateClean(steps[2] || features[1] || summary, 86), tag: 'ENTREGA', time: 'ÁGIL' },
-          { icon: '🛡️', title: '¿Dónde solicitar?', desc: truncateClean(wa ? `WhatsApp ${wa}${domain ? ` o ${domain}` : ''}` : `Directo en ${contactDisplay}`, 86), tag: 'DIRECTO', time: 'HOY' }
+          { icon: '❓', title: preserveCompleteText(q1, 62), desc: a1, tag: 'FAQ 1', time: '01' },
+          { icon: '⏱️', title: preserveCompleteText(q2, 62), desc: a2, tag: 'FAQ 2', time: '02' },
+          { icon: '🛡️', title: preserveCompleteText(q3, 62), desc: a3, tag: 'FAQ 3', time: '03' }
         ]
       };
     }
@@ -568,25 +607,26 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         productPrice: price,
         productDescription: summary,
         angleId: 'casos_exito',
-        angleLabel: 'CLIENTES FELICES',
-        tag: `RESPALDO REAL · ${brandName.toUpperCase().slice(0, 16)}`,
+        angleLabel: 'PRUEBA SOCIAL Y CONFIANZA',
+        customNote,
+        tag: `RESPALDO REAL · ${brandName.toUpperCase().slice(0, 18)}`,
         headline: prodShort,
-        accent: `Recomendado en ${shortProductName(brandName, 18)}`,
-        detailDescription: withCustom(summary),
-        subQuoteHtml: `Clientes eligen <span class="hl">${prodName}</span> en <span class="hl">${brandName}</span>.`,
+        accent: `Por qué confían en ${shortProductName(brandName, 20)}`,
+        detailDescription: summary,
+        subQuoteHtml: `Clientes satisfechos eligen <span class="hl">${prodName}</span> en <span class="hl">${brandName}</span>.`,
         painUser: '@buscando_calidad',
-        painMsg: `¿De verdad cumplen bien con ${prodShort}?`,
-        painPill: 'Malas experiencias previas',
-        winUser: '@cliente_vip',
-        winMsg: `100% recomendados en ${brandName}, mi ${prodShort} llegó impecable.`,
-        panelTitle: `EXPERIENCIA REAL · ${brandName.toUpperCase()}`,
+        painMsg: `¿De verdad cumplen rápido y bien con ${prodShort}?`,
+        painPill: 'Malas experiencias y poca confianza',
+        winUser: '@cliente_verificado',
+        winMsg: `100% recomendados en ${brandName}, recibí mi ${prodShort} impecable y a tiempo.`,
+        panelTitle: `CONFIANZA VERIFICADA · ${brandName.toUpperCase()}`,
         ctaLabel: 'SOLICITAR HOY',
         ctaUrl: domain,
         palette: brand?.palette || 'trimixPink',
         cards: [
-          { icon: '⭐', title: makeShortBulletTitle(benefits[0], 'Calidad comprobada'), desc: truncateClean(benefits[0], 86), tag: 'TOP', time: '5 ★' },
-          { icon: '🛡️', title: makeShortBulletTitle(benefits[1] || features[0], 'Transparencia total'), desc: truncateClean(benefits[1] || features[0], 86), tag: 'SEGURO', time: '100%' },
-          { icon: '💬', title: makeShortBulletTitle(benefits[2] || steps[0], 'Atención directa'), desc: truncateClean(benefits[2] || `Contacto en ${contactDisplay}`, 86), tag: 'DIRECTO', time: 'HOY' }
+          { icon: '⭐', title: 'Calidad comprobada', desc: benefits[0], tag: '5 ★', time: '5 ★' },
+          { icon: '🛡️', title: 'Transparencia y respaldo', desc: benefits[1] || features[0], tag: 'SEGURO', time: '100%' },
+          { icon: '💬', title: 'Atención cercana y directa', desc: benefits[2] || `Soporte rápido en ${contactDisplay}.`, tag: 'DIRECTO', time: 'HOY' }
         ]
       };
 
@@ -598,25 +638,26 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         productPrice: price,
         productDescription: summary,
         angleId: 'beneficios_diferenciales',
-        angleLabel: 'BENEFICIOS CLAVE',
-        tag: `BENEFICIOS · ${brandName.toUpperCase().slice(0, 16)}`,
+        angleLabel: 'BENEFICIOS Y POR QUÉ ELEGIRNOS',
+        customNote,
+        tag: `POR QUÉ ELEGIRNOS · ${brandName.toUpperCase().slice(0, 16)}`,
         headline: prodShort,
-        accent: price && price.length <= 14 ? `${price} · ${shortProductName(brandName, 16)}` : `Beneficios en ${shortProductName(brandName, 16)}`,
-        detailDescription: withCustom(summary),
+        accent: price && price.length <= 16 ? `${price} · Ventajas reales` : `Por qué elegir ${shortProductName(brandName, 18)}`,
+        detailDescription: summary,
         subQuoteHtml: `Descubre las ventajas reales de <span class="hl">${prodName}</span> en <span class="hl">${brandName}</span>.`,
         painUser: '@cliente_cansado',
         painMsg: `Siempre demoran en entregar ${prodShort} y nadie da seguimiento.`,
-        painPill: 'Demoras y poca atención',
+        painPill: 'Demoras y procesos anticuados',
         winUser: '@cliente_pro',
-        winMsg: `Con ${brandName} obtuve ${prodShort} rápido y sin complicaciones.`,
-        panelTitle: `VENTAJAS · ${prodShort.toUpperCase()}`,
-        ctaLabel: 'VER BENEFICIOS',
+        winMsg: `Con ${brandName} obtuve ${prodShort} rápido, claro y sin estrés.`,
+        panelTitle: `BENEFICIOS · ${prodShort.toUpperCase()}`,
+        ctaLabel: 'SOLICITAR AHORA',
         ctaUrl: domain,
         palette: brand?.palette || 'nycRoyal',
         cards: [
-          { icon: '🚀', title: makeShortBulletTitle(benefits[0], 'Ventaja principal'), desc: truncateClean(benefits[0], 86), tag: 'CLAVE', time: '01' },
-          { icon: '💎', title: makeShortBulletTitle(benefits[1] || features[0], 'Calidad superior'), desc: truncateClean(benefits[1] || features[0], 86), tag: 'PRO', time: '02' },
-          { icon: '🎯', title: makeShortBulletTitle(benefits[2] || steps[0], 'Proceso simple'), desc: truncateClean(benefits[2] || steps[0], 86), tag: 'SIMPLE', time: '03' }
+          { icon: '🚀', title: 'Rapidez y eficiencia', desc: benefits[0], tag: 'CLAVE', time: '01' },
+          { icon: '💎', title: 'Calidad garantizada', desc: benefits[1] || features[0], tag: 'PRO', time: '02' },
+          { icon: '🎯', title: 'Proceso simple sin fricción', desc: benefits[2] || steps[0], tag: 'SIMPLE', time: '03' }
         ]
       };
 
@@ -630,14 +671,15 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         productDescription: summary,
         angleId: 'detallar_pedido',
         angleLabel: 'DETALLE DEL PRODUCTO',
-        tag: `DESTACADO · ${brandName.toUpperCase().slice(0, 18)}`,
+        customNote,
+        tag: `QUÉ INCLUYE · ${brandName.toUpperCase().slice(0, 18)}`,
         headline: prodShort,
-        accent: price && price.length <= 16 ? `${price} · Disponible hoy` : 'Disponible online hoy',
-        detailDescription: withCustom(summary),
-        subQuoteHtml: `Conoce en detalle <span class="hl">${prodName}</span>: ${truncateClean(summary, 95)}`,
+        accent: price && price.length <= 18 ? `${price} · Disponible online` : 'Todo lo que incluye tu pedido',
+        detailDescription: summary,
+        subQuoteHtml: `Conoce en detalle <span class="hl">${prodName}</span>: ${summary}`,
         painUser: '@cliente_buscando',
         painMsg: `Necesito ${prodShort} bien detallado y con atención confiable.`,
-        painPill: 'Entregas incompletas',
+        painPill: 'Entregas incompletas y poco claras',
         winUser: '@cliente_feliz',
         winMsg: `${prodShort} de ${brandName} superó mis expectativas, completísimo.`,
         panelTitle: `QUÉ INCLUYE · ${prodShort.toUpperCase()}`,
@@ -645,9 +687,9 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
         ctaUrl: domain,
         palette: brand?.palette || 'nycCoral',
         cards: [
-          { icon: '📦', title: makeShortBulletTitle(features[0], 'Incluido en el servicio'), desc: truncateClean(features[0], 86), tag: 'INCLUYE', time: '01' },
-          { icon: '✨', title: makeShortBulletTitle(features[1] || benefits[0], 'Detalle y calidad'), desc: truncateClean(features[1] || benefits[0], 86), tag: 'DETALLE', time: '02' },
-          { icon: '📲', title: makeShortBulletTitle(features[2] || steps[0], 'Cómo solicitar'), desc: truncateClean(features[2] || steps[0], 86), tag: 'PEDIR', time: price ? price.slice(0, 10) : '03' }
+          { icon: '📦', title: makeShortBulletTitle(features[0], 'Qué incluye'), desc: features[0], tag: 'INCLUYE', time: '01' },
+          { icon: '✨', title: makeShortBulletTitle(features[1] || benefits[0], 'Especificaciones y valor'), desc: features[1] || benefits[0], tag: 'DETALLE', time: '02' },
+          { icon: '📲', title: makeShortBulletTitle(features[2] || steps[0], 'Cómo solicitarlo'), desc: features[2] || steps[0], tag: 'PEDIR', time: price ? price.slice(0, 12) : '03' }
         ]
       };
   }
