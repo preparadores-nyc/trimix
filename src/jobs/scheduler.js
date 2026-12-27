@@ -8,6 +8,7 @@ const { generateTrimixBatch } = require('../creative/trimixRenderer');
 const { publishToMetaSuiteHeadless, publishToTikTokHeadless, testBrandConnectionsHeadless } = require('../rpa/socialPublisher');
 const { getPlan, assertPlanAllowsAction } = require('../plans/planCatalog');
 const { getUserById, incrementUserUsage } = require('../auth/userStore');
+const { sanitizeReelConfig } = require('../creative/reelDirector');
 
 const STATE_FILE = path.join(DATA_DIR, 'trimix-state.json');
 const BATCHES_DIR = path.join(DATA_DIR, 'batches');
@@ -37,6 +38,13 @@ function defaultBrands(ownerId = 'guest') {
       analysisSourceUrl: '',
       contentAngles: ['detallar_pedido', 'como_solicitar', 'beneficios_diferenciales'],
       contentCustomPrompt: '',
+      reelConfig: {
+        style: 'flyer_sync',
+        pace: 'balanced',
+        audioMode: 'music_sfx',
+        prompt: '',
+        showCaptions: true
+      },
       products: [],
       businessDocs: [],
       calendarConfig: {
@@ -184,6 +192,7 @@ function normalizeBrandRecord(b) {
       useWeb: b.analysisOptions?.useWeb !== false,
       usePdf: b.analysisOptions?.usePdf !== false
     },
+    reelConfig: sanitizeReelConfig(b.reelConfig),
     analysisSourceUrl: String(b.analysisSourceUrl || '').trim(),
     products: Array.isArray(b.products) ? b.products : [],
     businessDocs: Array.isArray(b.businessDocs) ? b.businessDocs : [],
@@ -252,6 +261,10 @@ function upsertBrand(payload, ownerId = 'guest') {
       ...(prev.calendarConfig || { startDate: null, disabledProductIds: [], dateOverrides: {} }),
       ...(payload.calendarConfig || {})
     },
+    reelConfig: sanitizeReelConfig({
+      ...(prev.reelConfig || {}),
+      ...(payload.reelConfig || {})
+    }),
     schedule: {
       ...(prev.schedule || {}),
       ...(payload.schedule || {})

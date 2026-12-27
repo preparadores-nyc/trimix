@@ -18,11 +18,20 @@ let myTemplates = [];
 let templateCategories = [];
 let activeTplCategory = 'all';
 let contentAngleOptions = [];
+let reelStyleOptions = [
+  { id: 'flyer_sync', name: 'Sincronizado con tus Flyers', badge: 'Flyer + Motion', desc: 'Anima tus 3 Historias con zoom Ken Burns, resortes, subtítulos cinéticos y cierre CTA.', independent: false },
+  { id: 'animation_2d', name: 'Animación 2D / Explicativo', badge: 'Animación', desc: 'Personaje 2D animado, íconos ilustrados en movimiento, fondos vibrantes y tarjetas explicativas (independiente del flyer).', independent: true },
+  { id: 'paper_cut', name: 'Papel Recortado (Paper Cut)', badge: 'Artesanal 3D', desc: 'Capas de papel texturizado con sombras reales, cintas doradas y sellos animados estilo estudio.', independent: true },
+  { id: 'kinetic_neon', name: 'Tipografía Cinética Neón', badge: 'Viral Alto Impacto', desc: 'Fondo oscuro con ondas neón al ritmo de la música, tipografía gigante y alto contraste para retención máxima.', independent: true },
+  { id: 'stick_story', name: 'Stick Story (Paso a Paso)', badge: 'Storytelling', desc: 'Personaje ilustrado expresivo que cuenta problema → solución paso a paso → resultado feliz.', independent: true },
+  { id: 'minimal_luxury', name: 'Editorial Minimalista / Premium', badge: 'Elegante', desc: 'Estética de revista limpia, líneas geométricas animadas, luz cálida y ritmo cinematográfico.', independent: true }
+];
 let aiEngineStatus = { enabled: true, primaryModel: 'Trimix HTML Pro (100% Gratis)' };
 let activeView = 'inicio';
 let lightboxItems = [];
 let lightboxIndex = 0;
 let analysisOptionsSavePromise = Promise.resolve();
+let reelConfigSavePromise = Promise.resolve();
 
 const VIEW_META = {
   inicio: { title: 'Inicio', stepIndex: 0 },
@@ -169,6 +178,12 @@ function resolveStyleName(brand) {
   const found = myTemplates.find((t) => t.id === sid);
   if (found) return found.name;
   return 'Glass Neon Pink';
+}
+
+function resolveReelStyleName(brand) {
+  const rid = brand?.reelConfig?.style || 'flyer_sync';
+  const found = reelStyleOptions.find((x) => x.id === rid);
+  return found ? found.name : 'Sincronizado con tus Flyers';
 }
 
 function updateSidebarStepCompletion(b) {
@@ -349,6 +364,11 @@ function updateLaunchSummary() {
   if (!b) return;
   if ($('sumBrandName')) $('sumBrandName').textContent = b.name || 'Tu Marca';
   if ($('sumStyleName')) $('sumStyleName').textContent = resolveStyleName(b);
+  if ($('sumReelStyleName')) {
+    const rName = resolveReelStyleName(b);
+    const hasPrompt = Boolean(($('reelCustomPrompt')?.value || b.reelConfig?.prompt || '').trim());
+    $('sumReelStyleName').textContent = hasPrompt ? `${rName} · Prompt` : rName;
+  }
 
   const channels = selectedChannels().map((c) => (c === 'instagram' ? 'Instagram' : 'Facebook'));
   if ($('sumChannelsName')) $('sumChannelsName').textContent = channels.join(' · ');
@@ -391,15 +411,19 @@ async function loadMyTemplatesAndAngles(force = false, brandId = null) {
   if (!force && contentAngleOptions.length && myTemplates) return;
   try {
     const qs = brandId ? `?brandId=${encodeURIComponent(brandId)}` : '';
-    const [res, angRes] = await Promise.all([
+    const [res, angRes, reelRes] = await Promise.all([
       api(`/api/templates${qs}`),
-      contentAngleOptions.length ? Promise.resolve({ options: contentAngleOptions }) : api('/api/content-angles').catch(() => ({ options: [] }))
+      contentAngleOptions.length ? Promise.resolve({ options: contentAngleOptions }) : api('/api/content-angles').catch(() => ({ options: [] })),
+      api('/api/reel-styles').catch(() => ({ styles: [] }))
     ]);
     myTemplates = Array.isArray(res.templates) ? res.templates : [];
     templateCategories = Array.isArray(res.categories) ? res.categories : [];
     if (res.aiEngine) aiEngineStatus = res.aiEngine;
     if (Array.isArray(angRes?.options) && angRes.options.length) {
       contentAngleOptions = angRes.options;
+    }
+    if (Array.isArray(reelRes?.styles) && reelRes.styles.length) {
+      reelStyleOptions = reelRes.styles;
     }
   } catch {}
 }
@@ -1096,6 +1120,79 @@ function renderMyTemplatesGallery() {
   });
 }
 
+function collectReelConfigFromDom(overrideStyle = null) {
+  const b = getActiveBrandObj();
+  const activeStyle = overrideStyle || b?.reelConfig?.style || 'flyer_sync';
+  return {
+    style: activeStyle,
+    prompt: $('reelCustomPrompt')?.value?.trim() || '',
+    pace: $('reelPaceSelect')?.value || 'balanced',
+    audioMode: $('reelAudioSelect')?.value || 'music_sfx',
+    showCaptions: $('chkReelCaptions') ? Boolean($('chkReelCaptions').checked) : true
+  };
+}
+
+function persistReelConfig(overrideStyle = null, showFeedback = false) {
+  if (!activeBrandId) return Promise.resolve();
+  const nextCfg = collectReelConfigFromDom(overrideStyle);
+  const idx = brands.findIndex((x) => x.id === activeBrandId);
+  if (idx >= 0) {
+    brands[idx] = { ...brands[idx], reelConfig: nextCfg };
+  }
+  renderReelCustomizer(getActiveBrandObj());
+  updateLaunchSummary();
+  const req = api('/api/brands', {
+    method: 'POST',
+    body: JSON.stringify({ id: activeBrandId, reelConfig: nextCfg })
+  }).then(() => {
+    if (showFeedback && $('reelConfigMsg')) {
+      const styleObj = reelStyleOptions.find((x) => x.id === nextCfg.style);
+      $('reelConfigMsg').textContent = `Estilo "${styleObj?.name || nextCfg.style}" y preferencias de Reel guardadas para esta página.`;
+    }
+  }).catch((err) => {
+    if (showFeedback && $('reelConfigMsg')) $('reelConfigMsg').textContent = err.message;
+  });
+  reelConfigSavePromise = req;
+  return req;
+}
+
+function renderReelCustomizer(b) {
+  const grid = $('reelStylesGrid');
+  if (!grid || !b) return;
+  const rc = b.reelConfig || { style: 'flyer_sync', pace: 'balanced', audioMode: 'music_sfx', prompt: '', showCaptions: true };
+  const activeStyle = rc.style || 'flyer_sync';
+
+  if ($('reelStyleActiveBadge')) {
+    const found = reelStyleOptions.find((x) => x.id === activeStyle);
+    $('reelStyleActiveBadge').textContent = found ? found.name : 'Sincronizado con tus Flyers';
+  }
+  if ($('reelCustomPrompt') && document.activeElement !== $('reelCustomPrompt')) {
+    $('reelCustomPrompt').value = rc.prompt || '';
+  }
+  if ($('reelPaceSelect')) $('reelPaceSelect').value = rc.pace || 'balanced';
+  if ($('reelAudioSelect')) $('reelAudioSelect').value = rc.audioMode || 'music_sfx';
+  if ($('chkReelCaptions')) $('chkReelCaptions').checked = rc.showCaptions !== false;
+
+  grid.innerHTML = reelStyleOptions.map((opt) => {
+    const isSel = opt.id === activeStyle;
+    return `
+      <button type="button" class="reel-style-card ${isSel ? 'selected' : ''}" data-reel-style="${escHtml(opt.id)}">
+        <div class="reel-style-head">
+          <strong>${escHtml(opt.name)}</strong>
+          <span class="badge ${isSel ? 'ok' : ''}">${isSel ? 'Activo' : escHtml(opt.badge || 'Reel')}</span>
+        </div>
+        <p>${escHtml(opt.desc)}</p>
+      </button>
+    `;
+  }).join('');
+
+  grid.querySelectorAll('[data-reel-style]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      persistReelConfig(btn.dataset.reelStyle, true);
+    });
+  });
+}
+
 async function loadActiveBrandJobs(brandId) {
   const histSec = $('pageHistorySection');
   const histBox = $('pageJobsHistory');
@@ -1157,7 +1254,7 @@ async function loadActiveBrandJobs(brandId) {
 }
 
 function clearTransientPageFeedback() {
-  ['analyzeResult', 'brandPdfMsg', 'brandMsg', 'credsMsg', 'schedMsg', 'orderSaveMsg', 'contentStrategyMsg', 'customTplMsg'].forEach((id) => {
+  ['analyzeResult', 'brandPdfMsg', 'brandMsg', 'credsMsg', 'schedMsg', 'orderSaveMsg', 'contentStrategyMsg', 'customTplMsg', 'reelConfigMsg'].forEach((id) => {
     if ($(id)) $(id).textContent = '';
   });
 }
@@ -1184,12 +1281,28 @@ $('productFocusSelect')?.addEventListener('change', updateLaunchSummary);
     persistAnalysisSourceOptions();
   });
 });
+$('btnSaveReelConfig')?.addEventListener('click', () => persistReelConfig(null, true));
+['reelPaceSelect', 'reelAudioSelect', 'chkReelCaptions'].forEach((id) => {
+  $(id)?.addEventListener('change', () => persistReelConfig(null, true));
+});
+$('reelCustomPrompt')?.addEventListener('input', updateLaunchSummary);
+document.querySelectorAll('[data-reel-preset]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    if ($('reelCustomPrompt')) {
+      $('reelCustomPrompt').value = btn.dataset.reelPreset;
+      persistReelConfig(null, true);
+    }
+  });
+});
 
 // =========================================================================
 // SESIÓN Y MARCAS
 // =========================================================================
 async function refreshSessionAndBrands() {
-  await analysisOptionsSavePromise.catch(() => {});
+  await Promise.all([
+    analysisOptionsSavePromise.catch(() => {}),
+    reelConfigSavePromise.catch(() => {})
+  ]);
   const [cfgRes, plansRes, me, brandsRes] = await Promise.all([
     api('/api/auth/config').catch(() => ({})),
     api('/api/plans').catch(() => ({ plans: [] })),
@@ -1380,6 +1493,7 @@ async function refreshSessionAndBrands() {
     renderDeepProfileBox(b);
     renderContentAndTopicTab(b);
     renderMyTemplatesGallery();
+    renderReelCustomizer(b);
     updateSidebarStepCompletion(b);
     updateLaunchSummary();
     if (brandSwitched || !currentJobId) {
@@ -2117,7 +2231,8 @@ async function launchJob(mode) {
         analysisOptions: {
           useWeb: Boolean($('chkAnalyzeWeb')?.checked),
           usePdf: Boolean($('chkAnalyzePdf')?.checked)
-        }
+        },
+        reelConfig: collectReelConfigFromDom()
       };
       if (mNameVal && mNameVal !== b.name) patch.name = mNameVal;
       if (mWebVal !== (b.website || '')) patch.website = mWebVal;

@@ -516,6 +516,16 @@ app.get('/api/content-angles', (_req, res) => {
   res.json({ ok: true, options: CONTENT_ANGLE_OPTIONS });
 });
 
+app.get('/api/reel-styles', (_req, res) => {
+  const { REEL_STYLE_OPTIONS, REEL_PACE_OPTIONS, REEL_AUDIO_OPTIONS } = require('./creative/reelDirector');
+  res.json({
+    ok: true,
+    styles: REEL_STYLE_OPTIONS,
+    paces: REEL_PACE_OPTIONS,
+    audioModes: REEL_AUDIO_OPTIONS
+  });
+});
+
 // Catálogo de 22 Plantillas HTML+Canvas 3D Pro (100% Gratis vía Playwright) + Mis Templates por página
 app.get('/api/templates', (req, res) => {
   const actor = resolveActor(req);

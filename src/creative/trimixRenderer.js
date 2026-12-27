@@ -582,6 +582,7 @@ async function generateTrimixBatch({
           feedTopic,
           storyTopics,
           logoDataUri,
+          reelConfig: brand?.reelConfig || null,
           onProgress
         });
         manifest.feedReel = {
@@ -591,6 +592,8 @@ async function generateTrimixBatch({
           path: mp4Path,
           durationSec: reelInfo?.durationSec || 12.0,
           fps: reelInfo?.fps || 30,
+          style: reelInfo?.style || brand?.reelConfig?.style || 'flyer_sync',
+          prompt: reelInfo?.prompt || brand?.reelConfig?.prompt || '',
           engine: reelInfo?.engine || 'trimix_pro_reel_canvas_30fps',
           hasAudio: Boolean(reelInfo?.hasAudio)
         };

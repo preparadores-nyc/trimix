@@ -602,6 +602,59 @@
               <p id="customTplMsg" class="feedback-line"></p>
             </details>
 
+            <hr class="hairline" />
+
+            <!-- PERSONALIZACIÓN INDEPENDIENTE DEL VIDEO REEL (ESTILO + PROMPT LIBRE) -->
+            <div class="section-block reel-studio-section">
+              <div class="block-header">
+                <div>
+                  <h3>Estilo y personalización del Video Reel</h3>
+                  <p class="muted-sub">Puedes elegir un estilo de video distinto a tu plantilla de flyer (por ejemplo Animación 2D, Papel Recortado o Stick Story) y escribir un prompt con lo que quieres que muestre tu Reel.</p>
+                </div>
+                <span id="reelStyleActiveBadge" class="badge ok">Sincronizado con tus Flyers</span>
+              </div>
+
+              <div id="reelStylesGrid" class="reel-styles-grid"></div>
+
+              <div class="field-clean" style="margin-top:18px;">
+                <label for="reelCustomPrompt">Indicaciones personalizadas para tu Video Reel (prompt libre · opcional)</label>
+                <textarea id="reelCustomPrompt" rows="3" placeholder="Ej: Haz una animación explicando en 3 pasos cómo pedir online sin pagar por adelantado, destaca el envío en menos de 2 minutos y un tono energético..."></textarea>
+                <div class="reel-prompt-chips">
+                  <button type="button" class="quick-prod-chip" data-reel-preset="Explica en 3 pasos simples cómo solicitar el servicio desde el celular sin filas ni demoras.">Explicación en 3 pasos</button>
+                  <button type="button" class="quick-prod-chip" data-reel-preset="Muestra el problema común de esperar horas por una respuesta y cómo nuestra solución entrega todo rápido y sin pago adelantado.">Problema → Solución</button>
+                  <button type="button" class="quick-prod-chip" data-reel-preset="Video dinámico de alto impacto destacando el precio, beneficios principales y llamado a pedir hoy mismo.">Oferta alto impacto</button>
+                </div>
+              </div>
+
+              <div class="reel-options-row">
+                <div class="field-clean">
+                  <label for="reelPaceSelect">Ritmo y duración</label>
+                  <select id="reelPaceSelect">
+                    <option value="energetic">Energético (rápido · 10.5s)</option>
+                    <option value="balanced" selected>Equilibrado (estándar · 12s)</option>
+                    <option value="cinematic">Cinematográfico (pausado · 14s)</option>
+                  </select>
+                </div>
+                <div class="field-clean">
+                  <label for="reelAudioSelect">Audio del Reel</label>
+                  <select id="reelAudioSelect">
+                    <option value="music_sfx" selected>Música moderna + efectos de sonido</option>
+                    <option value="music_soft">Música ambiental suave</option>
+                    <option value="silent">Sin audio (solo visual y subtítulos)</option>
+                  </select>
+                </div>
+                <label class="reel-toggle-inline">
+                  <input type="checkbox" id="chkReelCaptions" checked />
+                  <span>Subtítulos cinéticos palabra por palabra</span>
+                </label>
+              </div>
+
+              <div class="inline-actions" style="margin-top:14px;">
+                <button type="button" id="btnSaveReelConfig" class="btn-dark btn-sm">Guardar estilo de Reel</button>
+                <span id="reelConfigMsg" class="feedback-line" style="margin-top:0;"></span>
+              </div>
+            </div>
+
             <footer class="step-footer">
               <button type="button" class="btn-ghost" data-view="paso-tema">← Anterior</button>
               <button type="button" class="btn-primary" data-view="paso-publicar">Siguiente: Generar y publicar →</button>
@@ -631,8 +684,12 @@
                 <strong id="sumTopicName" class="accent-text">Rotación diaria automática</strong>
               </div>
               <div class="summary-cell">
-                <span>Plantilla</span>
+                <span>Plantilla Flyer</span>
                 <strong id="sumStyleName">Glass Neon Pink</strong>
+              </div>
+              <div class="summary-cell">
+                <span>Estilo Video Reel</span>
+                <strong id="sumReelStyleName">Sincronizado con tus Flyers</strong>
               </div>
               <div class="summary-cell">
                 <span>Canales</span>
