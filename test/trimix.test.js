@@ -918,3 +918,205 @@ test('Flyer accuracy: zero demo leaks, login-wall rejection, saved logo on all 2
     await new Promise((resolve) => apiServer.close(resolve));
   }
 });
+
+test('AI PDF & Page Analyzer: Gemini native PDF, OpenAI fallback, spatial tables, reanalyze endpoint, and strict per-page KB isolation', async () => {
+  const { analyzePdfCatalogWithAI, analyzePageWithAI } = require('../src/analyzer/aiBusinessAnalyzer');
+  const { parseBusinessPdfBuffer } = require('../src/analyzer/pdfCatalogParser');
+
+  const prevGem = process.env.GEMINI_API_KEY;
+  const prevOai = process.env.OPENAI_API_KEY;
+
+  try {
+    // 1) Gemini multimodal nativo recibe el PDF en base64 (application/pdf) y devuelve catálogo JSON limpio
+    process.env.GEMINI_API_KEY = 'fake-gemini-key';
+    delete process.env.OPENAI_API_KEY;
+    let sawPdfInline = false;
+    const mockGemFetch = async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      const parts = body?.contents?.[0]?.parts || [];
+      if (parts.some((p) => p?.inlineData?.mimeType === 'application/pdf')) sawPdfInline = true;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          candidates: [{
+            content: {
+              parts: [{
+                text: JSON.stringify({
+                  businessName: 'Preparadores NYC Chile',
+                  businessSummary: 'Plataforma online de certificados, informes, servicios laborales y tributarios en Chile.',
+                  detectedWebsite: 'preparadoresnyc.com/chile',
+                  detectedWhatsapp: '+56 9 1122 3344',
+                  tone: 'Profesional, rápido y directo',
+                  uniqueValueProps: ['Entrega en menos de 2 minutos', 'Sin cobro adelantado'],
+                  offers: ['$10.000', '$15.000', '$35.000'],
+                  products: [
+                    {
+                      name: 'Certificado de Antecedentes',
+                      category: 'Certificados y documentación personal',
+                      summary: 'Certificado de Antecedentes rápido completando formulario simple.',
+                      description: 'Formulario con nombre, RUT, fecha de nacimiento, correo y WhatsApp.',
+                      price: '$10.000',
+                      features: ['Proceso 100% online', 'Formulario rápido con RUT y correo'],
+                      howToOrder: ['Completa formulario con nombre y RUT', 'Ingresa correo y WhatsApp', 'Recibe tu certificado'],
+                      benefits: ['Sin filas', 'Entrega inmediata']
+                    },
+                    {
+                      name: 'Boletas de Honorarios Electrónicas',
+                      category: 'Servicios tributarios',
+                      summary: 'Emisión por cantidad desde 1 hasta 36 boletas.',
+                      description: 'Solicitud por cantidad con selección de períodos, montos y receptores.',
+                      price: 'Desde $5.000 hasta $50.000',
+                      features: ['1 boleta: $5.000', '6 boletas: $20.000', '12 boletas: $30.000', '36 boletas: $50.000'],
+                      howToOrder: ['Selecciona cantidad de boletas', 'Indica períodos y montos', 'Confirma emisión'],
+                      benefits: ['Tarifas claras por volumen', 'Atención directa']
+                    }
+                  ]
+                })
+              }]
+            }
+          }]
+        })
+      };
+    };
+
+    const aiPdf = await analyzePdfCatalogWithAI({
+      pdfBuffer: Buffer.from('%PDF-1.4 fake-pdf-bytes'),
+      extractedText: 'Certificado de Antecedentes | Formulario | $10.000',
+      fileName: 'catalogo.pdf',
+      docId: 'doc_ai_1',
+      fetchImpl: mockGemFetch
+    });
+    assert.equal(sawPdfInline, true, 'Gemini must receive native application/pdf inlineData');
+    assert.equal(aiPdf.analysisEngine, 'gemini_ai');
+    assert.equal(aiPdf.products.length, 2);
+    assert.equal(aiPdf.products[0].name, 'Certificado de Antecedentes');
+    assert.equal(aiPdf.products[0].price, '$10.000');
+
+    // 2) Si Gemini falla (429), cae automáticamente a OpenAI gpt-4o-mini para analizar página + PDF
+    process.env.OPENAI_API_KEY = 'fake-openai-key';
+    const mockFallbackFetch = async (url) => {
+      if (String(url).includes('generativelanguage.googleapis.com')) {
+        return { ok: false, status: 429, text: async () => 'quota exceeded' };
+      }
+      if (String(url).includes('api.openai.com/v1/chat/completions')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{
+              message: {
+                content: JSON.stringify({
+                  businessName: 'Clínica Norte',
+                  businessSummary: 'Especialistas en odontología estética e implantes.',
+                  website: 'clinicanorte.cl',
+                  whatsapp: '+56 9 4455 6677',
+                  tone: 'Cercano y confiable',
+                  products: [
+                    {
+                      name: 'Blanqueamiento Dental LED',
+                      summary: 'Resultados visibles en 1 sesión clínica.',
+                      description: 'Blanqueamiento profesional con lámpara LED de baja sensibilidad.',
+                      price: '$89.990 CLP',
+                      features: ['1 sesión de 45 min', 'Evaluación previa incluida'],
+                      howToOrder: ['Agenda en clinicanorte.cl', 'Asiste a evaluación', 'Sesión el mismo día'],
+                      benefits: ['Sin dolor', 'Resultados inmediatos']
+                    }
+                  ]
+                })
+              }
+            }]
+          })
+        };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const aiPage = await analyzePageWithAI({
+      brandName: 'Clínica Norte',
+      website: 'clinicanorte.cl',
+      pdfDocs: [{ fileName: 'tarifas.pdf', businessSummary: 'Odontología', rawTextExcerpt: 'Blanqueamiento $89.990' }],
+      fetchImpl: mockFallbackFetch
+    });
+    assert.equal(aiPage.analysisEngine, 'openai_ai');
+    assert.equal(aiPage.products[0].name, 'Blanqueamiento Dental LED');
+
+    // 3) PDF real con tabla de 3 columnas (Producto | Qué ofrece y cómo se solicita | Valor) + reanalyze + aislamiento estricto por página
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.OPENAI_API_KEY;
+
+    const tablePdfBuf = await buildRealCatalogPdfBuffer(`
+      <h2>CATÁLOGO DE SERVICIOS</h2>
+      <h3>1. Certificados y documentación personal</h3>
+      <table style="width:100%;border-collapse:collapse;font-size:11px;">
+        <tr><th style="text-align:left;width:28%;padding:6px;">Producto</th><th style="text-align:left;width:52%;padding:6px;">Qué ofrece y cómo se solicita</th><th style="text-align:left;width:20%;padding:6px;">Valor</th></tr>
+        <tr><td style="padding:6px;">Certificado de Antecedentes</td><td style="padding:6px;">Formulario con nombre, RUT, correo y WhatsApp.</td><td style="padding:6px;">$10.000</td></tr>
+        <tr><td style="padding:6px;">Certificado OS-10</td><td style="padding:6px;">Selección de versión e ingreso de nombre, RUT y fecha.</td><td style="padding:6px;">$35.000</td></tr>
+        <tr><td style="padding:6px;">Carpeta Tributaria Regular</td><td style="padding:6px;">Generación con selección de períodos F29 y F22.</td><td style="padding:6px;">$70.000</td></tr>
+      </table>
+    `);
+    const parsedTable = await parseBusinessPdfBuffer(tablePdfBuf, 'catalogo-tabla.pdf', { useAi: false });
+    assert.equal(parsedTable.analysisEngine, 'spatial_table_parser');
+    assert.equal(parsedTable.products.length, 3);
+    assert.equal(parsedTable.products[0].name, 'Certificado de Antecedentes');
+    assert.equal(parsedTable.products[0].price, '$10.000');
+    assert.equal(parsedTable.products[2].name, 'Carpeta Tributaria Regular');
+    assert.equal(parsedTable.products[2].price, '$70.000');
+
+    // Probar endpoints /pdf, /pdf/:docId/reanalyze, /pdf/:docId/download y aislamiento total entre Página A y Página B
+    const apiServer = http.createServer(app);
+    await new Promise((resolve) => apiServer.listen(0, '127.0.0.1', resolve));
+    const apiPort = apiServer.address().port;
+    const baseApi = `http://127.0.0.1:${apiPort}`;
+    const reg = registerUser({ name: 'KB Isolation User', email: `kb_${Date.now()}@trimix.cl`, password: 'Password123!' });
+    activatePlanForUser(reg.user.id, 'agency', { paymentRef: `REF-KB-${Date.now()}`, billingType: 'subscription', autoRenew: true, amountClp: 59990 });
+    const authHeaders = { Authorization: `Bearer ${reg.token}` };
+    try {
+      const b1 = await fetch(`${baseApi}/api/brands`, {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Pagina Uno KB' })
+      }).then((r) => r.json());
+      const b2 = await fetch(`${baseApi}/api/brands`, {
+        method: 'POST',
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Pagina Dos KB' })
+      }).then((r) => r.json());
+
+      const fd = new FormData();
+      fd.append('pdf', new Blob([tablePdfBuf], { type: 'application/pdf' }), 'catalogo-tabla.pdf');
+      const up = await fetch(`${baseApi}/api/brands/${b1.brand.id}/pdf`, { method: 'POST', headers: authHeaders, body: fd }).then((r) => r.json());
+      assert.equal(up.ok, true);
+      assert.equal(up.doc.productsCount, 3);
+      assert.equal(up.brand.businessDocs[0].storedPath, undefined, 'Must never expose server disk paths');
+
+      // Re-analizar PDF guardado en Página 1
+      const rean = await fetch(`${baseApi}/api/brands/${b1.brand.id}/pdf/${up.doc.id}/reanalyze`, {
+        method: 'POST',
+        headers: authHeaders
+      }).then((r) => r.json());
+      assert.equal(rean.ok, true);
+      assert.equal(rean.doc.productsCount, 3);
+
+      // Página 1 puede descargar su PDF; Página 2 NO puede ver ni descargar el PDF de Página 1
+      const dl1 = await fetch(`${baseApi}/api/brands/${b1.brand.id}/pdf/${up.doc.id}/download`, { headers: authHeaders });
+      assert.equal(dl1.status, 200);
+      const dl2 = await fetch(`${baseApi}/api/brands/${b2.brand.id}/pdf/${up.doc.id}/download`, { headers: authHeaders });
+      assert.equal(dl2.status, 404);
+
+      const allBrands = await fetch(`${baseApi}/api/brands`, { headers: authHeaders }).then((r) => r.json());
+      const fresh2 = allBrands.brands.find((x) => x.id === b2.brand.id);
+      assert.equal(fresh2.businessDocs.length, 0);
+      assert.equal(fresh2.products.length, 0);
+
+      // Limpiar archivo de disco al eliminar PDF
+      await fetch(`${baseApi}/api/brands/${b1.brand.id}/pdf/${up.doc.id}`, { method: 'DELETE', headers: authHeaders });
+    } finally {
+      deleteUserAccount(reg.user.id);
+      await new Promise((resolve) => apiServer.close(resolve));
+    }
+  } finally {
+    if (prevGem === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = prevGem;
+    if (prevOai === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = prevOai;
+  }
+});

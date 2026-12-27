@@ -355,29 +355,69 @@ function renderSavedLogoPanel(b) {
   if (resetBtn) resetBtn.style.display = b.logoCustom ? 'inline-flex' : 'none';
 }
 
+function formatAiEngineBadge(engine, model) {
+  if (engine === 'gemini_ai') return `✨ IA Gemini${model ? ` (${model})` : ''}`;
+  if (engine === 'openai_ai') return `✨ IA OpenAI${model ? ` (${model})` : ''}`;
+  if (engine === 'spatial_table_parser') return 'Tabla PDF';
+  return 'Texto PDF';
+}
+
 function renderBrandPdfList(b) {
   const wrap = $('brandPdfList');
   const badge = $('brandPdfCountBadge');
   const docs = Array.isArray(b?.businessDocs) ? b.businessDocs : [];
   if (badge) {
-    badge.textContent = `${docs.length} PDF${docs.length === 1 ? '' : 's'}`;
+    badge.textContent = `${docs.length} PDF${docs.length === 1 ? '' : 's'} (solo esta página)`;
     badge.className = `badge ${docs.length ? 'ok' : ''}`;
   }
   if (!wrap) return;
   if (!docs.length) {
-    wrap.innerHTML = '<p class="muted-sub" style="margin-top:4px;">Aún no has cargado ningún PDF para esta página. Sube tu catálogo o documento de servicios para mayor precisión.</p>';
+    wrap.innerHTML = `<p class="muted-sub" style="margin-top:4px;">Aún no has cargado ningún PDF para "${escHtml(b?.name || 'esta página')}". Los PDFs que subas aquí serán base de conocimiento exclusiva de esta página.</p>`;
     return;
   }
-  wrap.innerHTML = docs.map((d) => `
-    <div class="pdf-doc-row">
-      <div style="flex:1;min-width:200px;">
-        <strong>📄 ${escHtml(d.fileName || 'catalogo.pdf')}</strong>
-        <span>${Number(d.numPages || 1)} pág. · ${Number(d.productsCount || 0)} productos extraídos · Subido el ${new Date(d.uploadedAt || Date.now()).toLocaleDateString('es-CL')}</span>
-        ${d.businessSummary ? `<span style="margin-top:4px;color:var(--ink-soft);">${escHtml(d.businessSummary.slice(0, 200))}${d.businessSummary.length > 200 ? '…' : ''}</span>` : ''}
+  wrap.innerHTML = docs.map((d) => {
+    const engLabel = formatAiEngineBadge(d.analysisEngine, d.aiModel);
+    const isAi = d.analysisEngine === 'gemini_ai' || d.analysisEngine === 'openai_ai';
+    return `
+      <div class="pdf-doc-row">
+        <div style="flex:1;min-width:220px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong>📄 ${escHtml(d.fileName || 'catalogo.pdf')}</strong>
+            <span class="badge ${isAi ? 'ok' : ''}">${escHtml(engLabel)}</span>
+            <span class="badge">${Number(d.productsCount || 0)} productos</span>
+          </div>
+          <span>${Number(d.numPages || 1)} pág. · Guardado en "${escHtml(b?.name || 'esta página')}" · ${new Date(d.uploadedAt || Date.now()).toLocaleDateString('es-CL')}</span>
+          ${d.businessSummary ? `<span style="margin-top:4px;color:var(--ink-soft);">${escHtml(d.businessSummary.slice(0, 220))}${d.businessSummary.length > 220 ? '…' : ''}</span>` : ''}
+        </div>
+        <div class="inline-actions" style="flex-shrink:0;">
+          <button type="button" class="btn-subtle btn-sm" data-reanalyze-pdf="${escHtml(d.id)}">Re-analizar con IA</button>
+          <button type="button" class="text-btn danger" data-del-pdf="${escHtml(d.id)}">Quitar</button>
+        </div>
       </div>
-      <button type="button" class="text-btn danger" data-del-pdf="${escHtml(d.id)}">Quitar PDF</button>
-    </div>
-  `).join('');
+    `;
+  }).join('');
+
+  wrap.querySelectorAll('[data-reanalyze-pdf]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const docId = btn.dataset.reanalyzePdf;
+      btn.disabled = true;
+      btn.textContent = 'Analizando con IA...';
+      if ($('brandPdfMsg')) $('brandPdfMsg').textContent = 'Re-analizando PDF con IA para actualizar todos los productos y precios de esta página...';
+      try {
+        const res = await api(`/api/brands/${encodeURIComponent(activeBrandId)}/pdf/${encodeURIComponent(docId)}/reanalyze`, { method: 'POST' });
+        const eng = formatAiEngineBadge(res.doc?.analysisEngine, res.doc?.aiModel);
+        if ($('brandPdfMsg')) {
+          $('brandPdfMsg').textContent = `PDF re-analizado (${eng}): ${res.doc?.productsCount || 0} productos extraídos con precisión para esta página.`;
+        }
+        await refreshSessionAndBrands();
+      } catch (err) {
+        if ($('brandPdfMsg')) $('brandPdfMsg').textContent = err.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Re-analizar con IA';
+      }
+    });
+  });
 
   wrap.querySelectorAll('[data-del-pdf]').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -401,8 +441,13 @@ function renderDeepProfileBox(b) {
   const prods = Array.isArray(b?.products) ? b.products : [];
 
   if (dp) {
+    const aiTag = dp.aiEngine === 'gemini_ai'
+      ? '✨ IA Gemini'
+      : dp.aiEngine === 'openai_ai'
+        ? '✨ IA OpenAI'
+        : '';
     const engineLabel = dp.crawlEngine === 'playwright_deep'
-      ? `Playwright profundo (${Number(dp.crawledPagesCount || 1)} pág.)`
+      ? `Playwright (${Number(dp.crawledPagesCount || 1)} pág.)`
       : dp.sources?.includes('facebook_oauth') || dp.sources?.includes('instagram_oauth')
         ? 'Meta OAuth + Web'
         : 'Perfil analizado';
@@ -414,7 +459,7 @@ function renderDeepProfileBox(b) {
     box.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
         <strong>Investigación completa de ${escHtml(b.name || 'tu negocio')}</strong>
-        <span class="badge ok">${escHtml(engineLabel)}${escHtml(postsTxt)}${escHtml(pdfTxt)} · ${prods.length} productos</span>
+        <span class="badge ok">${aiTag ? `${escHtml(aiTag)} · ` : ''}${escHtml(engineLabel)}${escHtml(postsTxt)}${escHtml(pdfTxt)} · ${prods.length} productos</span>
       </div>
       <p class="muted-sub" style="margin-top:6px;">${escHtml(dp.summary || '')}</p>
       ${dp.tone ? `<div style="margin-top:6px;font-size:12px;color:var(--ink-soft);"><strong>Tono detectado:</strong> ${escHtml(dp.tone)}${dp.offers?.length ? ` · <strong>Ofertas:</strong> ${escHtml(dp.offers.slice(0, 3).join(', '))}` : ''}</div>` : ''}
@@ -1178,14 +1223,15 @@ $('btnUploadBrandPdf')?.addEventListener('click', async () => {
     return;
   }
   $('btnUploadBrandPdf').disabled = true;
-  if ($('brandPdfMsg')) $('brandPdfMsg').textContent = 'Leyendo y extrayendo productos del PDF para esta página...';
+  if ($('brandPdfMsg')) $('brandPdfMsg').textContent = 'Analizando PDF con IA y guardándolo como base de conocimiento exclusiva de esta página...';
   try {
     const fd = new FormData();
     fd.append('pdf', file);
     const res = await api(`/api/brands/${encodeURIComponent(activeBrandId)}/pdf`, { method: 'POST', body: fd });
     if ($('brandPdfFile')) $('brandPdfFile').value = '';
     if ($('brandPdfMsg')) {
-      $('brandPdfMsg').textContent = `PDF "${res.doc.fileName}" guardado (${res.doc.numPages} pág., ${res.doc.productsCount} productos detectados).`;
+      const eng = formatAiEngineBadge(res.doc?.analysisEngine, res.doc?.aiModel);
+      $('brandPdfMsg').textContent = `PDF "${res.doc.fileName}" guardado en esta página (${eng} · ${res.doc.numPages} pág. · ${res.doc.productsCount} productos extraídos).`;
     }
     await refreshSessionAndBrands();
   } catch (err) {
@@ -1469,10 +1515,10 @@ document.querySelectorAll('.btn-direct-connect').forEach((btn) => {
   });
 });
 
-// Analizar negocio en profundidad con Playwright + Meta OAuth + PDFs
+// Analizar negocio en profundidad con IA + Playwright + Meta OAuth + PDFs de esta página
 $('btnAnalyze')?.addEventListener('click', async () => {
   $('btnAnalyze').disabled = true;
-  $('analyzeResult').textContent = 'Navegando tu web y subpáginas con Playwright + Meta OAuth (puede tardar unos segundos)...';
+  $('analyzeResult').textContent = 'Analizando tu página con IA (Playwright + Meta OAuth + PDFs de esta página)...';
   try {
     const typedName = $('mName')?.value?.trim() || '';
     const typedSource = $('anSource')?.value?.trim() || $('mWeb')?.value?.trim() || '';
@@ -1491,7 +1537,8 @@ $('btnAnalyze')?.addEventListener('click', async () => {
     const prodsCount = Number(res.analyzed?.products?.length || 0);
     const crawled = Number(res.analyzed?.deepProfile?.crawledPagesCount || 0);
     const viaPw = res.analyzed?.deepProfile?.crawlEngine === 'playwright_deep';
-    $('analyzeResult').textContent = `Investigación completa${viaPw ? ` (${crawled} pág. navegadas por Playwright)` : ''} · ${prodsCount} productos detectados.`;
+    const aiUsed = res.analyzed?.deepProfile?.aiEngine === 'gemini_ai' || res.analyzed?.deepProfile?.aiEngine === 'openai_ai';
+    $('analyzeResult').textContent = `Análisis completo${aiUsed ? ' con IA' : ''}${viaPw ? ` (${crawled} pág. Playwright)` : ''} · ${prodsCount} productos detectados.`;
     await refreshSessionAndBrands();
   } catch (err) {
     $('analyzeResult').textContent = err.message;

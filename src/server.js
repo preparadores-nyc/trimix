@@ -44,7 +44,8 @@ const {
   buildProductCalendar,
   buildDailyBatchForBrand
 } = require('./analyzer/contentStrategy');
-const { parseBusinessPdfFile } = require('./analyzer/pdfCatalogParser');
+const { parseBusinessPdfFile, reanalyzeSavedPdfDoc } = require('./analyzer/pdfCatalogParser');
+const { getAiAnalyzerStatus } = require('./analyzer/aiBusinessAnalyzer');
 const { renderBrandKitAsset, buildTemplateInfoPreviewHtml, renderTemplateThumbnailJpeg, resolveLogoDataUri } = require('./creative/trimixRenderer');
 const { getAiEngineStatus } = require('./creative/nanoBananaEngine');
 const {
@@ -168,6 +169,7 @@ app.get('/health', (_req, res) => {
     mercadoPagoEnabled: Boolean(MP_ACCESS_TOKEN),
     googleAuthEnabled: Boolean(GOOGLE_CLIENT_ID),
     appleAuthEnabled: true,
+    aiAnalyzer: getAiAnalyzerStatus(),
     socialOAuth: {
       facebook: oauthCfg.facebookEnabled,
       instagram: oauthCfg.instagramEnabled,
@@ -668,15 +670,25 @@ app.post('/api/analyzer', async (req, res) => {
   }
 });
 
+// Helper para ocultar rutas internas del servidor al devolver la base de conocimiento PDF de una página
+function sanitizeBrandForClient(b, includeOwnerHandles = false) {
+  if (!b) return b;
+  const docs = Array.isArray(b.businessDocs)
+    ? b.businessDocs.map(({ storedPath, ...rest }) => rest)
+    : [];
+  return {
+    ...b,
+    businessDocs: docs,
+    calendar: buildProductCalendar(b, 14),
+    credentials: getBrandCredentialSummary(b.id, { includeOwnerHandles })
+  };
+}
+
 // Marcas del usuario (cada página con su propia configuración aislada: logo, horario, PDFs, productos y calendario)
 app.get('/api/brands', (req, res) => {
   const actor = resolveActor(req);
-  const brands = listBrands(actor.ownerId).map((b) => ({
-    ...b,
-    calendar: buildProductCalendar(b, 14),
-    credentials: getBrandCredentialSummary(b.id, { includeOwnerHandles: !actor.isGuest })
-  }));
-  res.json({ ok: true, brands, plan: getPlan(actor.user.planId, actor.user) });
+  const brands = listBrands(actor.ownerId).map((b) => sanitizeBrandForClient(b, !actor.isGuest));
+  res.json({ ok: true, brands, plan: getPlan(actor.user.planId, actor.user), aiAnalyzer: getAiAnalyzerStatus() });
 });
 
 function syncBrandIdentityFromMetaOAuth(brandId, ownerId, { forceRename = false, triggerAutoAnalyze = true } = {}) {
@@ -889,7 +901,143 @@ app.delete('/api/brands/:brandId/logo', (req, res) => {
   });
 });
 
-// Documentos PDF de negocio / catálogo de productos guardados por página
+// Documentos PDF de base de conocimiento exclusiva por página (analizados con IA + tabla espacial)
+function applyPdfDocToBrand({ brand, ownerId, parsedDoc, replaceDocId = null }) {
+  const docRecord = {
+    id: parsedDoc.id,
+    brandId: brand.id,
+    fileName: parsedDoc.fileName,
+    storedFileName: parsedDoc.storedFileName || '',
+    numPages: parsedDoc.numPages,
+    textLength: parsedDoc.textLength,
+    uploadedAt: parsedDoc.uploadedAt,
+    analysisEngine: parsedDoc.analysisEngine || 'spatial_table_parser',
+    aiModel: parsedDoc.aiModel || '',
+    businessName: parsedDoc.businessName || '',
+    businessSummary: parsedDoc.businessSummary || '',
+    tone: parsedDoc.tone || '',
+    uniqueValueProps: Array.isArray(parsedDoc.uniqueValueProps) ? parsedDoc.uniqueValueProps : [],
+    rawTextExcerpt: parsedDoc.rawTextExcerpt || '',
+    detectedWebsite: parsedDoc.detectedWebsite || '',
+    detectedWhatsapp: parsedDoc.detectedWhatsapp || '',
+    offers: Array.isArray(parsedDoc.offers) ? parsedDoc.offers : [],
+    productsCount: Array.isArray(parsedDoc.products) ? parsedDoc.products.length : 0,
+    products: Array.isArray(parsedDoc.products) ? parsedDoc.products : []
+  };
+
+  const prevDocs = Array.isArray(brand.businessDocs) ? brand.businessDocs : [];
+  // Si se re-sube un PDF con el mismo nombre o se re-analiza el mismo docId, reemplazar limpio para no arrastrar productos viejos mal leídos
+  const replacedIds = new Set();
+  if (replaceDocId) replacedIds.add(replaceDocId);
+  for (const d of prevDocs) {
+    if (d.id === docRecord.id || (d.fileName && d.fileName.toLowerCase() === docRecord.fileName.toLowerCase())) {
+      replacedIds.add(d.id);
+      if (d.storedFileName && d.storedFileName !== docRecord.storedFileName) {
+        const oldPath = path.join(BRAND_PDFS_DIR, path.basename(d.storedFileName));
+        if (fs.existsSync(oldPath)) try { fs.unlinkSync(oldPath); } catch {}
+      }
+    }
+  }
+
+  const keptDocs = prevDocs.filter((d) => !replacedIds.has(d.id));
+  const nextDocs = [docRecord, ...keptDocs].slice(0, 8);
+
+  // Conservar productos manuales y de otros documentos/fuentes; reemplazar los del PDF anterior reemplazado
+  const prevProducts = (Array.isArray(brand.products) ? brand.products : []).filter(
+    (p) => !(p && p.source === 'pdf_catalog' && (
+      replacedIds.has(p.sourceDocId) ||
+      (p.sourceFile && docRecord.fileName && p.sourceFile.toLowerCase() === docRecord.fileName.toLowerCase())
+    ))
+  );
+  const byKey = new Map();
+  const normKey = (name) => String(name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  for (const p of prevProducts) {
+    const k = normKey(p.name);
+    if (k) byKey.set(k, { ...p });
+  }
+  let addedCount = 0;
+  const mergedList = [...byKey.values()];
+  for (const pdfP of docRecord.products) {
+    const k = normKey(pdfP.name);
+    if (!k) continue;
+    if (byKey.has(k)) {
+      const ex = byKey.get(k);
+      ex.description = pdfP.description || ex.description;
+      ex.summary = pdfP.summary || ex.summary;
+      if (pdfP.price) ex.price = pdfP.price;
+      if (pdfP.category) ex.category = pdfP.category;
+      if (Array.isArray(pdfP.features) && pdfP.features.length) {
+        ex.features = [...new Set([...pdfP.features, ...(ex.features || [])])].slice(0, 4);
+      }
+      if (Array.isArray(pdfP.howToOrder) && pdfP.howToOrder.length) {
+        ex.howToOrder = pdfP.howToOrder.slice(0, 3);
+      }
+      if (Array.isArray(pdfP.benefits) && pdfP.benefits.length) {
+        ex.benefits = pdfP.benefits.slice(0, 3);
+      }
+      ex.source = 'pdf_catalog';
+      ex.sourceDocId = docRecord.id;
+      ex.sourceFile = docRecord.fileName;
+    } else {
+      const item = {
+        ...pdfP,
+        ctaUrl: pdfP.ctaUrl || brand.website || docRecord.detectedWebsite || ''
+      };
+      byKey.set(k, item);
+      mergedList.push(item);
+      addedCount += 1;
+    }
+  }
+
+  const tz = brand.schedule?.timezone || 'America/Santiago';
+  const nextCal = {
+    ...(brand.calendarConfig || {}),
+    startDate: brand.calendarConfig?.startDate || getLocalDateKey(tz, 0)
+  };
+
+  const prevDp = brand.deepProfile || {};
+  const nextSources = [...new Set([
+    ...(prevDp.sources || []),
+    'pdf_catalog',
+    ...(docRecord.analysisEngine === 'gemini_ai' || docRecord.analysisEngine === 'openai_ai' ? [docRecord.analysisEngine] : [])
+  ])];
+  const nextDeepProfile = {
+    ...prevDp,
+    analyzedAt: new Date().toISOString(),
+    aiEngine: docRecord.analysisEngine || prevDp.aiEngine || 'none',
+    aiModel: docRecord.aiModel || prevDp.aiModel || '',
+    sources: nextSources,
+    pdfDocsCount: nextDocs.length,
+    productsCount: mergedList.length,
+    summary: docRecord.businessSummary || prevDp.summary || '',
+    tone: docRecord.tone || prevDp.tone || '',
+    offers: [...new Set([...(docRecord.offers || []), ...(prevDp.offers || [])])].slice(0, 10)
+  };
+
+  const draftBrand = {
+    ...brand,
+    website: cleanBrandDomain(brand.website) || cleanBrandDomain(docRecord.detectedWebsite) || '',
+    whatsapp: cleanBrandWhatsapp(brand.whatsapp) || cleanBrandWhatsapp(docRecord.detectedWhatsapp) || '',
+    businessDocs: nextDocs,
+    products: mergedList,
+    calendarConfig: nextCal,
+    deepProfile: nextDeepProfile
+  };
+  const batch = buildDailyBatchForBrand(draftBrand, 0);
+  const updated = upsertBrand({
+    id: brand.id,
+    website: draftBrand.website,
+    whatsapp: draftBrand.whatsapp,
+    businessDocs: nextDocs,
+    products: mergedList,
+    calendarConfig: nextCal,
+    deepProfile: nextDeepProfile,
+    ...(batch?.storyTopics?.length ? { topics: batch.storyTopics } : {})
+  }, ownerId);
+
+  return { docRecord, addedCount, updated };
+}
+
 app.post('/api/brands/:brandId/pdf', (req, res) => {
   uploadBrandPdf.single('pdf')(req, res, async (uploadErr) => {
     if (uploadErr) {
@@ -906,99 +1054,16 @@ app.post('/api/brands/:brandId/pdf', (req, res) => {
         return res.status(400).json({ ok: false, error: 'Sube un archivo PDF con tus productos o descripción del negocio.' });
       }
 
-      const parsedDoc = await parseBusinessPdfFile(req.file.path, req.file.originalname || 'catalogo.pdf');
-      const docRecord = {
-        id: parsedDoc.id,
-        fileName: parsedDoc.fileName,
-        storedFileName: parsedDoc.storedFileName,
-        numPages: parsedDoc.numPages,
-        textLength: parsedDoc.textLength,
-        uploadedAt: parsedDoc.uploadedAt,
-        businessSummary: parsedDoc.businessSummary,
-        rawTextExcerpt: parsedDoc.rawTextExcerpt,
-        detectedWebsite: parsedDoc.detectedWebsite,
-        detectedWhatsapp: parsedDoc.detectedWhatsapp,
-        offers: parsedDoc.offers,
-        productsCount: parsedDoc.products.length,
-        products: parsedDoc.products
-      };
-
-      const prevDocs = Array.isArray(brand.businessDocs) ? brand.businessDocs : [];
-      const nextDocs = [docRecord, ...prevDocs].slice(0, 8);
-
-      // Combinar productos extraídos del PDF con los existentes de ESTA página (sin duplicar ni perder el orden)
-      const prevProducts = Array.isArray(brand.products) ? brand.products : [];
-      const byKey = new Map();
-      const normKey = (name) => String(name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-      for (const p of prevProducts) {
-        const k = normKey(p.name);
-        if (k) byKey.set(k, { ...p });
-      }
-      let addedCount = 0;
-      const mergedList = [...byKey.values()];
-      for (const pdfP of parsedDoc.products) {
-        const k = normKey(pdfP.name);
-        if (!k) continue;
-        if (byKey.has(k)) {
-          const ex = byKey.get(k);
-          if (pdfP.description && pdfP.description.length > (ex.description || '').length) {
-            ex.description = pdfP.description;
-            ex.summary = pdfP.summary || pdfP.description.slice(0, 140);
-          }
-          if (pdfP.price && !ex.price) ex.price = pdfP.price;
-          if (Array.isArray(pdfP.features) && pdfP.features.length) {
-            ex.features = [...new Set([...(ex.features || []), ...pdfP.features])].slice(0, 4);
-          }
-          if (!ex.sourceDocId) ex.sourceDocId = docRecord.id;
-        } else {
-          const item = {
-            ...pdfP,
-            ctaUrl: pdfP.ctaUrl || brand.website || parsedDoc.detectedWebsite || ''
-          };
-          byKey.set(k, item);
-          mergedList.push(item);
-          addedCount += 1;
-        }
-      }
-
-      const tz = brand.schedule?.timezone || 'America/Santiago';
-      const nextCal = {
-        ...(brand.calendarConfig || {}),
-        startDate: brand.calendarConfig?.startDate || getLocalDateKey(tz, 0)
-      };
-
-      const prevDp = brand.deepProfile || {};
-      const nextSources = [...new Set([...(prevDp.sources || []), 'pdf_catalog'])];
-      const nextDeepProfile = {
-        ...prevDp,
-        analyzedAt: new Date().toISOString(),
-        sources: nextSources,
-        pdfDocsCount: nextDocs.length,
-        productsCount: mergedList.length,
-        summary: prevDp.summary || parsedDoc.businessSummary || '',
-        offers: [...new Set([...(prevDp.offers || []), ...(parsedDoc.offers || [])])].slice(0, 8)
-      };
-
-      const draftBrand = {
-        ...brand,
-        website: (brand.website && brand.website !== 'tumarca.cl') ? brand.website : (parsedDoc.detectedWebsite || brand.website),
-        whatsapp: (brand.whatsapp && brand.whatsapp !== '+56 9 0000 0000') ? brand.whatsapp : (parsedDoc.detectedWhatsapp || brand.whatsapp),
-        businessDocs: nextDocs,
-        products: mergedList,
-        calendarConfig: nextCal,
-        deepProfile: nextDeepProfile
-      };
-      const batch = buildDailyBatchForBrand(draftBrand, 0);
-      const updated = upsertBrand({
-        id: brand.id,
-        website: draftBrand.website,
-        whatsapp: draftBrand.whatsapp,
-        businessDocs: nextDocs,
-        products: mergedList,
-        calendarConfig: nextCal,
-        deepProfile: nextDeepProfile,
-        ...(batch?.storyTopics?.length ? { topics: batch.storyTopics } : {})
-      }, actor.ownerId);
+      const parsedDoc = await parseBusinessPdfFile(req.file.path, req.file.originalname || 'catalogo.pdf', {
+        brandName: brand.name || '',
+        brandWebsite: brand.website || '',
+        useAi: true
+      });
+      const { docRecord, addedCount, updated } = applyPdfDocToBrand({
+        brand,
+        ownerId: actor.ownerId,
+        parsedDoc
+      });
 
       return res.status(201).json({
         ok: true,
@@ -1006,12 +1071,14 @@ app.post('/api/brands/:brandId/pdf', (req, res) => {
           id: docRecord.id,
           fileName: docRecord.fileName,
           numPages: docRecord.numPages,
+          analysisEngine: docRecord.analysisEngine,
+          aiModel: docRecord.aiModel,
           productsCount: docRecord.productsCount,
           addedProductsCount: addedCount,
           businessSummary: docRecord.businessSummary,
           uploadedAt: docRecord.uploadedAt
         },
-        brand: { ...updated, credentials: getBrandCredentialSummary(updated.id, { includeOwnerHandles: !actor.isGuest }) },
+        brand: sanitizeBrandForClient(updated, !actor.isGuest),
         calendar: buildProductCalendar(updated, 14)
       });
     } catch (err) {
@@ -1019,6 +1086,61 @@ app.post('/api/brands/:brandId/pdf', (req, res) => {
       return res.status(400).json({ ok: false, error: err.message });
     }
   });
+});
+
+app.post('/api/brands/:brandId/pdf/:docId/reanalyze', async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    const docs = Array.isArray(brand.businessDocs) ? brand.businessDocs : [];
+    const target = docs.find((d) => d.id === req.params.docId);
+    if (!target) return res.status(404).json({ ok: false, error: 'Documento PDF no encontrado en esta página.' });
+
+    const diskPath = target.storedFileName ? path.join(BRAND_PDFS_DIR, path.basename(target.storedFileName)) : '';
+    const reparsed = await reanalyzeSavedPdfDoc(target, diskPath, {
+      brandName: brand.name || '',
+      brandWebsite: brand.website || '',
+      useAi: true
+    });
+    const { docRecord, updated } = applyPdfDocToBrand({
+      brand,
+      ownerId: actor.ownerId,
+      parsedDoc: reparsed,
+      replaceDocId: target.id
+    });
+    return res.json({
+      ok: true,
+      doc: {
+        id: docRecord.id,
+        fileName: docRecord.fileName,
+        numPages: docRecord.numPages,
+        analysisEngine: docRecord.analysisEngine,
+        aiModel: docRecord.aiModel,
+        productsCount: docRecord.productsCount,
+        businessSummary: docRecord.businessSummary,
+        uploadedAt: docRecord.uploadedAt
+      },
+      brand: sanitizeBrandForClient(updated, !actor.isGuest),
+      calendar: buildProductCalendar(updated, 14)
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/brands/:brandId/pdf/:docId/download', (req, res) => {
+  const actor = resolveActor(req);
+  const brand = getBrand(req.params.brandId, actor.ownerId);
+  if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+  const docs = Array.isArray(brand.businessDocs) ? brand.businessDocs : [];
+  const target = docs.find((d) => d.id === req.params.docId);
+  if (!target || !target.storedFileName) return res.status(404).json({ ok: false, error: 'Archivo PDF no disponible.' });
+  const fp = path.join(BRAND_PDFS_DIR, path.basename(target.storedFileName));
+  if (!fs.existsSync(fp)) return res.status(404).json({ ok: false, error: 'Archivo PDF no encontrado en disco.' });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="${path.basename(target.fileName || 'catalogo.pdf').replace(/"/g, '')}"`);
+  return res.sendFile(fp);
 });
 
 app.delete('/api/brands/:brandId/pdf/:docId', (req, res) => {
