@@ -32,6 +32,14 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Trimix necesita acceso a la cámara para tomar fotos de tu marca o productos.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Trimix necesita acceso a tus fotos para subir tu logo, imágenes de productos y descargar flyers o Reels.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Trimix necesita permiso para guardar tus flyers y Reels en tu galería.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Trimix usa audio para reproducir vistas previas de Reels.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

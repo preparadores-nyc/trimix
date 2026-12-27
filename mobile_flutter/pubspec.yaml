@@ -1,7 +1,7 @@
 ﻿name: trimix_app
-description: "Trimix â€” App Android SaaS 3D para analizar tu marca, crear flyers v2.5 + Reels MP4 y publicar automÃ¡ticamente 3 Historias + 1 Reel en Facebook, Instagram y TikTok."
+description: "Trimix — Estudio Creativo IA para Redes Sociales (Android e iPhone) sincronizado en vivo con la última versión."
 publish_to: 'none'
-version: 1.0.0+3
+version: 2.0.0+4
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -16,6 +16,9 @@ dependencies:
   sign_in_with_apple: ^6.1.4
   url_launcher: ^6.3.1
   device_preview: ^1.2.0
+  webview_flutter: ^4.9.0
+  webview_flutter_wkwebview: ^3.15.0
+  webview_flutter_android: ^3.16.1
 
 dev_dependencies:
   flutter_test:
@@ -33,6 +36,7 @@ flutter_launcher_icons:
   android: true
   ios: true
   remove_alpha_ios: true
+  background_color_ios: "#FFFFFF"
   image_path: "assets/logo_trimix.png"
   adaptive_icon_background: "#FFF0F7"
   adaptive_icon_foreground: "assets/logo_trimix.png"
