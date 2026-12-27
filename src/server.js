@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 require('dotenv').config();
 
@@ -109,7 +109,7 @@ function resolveActor(req) {
 function requireUser(req, res, next) {
   const actor = resolveActor(req);
   if (actor.isGuest) {
-    return res.status(401).json({ ok: false, error: 'Inicia sesión con Google, Apple o correo para continuar.' });
+    return res.status(401).json({ ok: false, error: 'Inicia sesiÃ³n con Google, Apple o correo para continuar.' });
   }
   req.actor = actor;
   next();
@@ -184,7 +184,7 @@ function handleAndroidApkDownload(_req, res) {
 }
 app.get('/descargar-android', handleAndroidApkDownload);
 
-// Kit gráfico oficial para redes (Avatar circular 1024x1024 + Portada Facebook 1640x624)
+// Kit grÃ¡fico oficial para redes (Avatar circular 1024x1024 + Portada Facebook 1640x624)
 const BRAND_KIT_DIR = path.join(DATA_DIR, 'brand-kit');
 app.get('/assets/trimix-avatar-1024.png', async (_req, res) => {
   try {
@@ -232,7 +232,7 @@ app.get('/assets/templates/:file', async (req, res) => {
 app.get('/api/download/android', handleAndroidApkDownload);
 app.post('/api/events/app-download', (_req, res) => res.json({ ok: true }));
 
-// Configuración OAuth pública (Google + Apple Sign-In + Redes Sociales)
+// ConfiguraciÃ³n OAuth pÃºblica (Google + Apple Sign-In + Redes Sociales)
 app.get('/api/auth/config', (_req, res) => {
   const primaryGoogle = GOOGLE_CLIENT_ID.split(',').map((s) => s.trim()).filter(Boolean)[0] || null;
   const primaryApple = APPLE_CLIENT_ID.split(',').map((s) => s.trim()).filter(Boolean)[0] || null;
@@ -257,7 +257,7 @@ app.get('/api/auth/config', (_req, res) => {
   });
 });
 
-// Autenticación Correo / Google / Apple / Eliminar Cuenta
+// AutenticaciÃ³n Correo / Google / Apple / Eliminar Cuenta
 app.post('/api/auth/register', (req, res) => {
   try {
     const result = userStore.registerUser(req.body || {});
@@ -286,9 +286,9 @@ app.post('/api/auth/google', async (req, res) => {
     if (idToken) {
       const gResp = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`, { signal: AbortSignal.timeout(10000) });
       const info = await gResp.json();
-      if (!gResp.ok || !info.email) return res.status(401).json({ ok: false, error: 'Token de Google inválido.' });
+      if (!gResp.ok || !info.email) return res.status(401).json({ ok: false, error: 'Token de Google invÃ¡lido.' });
       const knownNativeGoogleIds = [
-        '157167801293-o8d2jn214f61qd1r8q3gl3o881afgoh9.apps.googleusercontent.com',
+        '3357726680-79e5vktnui4ul6pitd0i0vvteefjrn84.apps.googleusercontent.com',
         '3357726680-6he2hok3m45vlfm7g8jqju2haei721ss.apps.googleusercontent.com',
         '3357726680-g183dm43asgph3m2a8usd0ahr95ore7t.apps.googleusercontent.com',
         '3357726680-s5jhequspt93iafktnsci1uhbnmj97so.apps.googleusercontent.com',
@@ -306,7 +306,7 @@ app.post('/api/auth/google', async (req, res) => {
         signal: AbortSignal.timeout(10000)
       });
       const info = await gResp.json();
-      if (!gResp.ok || !info.email) return res.status(401).json({ ok: false, error: 'No se pudo validar sesión con Google.' });
+      if (!gResp.ok || !info.email) return res.status(401).json({ ok: false, error: 'No se pudo validar sesiÃ³n con Google.' });
       profile = { googleSub: info.sub, email: info.email, name: info.name, picture: info.picture };
     }
 
@@ -346,12 +346,12 @@ async function verifyAppleIdentityToken(identityToken) {
     keys = await getAppleJwks(true);
     jwk = keys.find((k) => k.kid === header.kid);
   }
-  if (!jwk) throw new Error('Llave pública de Apple no encontrada.');
+  if (!jwk) throw new Error('Llave pÃºblica de Apple no encontrada.');
 
   const pubKey = crypto.createPublicKey({ key: jwk, format: 'jwk' });
   const ok = crypto.verify('RSA-SHA256', Buffer.from(`${parts[0]}.${parts[1]}`, 'utf8'), pubKey, signature);
-  if (!ok) throw new Error('Firma de Apple inválida.');
-  if (payload.iss !== 'https://appleid.apple.com') throw new Error('Emisor de Apple inválido.');
+  if (!ok) throw new Error('Firma de Apple invÃ¡lida.');
+  if (payload.iss !== 'https://appleid.apple.com') throw new Error('Emisor de Apple invÃ¡lido.');
   if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000) - 30) throw new Error('Token de Apple expirado.');
   return payload;
 }
@@ -372,7 +372,7 @@ app.post('/api/auth/apple', async (req, res) => {
 app.post('/api/auth/apple/callback', express.urlencoded({ extended: false }), async (req, res) => {
   try {
     const idTok = String(req.body?.id_token || '').trim();
-    if (!idTok) return res.status(400).send('No se recibió autorización de Apple.');
+    if (!idTok) return res.status(400).send('No se recibiÃ³ autorizaciÃ³n de Apple.');
     const claims = await verifyAppleIdentityToken(idTok);
     let parsedUser = {};
     if (req.body?.user) try { parsedUser = JSON.parse(req.body.user); } catch {}
@@ -386,7 +386,7 @@ app.post('/api/auth/apple/callback', express.urlencoded({ extended: false }), as
         try { window.opener.postMessage({ type: 'trimix_apple_auth', ok: true, user: ${safeU}, token: ${safeT} }, '*'); } catch (e) {}
         window.close();
       } else { window.location.replace('/'); }
-    </script><p>Sesión iniciada con Apple. Redirigiendo a Trimix...</p>`);
+    </script><p>SesiÃ³n iniciada con Apple. Redirigiendo a Trimix...</p>`);
   } catch (err) {
     return res.status(401).send(`Error Apple Sign-In: ${String(err.message).replace(/</g, '&lt;')}`);
   }
@@ -431,7 +431,7 @@ app.post('/api/plans/checkout', requireUser, async (req, res) => {
       return res.status(503).json({
         ok: false,
         code: 'PAYMENTS_NOT_CONFIGURED',
-        error: 'Pasarela Mercado Pago pendiente de activación en el servidor.'
+        error: 'Pasarela Mercado Pago pendiente de activaciÃ³n en el servidor.'
       });
     }
     const activated = userStore.activatePlanForUser(req.actor.user.id, plan.id, {
@@ -494,9 +494,9 @@ app.post('/api/plans/cancel-subscription', requireUser, async (req, res) => {
     userId: user.id,
     preapprovalId: user.mpPreapprovalId || null,
     status: 'cancelled',
-    reason: 'Suscripción cancelada por el usuario.'
+    reason: 'SuscripciÃ³n cancelada por el usuario.'
   });
-  return res.json({ ok: true, user: updated, message: 'Renovación automática cancelada.' });
+  return res.json({ ok: true, user: updated, message: 'RenovaciÃ³n automÃ¡tica cancelada.' });
 });
 
 app.post('/api/mp-webhook', async (req, res) => {
@@ -519,7 +519,7 @@ app.post('/api/mp-webhook', async (req, res) => {
   }
 });
 
-// Catálogo de ángulos de contenido ("¿De qué quieres que hable el contenido?")
+// CatÃ¡logo de Ã¡ngulos de contenido ("Â¿De quÃ© quieres que hable el contenido?")
 app.get('/api/content-angles', (_req, res) => {
   res.json({ ok: true, options: CONTENT_ANGLE_OPTIONS });
 });
@@ -534,7 +534,7 @@ app.get('/api/reel-styles', (_req, res) => {
   });
 });
 
-// Catálogo de 22 Plantillas HTML+Canvas 3D Pro (100% Gratis vía Playwright) + Mis Templates por página
+// CatÃ¡logo de 22 Plantillas HTML+Canvas 3D Pro (100% Gratis vÃ­a Playwright) + Mis Templates por pÃ¡gina
 app.get('/api/templates', (req, res) => {
   const actor = resolveActor(req);
   const category = String(req.query.category || '').trim();
@@ -641,7 +641,7 @@ app.get('/api/templates/:templateId/preview', async (req, res) => {
   }
 });
 
-// Analizador profundo de perfil, web, PDFs y catálogo de productos (guardado exclusivamente en esta página)
+// Analizador profundo de perfil, web, PDFs y catÃ¡logo de productos (guardado exclusivamente en esta pÃ¡gina)
 app.post('/api/analyzer', async (req, res) => {
   try {
     const actor = resolveActor(req);
@@ -704,7 +704,7 @@ app.post('/api/analyzer', async (req, res) => {
   }
 });
 
-// Helper para ocultar rutas internas del servidor al devolver la base de conocimiento PDF de una página
+// Helper para ocultar rutas internas del servidor al devolver la base de conocimiento PDF de una pÃ¡gina
 function sanitizeBrandForClient(b, includeOwnerHandles = false) {
   if (!b) return b;
   const docs = Array.isArray(b.businessDocs)
@@ -718,7 +718,7 @@ function sanitizeBrandForClient(b, includeOwnerHandles = false) {
   };
 }
 
-// Marcas del usuario (cada página con su propia configuración aislada: logo, horario, PDFs, productos y calendario)
+// Marcas del usuario (cada pÃ¡gina con su propia configuraciÃ³n aislada: logo, horario, PDFs, productos y calendario)
 app.get('/api/brands', (req, res) => {
   const actor = resolveActor(req);
   const brands = listBrands(actor.ownerId).map((b) => sanitizeBrandForClient(b, !actor.isGuest));
@@ -732,7 +732,7 @@ function syncBrandIdentityFromMetaOAuth(brandId, ownerId, { forceRename = false,
   const summary = getBrandCredentialSummary(brand.id, { includeOwnerHandles: true });
   const fbName = String(summary?.facebook?.oauthPageName || '').trim();
   const igUser = String(summary?.instagram?.oauthUsername || '').trim();
-  const isDefaultName = !brand.name || ['Tu Marca Aquí', 'Mi Marca'].includes(String(brand.name).trim());
+  const isDefaultName = !brand.name || ['Tu Marca AquÃ­', 'Mi Marca'].includes(String(brand.name).trim());
   const nextName = (forceRename || isDefaultName) && (fbName || igUser)
     ? (fbName || igUser.replace(/^@/, ''))
     : brand.name;
@@ -743,7 +743,7 @@ function syncBrandIdentityFromMetaOAuth(brandId, ownerId, { forceRename = false,
     name: nextName
   };
   if (changedPage) {
-    // Al cambiar de Página de Facebook dentro del mismo espacio, limpiar productos detectados de la página anterior (mantener PDFs/manuales)
+    // Al cambiar de PÃ¡gina de Facebook dentro del mismo espacio, limpiar productos detectados de la pÃ¡gina anterior (mantener PDFs/manuales)
     patch.products = (Array.isArray(brand.products) ? brand.products : []).filter((p) => p && (p.source === 'manual' || p.source === 'pdf_catalog'));
     patch.deepProfile = null;
   }
@@ -839,7 +839,7 @@ app.delete('/api/brands/:brandId', (req, res) => {
   }
 });
 
-// Organizador multi-página: crea un espacio independiente ordenado para cada Página de Facebook conectada
+// Organizador multi-pÃ¡gina: crea un espacio independiente ordenado para cada PÃ¡gina de Facebook conectada
 app.post('/api/brands/:brandId/oauth/sync-pages', (req, res) => {
   try {
     const actor = resolveActor(req);
@@ -849,7 +849,7 @@ app.post('/api/brands/:brandId/oauth/sync-pages', (req, res) => {
     const oFb = decrypted?.oauth?.facebook;
     const pages = Array.isArray(oFb?.pages) ? oFb.pages : [];
     if (!pages.length) {
-      return res.status(400).json({ ok: false, error: 'No hay páginas de Facebook detectadas para importar.' });
+      return res.status(400).json({ ok: false, error: 'No hay pÃ¡ginas de Facebook detectadas para importar.' });
     }
 
     const createdOrUpdated = [];
@@ -935,7 +935,7 @@ app.delete('/api/brands/:brandId/logo', (req, res) => {
   });
 });
 
-// Documentos PDF de base de conocimiento exclusiva por página (analizados con IA + tabla espacial)
+// Documentos PDF de base de conocimiento exclusiva por pÃ¡gina (analizados con IA + tabla espacial)
 function applyPdfDocToBrand({ brand, ownerId, parsedDoc, replaceDocId = null }) {
   const docRecord = {
     id: parsedDoc.id,
@@ -960,7 +960,7 @@ function applyPdfDocToBrand({ brand, ownerId, parsedDoc, replaceDocId = null }) 
   };
 
   const prevDocs = Array.isArray(brand.businessDocs) ? brand.businessDocs : [];
-  // Si se re-sube un PDF con el mismo nombre o se re-analiza el mismo docId, reemplazar limpio para no arrastrar productos viejos mal leídos
+  // Si se re-sube un PDF con el mismo nombre o se re-analiza el mismo docId, reemplazar limpio para no arrastrar productos viejos mal leÃ­dos
   const replacedIds = new Set();
   if (replaceDocId) replacedIds.add(replaceDocId);
   for (const d of prevDocs) {
@@ -1082,10 +1082,10 @@ app.post('/api/brands/:brandId/pdf', (req, res) => {
       const brand = getBrand(req.params.brandId, actor.ownerId);
       if (!brand) {
         if (req.file?.path && fs.existsSync(req.file.path)) try { fs.unlinkSync(req.file.path); } catch {}
-        return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+        return res.status(404).json({ ok: false, error: 'PÃ¡gina no encontrada.' });
       }
       if (!req.file) {
-        return res.status(400).json({ ok: false, error: 'Sube un archivo PDF con tus productos o descripción del negocio.' });
+        return res.status(400).json({ ok: false, error: 'Sube un archivo PDF con tus productos o descripciÃ³n del negocio.' });
       }
 
       const parsedDoc = await parseBusinessPdfFile(req.file.path, req.file.originalname || 'catalogo.pdf', {
@@ -1126,10 +1126,10 @@ app.post('/api/brands/:brandId/pdf/:docId/reanalyze', async (req, res) => {
   try {
     const actor = resolveActor(req);
     const brand = getBrand(req.params.brandId, actor.ownerId);
-    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    if (!brand) return res.status(404).json({ ok: false, error: 'PÃ¡gina no encontrada.' });
     const docs = Array.isArray(brand.businessDocs) ? brand.businessDocs : [];
     const target = docs.find((d) => d.id === req.params.docId);
-    if (!target) return res.status(404).json({ ok: false, error: 'Documento PDF no encontrado en esta página.' });
+    if (!target) return res.status(404).json({ ok: false, error: 'Documento PDF no encontrado en esta pÃ¡gina.' });
 
     const diskPath = target.storedFileName ? path.join(BRAND_PDFS_DIR, path.basename(target.storedFileName)) : '';
     const reparsed = await reanalyzeSavedPdfDoc(target, diskPath, {
@@ -1166,7 +1166,7 @@ app.post('/api/brands/:brandId/pdf/:docId/reanalyze', async (req, res) => {
 app.get('/api/brands/:brandId/pdf/:docId/download', (req, res) => {
   const actor = resolveActor(req);
   const brand = getBrand(req.params.brandId, actor.ownerId);
-  if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+  if (!brand) return res.status(404).json({ ok: false, error: 'PÃ¡gina no encontrada.' });
   const docs = Array.isArray(brand.businessDocs) ? brand.businessDocs : [];
   const target = docs.find((d) => d.id === req.params.docId);
   if (!target || !target.storedFileName) return res.status(404).json({ ok: false, error: 'Archivo PDF no disponible.' });
@@ -1180,7 +1180,7 @@ app.get('/api/brands/:brandId/pdf/:docId/download', (req, res) => {
 app.delete('/api/brands/:brandId/pdf/:docId', (req, res) => {
   const actor = resolveActor(req);
   const brand = getBrand(req.params.brandId, actor.ownerId);
-  if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+  if (!brand) return res.status(404).json({ ok: false, error: 'PÃ¡gina no encontrada.' });
   const docs = Array.isArray(brand.businessDocs) ? brand.businessDocs : [];
   const target = docs.find((d) => d.id === req.params.docId);
   if (!target) return res.status(404).json({ ok: false, error: 'Documento PDF no encontrado.' });
@@ -1212,11 +1212,11 @@ app.delete('/api/brands/:brandId/pdf/:docId', (req, res) => {
   });
 });
 
-// Calendario y organizador del orden diario de productos/flyers por página
+// Calendario y organizador del orden diario de productos/flyers por pÃ¡gina
 app.get('/api/brands/:brandId/calendar', (req, res) => {
   const actor = resolveActor(req);
   const brand = getBrand(req.params.brandId, actor.ownerId);
-  if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+  if (!brand) return res.status(404).json({ ok: false, error: 'PÃ¡gina no encontrada.' });
   const days = Math.max(7, Math.min(31, Number(req.query.days || 14)));
   res.json({
     ok: true,
@@ -1232,7 +1232,7 @@ app.put('/api/brands/:brandId/products/order', (req, res) => {
   try {
     const actor = resolveActor(req);
     const brand = getBrand(req.params.brandId, actor.ownerId);
-    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    if (!brand) return res.status(404).json({ ok: false, error: 'PÃ¡gina no encontrada.' });
 
     const tz = brand.schedule?.timezone || 'America/Santiago';
     const todayKey = getLocalDateKey(tz, 0);
@@ -1314,7 +1314,7 @@ app.post('/api/brands/:brandId/sessions/clear', (req, res) => {
   res.json({ ok: true, summary: getBrandCredentialSummary(req.params.brandId, { includeOwnerHandles: !actor.isGuest }) });
 });
 
-// Integración directa interactiva (abre ventana real de Instagram / Facebook / TikTok)
+// IntegraciÃ³n directa interactiva (abre ventana real de Instagram / Facebook / TikTok)
 app.post('/api/connect/start', async (req, res) => {
   try {
     const actor = resolveActor(req);
@@ -1336,7 +1336,7 @@ app.post('/api/connect/start', async (req, res) => {
 app.get('/api/connect/:sessionId', async (req, res) => {
   const actor = resolveActor(req);
   const session = await connectSessions.getConnectSessionSnapshot(req.params.sessionId, actor.ownerId);
-  if (!session) return res.status(404).json({ ok: false, error: 'Sesión no encontrada o cerrada.' });
+  if (!session) return res.status(404).json({ ok: false, error: 'SesiÃ³n no encontrada o cerrada.' });
   res.json({ ok: true, session });
 });
 
@@ -1421,7 +1421,7 @@ app.get('/api/oauth/:platform/start', (req, res) => {
       return res.status(400).json({ ok: false, code: err.code || 'OAUTH_ERROR', error: err.message });
     }
     const msg = String(err.message || 'Error OAuth').replace(/</g, '&lt;');
-    return res.status(400).send(`<!doctype html><meta charset="utf-8"><body style="font-family:system-ui;padding:28px;background:#fff9fc;color:#111827;"><h2 style="color:#ec4899;">Trimix — Conexión Oficial</h2><p>${msg}</p><button onclick="window.close()" style="padding:10px 18px;border-radius:999px;border:none;background:#111827;color:#fff;font-weight:700;cursor:pointer;">Volver</button></body>`);
+    return res.status(400).send(`<!doctype html><meta charset="utf-8"><body style="font-family:system-ui;padding:28px;background:#fff9fc;color:#111827;"><h2 style="color:#ec4899;">Trimix â€” ConexiÃ³n Oficial</h2><p>${msg}</p><button onclick="window.close()" style="padding:10px 18px;border-radius:999px;border:none;background:#111827;color:#fff;font-weight:700;cursor:pointer;">Volver</button></body>`);
   }
 });
 
@@ -1449,9 +1449,9 @@ app.get('/api/oauth/:platform/callback', async (req, res) => {
 <title>Trimix Conectado</title>
 <body style="font-family:system-ui;background:#fff9fc;color:#111827;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px;">
   <div style="max-width:420px;background:#fff;border:2px solid #ec4899;border-radius:24px;padding:24px;text-align:center;">
-    <div style="font-size:38px;">✅</div>
-    <h2 style="margin:8px 0 4px;">¡${safeLabel} conectado!</h2>
-    <p style="color:#4b5563;font-size:14px;">Tu red social quedó vinculada de forma oficial en Trimix. Ya puedes cerrar esta ventana.</p>
+    <div style="font-size:38px;">âœ…</div>
+    <h2 style="margin:8px 0 4px;">Â¡${safeLabel} conectado!</h2>
+    <p style="color:#4b5563;font-size:14px;">Tu red social quedÃ³ vinculada de forma oficial en Trimix. Ya puedes cerrar esta ventana.</p>
     <a href="${out.channel === 'mobile' ? deepLink : '/'}" onclick="if(window.opener){window.close();return false;}" style="display:inline-block;margin-top:12px;padding:10px 20px;border-radius:999px;background:#ec4899;color:#fff;text-decoration:none;font-weight:800;">Volver a Trimix</a>
   </div>
   <script>
@@ -1475,7 +1475,7 @@ app.get('/api/oauth/:platform/callback', async (req, res) => {
     const errPayload = JSON.stringify({ type: 'trimix_oauth_done', ok: false, error: err.message }).replace(/</g, '\\u003c');
     return res.status(400).send(`<!doctype html><meta charset="utf-8"><body style="font-family:system-ui;background:#fff9fc;padding:24px;color:#111827;">
       <div style="max-width:420px;margin:40px auto;background:#fff;border:2px solid #18181b;border-radius:20px;padding:22px;text-align:center;">
-        <h2 style="color:#ec4899;">No se completó la conexión</h2>
+        <h2 style="color:#ec4899;">No se completÃ³ la conexiÃ³n</h2>
         <p style="font-size:14px;color:#4b5563;">${safeErr}</p>
         <button onclick="window.close()" style="padding:10px 18px;border-radius:999px;border:none;background:#111827;color:#fff;font-weight:700;cursor:pointer;">Cerrar</button>
       </div>
@@ -1496,7 +1496,7 @@ app.post('/api/oauth/meta/data-deletion', express.urlencoded({ extended: false }
   const decoded = socialOAuth.parseMetaSignedRequest(req.body?.signed_request, secret);
   const code = `del_${crypto.randomBytes(6).toString('hex')}`;
   if (decoded?.user_id) {
-    // Registro de confirmación para cumplimiento Meta App Review
+    // Registro de confirmaciÃ³n para cumplimiento Meta App Review
   }
   return res.json({
     url: `${PUBLIC_BASE_URL}/privacidad.html?deletion=${code}`,
@@ -1617,7 +1617,7 @@ app.post('/api/jobs/:jobId/2fa', (req, res) => {
   const job = getJob(req.params.jobId, actor.ownerId);
   if (!job) return res.status(404).json({ ok: false, error: 'Lote no encontrado' });
   const code = String(req.body?.code || '').trim();
-  if (!code) return res.status(400).json({ ok: false, error: 'Código 2FA requerido' });
+  if (!code) return res.status(400).json({ ok: false, error: 'CÃ³digo 2FA requerido' });
   const accepted = submitTwoFactorCode(req.params.jobId, code);
   res.json({ ok: accepted });
 });

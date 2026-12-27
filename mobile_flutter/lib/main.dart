@@ -14,7 +14,7 @@ const String kTrimixLiveUrl = 'https://trimix-production.up.railway.app';
 const String kTrimixWebGoogleClientId =
     '3357726680-6he2hok3m45vlfm7g8jqju2haei721ss.apps.googleusercontent.com';
 const String kTrimixIosGoogleClientId =
-    '157167801293-o8d2jn214f61qd1r8q3gl3o881afgoh9.apps.googleusercontent.com';
+    '3357726680-79e5vktnui4ul6pitd0i0vvteefjrn84.apps.googleusercontent.com';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -363,7 +363,7 @@ class _TrimixLiveShellState extends State<TrimixLiveShell> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Estudio Creativo IA para Redes Sociales · v2.1 Live',
+                    'Estudio Creativo IA para Redes Sociales · v2.2 Live',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.black54, fontSize: 14),
                   ),

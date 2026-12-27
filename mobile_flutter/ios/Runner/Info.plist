@@ -41,7 +41,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Trimix usa audio para reproducir vistas previas de Reels.</string>
 	<key>GIDClientID</key>
-	<string>157167801293-o8d2jn214f61qd1r8q3gl3o881afgoh9.apps.googleusercontent.com</string>
+	<string>3357726680-79e5vktnui4ul6pitd0i0vvteefjrn84.apps.googleusercontent.com</string>
 	<key>GIDServerClientID</key>
 	<string>3357726680-6he2hok3m45vlfm7g8jqju2haei721ss.apps.googleusercontent.com</string>
 	<key>CFBundleURLTypes</key>
@@ -51,7 +51,7 @@
 			<string>Editor</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>com.googleusercontent.apps.157167801293-o8d2jn214f61qd1r8q3gl3o881afgoh9</string>
+				<string>com.googleusercontent.apps.3357726680-79e5vktnui4ul6pitd0i0vvteefjrn84</string>
 			</array>
 		</dict>
 	</array>
