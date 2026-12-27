@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-      - feat/ios-ipa-build
+      - feat/ios-android-live-sync-v2
     paths:
       - 'mobile_flutter/**'
       - '.github/workflows/build-ios.yml'

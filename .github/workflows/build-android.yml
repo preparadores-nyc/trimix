@@ -1,8 +1,8 @@
-name: Build Trimix Android App (.apk & .aab)
+﻿name: Build Trimix Android App (.apk & .aab)
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feat/ios-android-live-sync-v2 ]
     paths:
       - 'mobile_flutter/**'
       - '.github/workflows/build-android.yml'
