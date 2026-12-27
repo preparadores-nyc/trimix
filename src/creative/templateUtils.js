@@ -110,10 +110,10 @@ function renderAnglePoints(d, {
   }).join('');
 
   const noteHtml = customNote
-    ? `<div class="af-note" style="margin-top:${compact ? 8 : 12}px;padding-left:12px;border-left:3px solid ${accent};font-size:${Math.max(15, fontSize - 1)}px;line-height:1.4;font-weight:700;color:${ink};text-align:${align};">${esc(customNote)}</div>`
+    ? `<div class="af-note" style="margin-top:${compact ? 10 : 14}px;padding-left:14px;border-left:4px solid ${accent};font-size:${Math.max(18, fontSize)}px;line-height:1.38;font-weight:700;color:${ink};text-align:${align};">${esc(customNote)}</div>`
     : '';
 
-  return `<div class="af-points" style="width:100%;margin-top:${compact ? 14 : 20}px;padding-top:${compact ? 12 : 16}px;border-top:1.5px solid ${divider};display:flex;flex-direction:column;gap:${compact ? 7 : 10}px;">
+  return `<div class="af-points" style="width:100%;margin-top:${compact ? 16 : 22}px;padding-top:${compact ? 14 : 18}px;border-top:1.5px solid ${divider};display:flex;flex-direction:column;gap:${compact ? 9 : 12}px;">
     ${rowsHtml}
     ${noteHtml}
   </div>`;
@@ -398,25 +398,25 @@ function buildAutoFitRuntimeScript() {
       var el = nodes[i];
       var maxH = Number(el.getAttribute('data-autofit-maxh') || 0);
       var scale = 1;
-      for (var step = 0; step < 20; step++) {
+      for (var step = 0; step < 24; step++) {
         var limitH = maxH > 0 ? maxH : el.clientHeight;
         var limitW = el.clientWidth;
         var overflowY = limitH > 0 && (el.scrollHeight > limitH + 2);
         var overflowX = limitW > 0 && (el.scrollWidth > limitW + 2);
         if (!overflowY && !overflowX) break;
-        scale = Math.max(0.46, scale * 0.92);
+        scale = Math.max(0.50, scale * 0.94);
         var kids = el.querySelectorAll('div, p, span, strong, small, li');
         for (var k = 0; k < kids.length; k++) {
           var child = kids[k];
           if (!child.dataset.origFs) {
             var cs = window.getComputedStyle(child);
-            child.dataset.origFs = parseFloat(cs.fontSize) || 18;
+            child.dataset.origFs = parseFloat(cs.fontSize) || 22;
             child.dataset.origMt = parseFloat(cs.marginTop) || 0;
             child.dataset.origGap = parseFloat(cs.gap) || 0;
             child.dataset.origPadT = parseFloat(cs.paddingTop) || 0;
             child.dataset.origPadB = parseFloat(cs.paddingBottom) || 0;
           }
-          var nextFs = Math.max(11.5, Math.round(Number(child.dataset.origFs) * scale * 10) / 10);
+          var nextFs = Math.max(14, Math.round(Number(child.dataset.origFs) * scale * 10) / 10);
           child.style.fontSize = nextFs + 'px';
           if (Number(child.dataset.origMt) > 6) {
             child.style.marginTop = Math.max(4, Math.round(Number(child.dataset.origMt) * scale)) + 'px';

@@ -122,14 +122,14 @@ function renderSuperSale(d) {
 
     <canvas id="c3d-sale" class="props-layer"></canvas>
 
-    <div class="sale-core" data-autofit data-autofit-maxh="${d.isStory ? 1320 : 940}" style="overflow:hidden;">
+    <div class="sale-core" data-autofit data-autofit-maxh="${d.isStory ? 1380 : 980}" style="overflow:hidden;">
       <div class="l-bracket-tr"></div>
-      <div class="top-kicker">${renderBrandBadgeInline(d, { size: 44, fontSize: 28, color: '#ffffff', light: true, letterSpacing: '0.14em' })}</div>
+      <div class="top-kicker">${renderBrandBadgeInline(d, { size: 46, fontSize: 30, color: '#ffffff', light: true, letterSpacing: '0.14em' })}</div>
       <div class="ribbon ribbon-1"><span class="ribbon-text r1-t">${esc(d.headline)}</span></div>
       <div class="ribbon ribbon-2"><span class="ribbon-text r2-t">${esc(d.accent)}</span></div>
       <div class="ribbon ribbon-3"><span class="ribbon-text r3-t">${esc(d.price || d.cta)}</span></div>
-      <div style="margin-top:22px;max-width:780px;font-size:21px;line-height:1.42;font-weight:600;color:rgba(255,255,255,0.95);text-shadow:0 3px 12px rgba(15,0,42,0.55);">${esc(d.detail)}</div>
-      <div style="width:100%;max-width:760px;">${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(255,255,255,0.94)', accent: '#fde047', divider: 'rgba(255,255,255,0.28)', fontSize: d.isStory ? 18 : 16, maxItems: 3, compact: true })}</div>
+      <div style="margin-top:24px;max-width:860px;font-size:27px;line-height:1.4;font-weight:600;color:rgba(255,255,255,0.97);text-shadow:0 3px 12px rgba(15,0,42,0.58);">${esc(d.detail)}</div>
+      <div style="width:100%;max-width:840px;">${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(255,255,255,0.96)', accent: '#fde047', divider: 'rgba(255,255,255,0.32)', fontSize: d.isStory ? 23 : 19, maxItems: 3, compact: true })}</div>
       <div class="l-line-bl">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
     </div>
   `;
@@ -193,10 +193,10 @@ function renderUltimateSale(d) {
     }
     .promo-copy {
       position: relative; z-index: 6;
-      margin-top: 34px; max-width: 680px;
+      margin-top: 28px; max-width: 820px;
       font-family: "Plus Jakarta Sans", sans-serif;
-      font-size: 24px; line-height: 1.54; font-weight: 500;
-      color: #e879f9;
+      font-size: 29px; line-height: 1.46; font-weight: 600;
+      color: #f0abfc;
     }
     .cta-rect {
       position: relative; z-index: 6;
@@ -243,11 +243,11 @@ function renderUltimateSale(d) {
         <path d="M120,285 Q124,322 162,326 Q124,330 120,368 Q116,330 78,326 Q116,322 120,285 Z" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="2" />
       </svg>
 
-      <div data-autofit data-autofit-maxh="${d.isStory ? 1420 : 1020}" style="position:relative;z-index:6;width:100%;max-width:860px;display:flex;flex-direction:column;align-items:center;overflow:hidden;">
+      <div data-autofit data-autofit-maxh="${d.isStory ? 1480 : 1060}" style="position:relative;z-index:6;width:100%;max-width:900px;display:flex;flex-direction:column;align-items:center;overflow:hidden;">
         <div class="futur-upper">${esc(d.headline)}</div>
         <div class="script-over">${esc(d.accent)}</div>
         <div class="promo-copy">${esc(d.detail)}</div>
-        <div style="width:100%;max-width:740px;">${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(241,245,249,0.92)', accent: '#38bdf8', divider: 'rgba(255,255,255,0.22)', fontSize: d.isStory ? 18 : 16, maxItems: 3, compact: true })}</div>
+        <div style="width:100%;max-width:840px;">${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(241,245,249,0.95)', accent: '#38bdf8', divider: 'rgba(255,255,255,0.26)', fontSize: d.isStory ? 24 : 20, maxItems: 3, compact: true })}</div>
         <div class="cta-rect">${esc(d.price ? `${d.cta} · ${d.priceShort || d.price}` : d.cta)}</div>
         <div class="sub-web">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
       </div>
@@ -299,8 +299,8 @@ function renderSocialPop(d) {
       font-size: 58px; font-weight: 900; line-height: 0.94; color: #fff566; text-align: center;
     }
     .pop-desc {
-      margin-top: 22px; max-width: 780px;
-      font-size: 21px; line-height: 1.46; font-weight: 500; color: #ffffff;
+      margin-top: 20px; max-width: 880px;
+      font-size: 27px; line-height: 1.42; font-weight: 600; color: #ffffff;
     }
     .brand-bold {
       margin-top: 20px;
@@ -344,9 +344,9 @@ function renderSocialPop(d) {
         <div class="c-date">${esc(d.dayNum)}<br/>${esc(d.monthNum)}</div>
       </div>
 
-      <div class="pop-desc" data-autofit data-autofit-maxh="${d.isStory ? 380 : 250}" style="width:100%;overflow:hidden;">
+      <div class="pop-desc" data-autofit data-autofit-maxh="${d.isStory ? 480 : 300}" style="width:100%;overflow:hidden;">
         <div>${esc(d.detail)}</div>
-        ${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(255,255,255,0.95)', accent: '#520a86', divider: 'rgba(255,255,255,0.35)', fontSize: 17, maxItems: d.isStory ? 3 : 2, compact: true })}
+        ${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(255,255,255,0.97)', accent: '#520a86', divider: 'rgba(255,255,255,0.4)', fontSize: d.isStory ? 23 : 19, maxItems: d.isStory ? 3 : 2, compact: true })}
       </div>
       <div class="brand-bold">${renderBrandBadgeInline(d, { size: 46, fontSize: 34, color: '#ffffff', light: true, letterSpacing: '0.05em' })}</div>
       <div class="web-frame">${esc(d.website)}</div>
@@ -395,7 +395,7 @@ function renderNeonBlobs(d) {
       text-shadow: 0 8px 24px rgba(15, 4, 58, 0.35);
     }
     .lower-meta {
-      position: absolute; bottom: ${d.isStory ? 235 : 152}px; left: 90px; right: 90px; z-index: 6; text-align: center;
+      position: absolute; bottom: ${d.isStory ? 142 : 108}px; left: 60px; right: 60px; z-index: 6; text-align: center;
     }
     .doors {
       font-size: 32px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #ffffff;
@@ -433,10 +433,10 @@ function renderNeonBlobs(d) {
       <div class="blob-year">${esc(d.price || d.year)}</div>
     </div>
 
-    <div class="lower-meta" data-autofit data-autofit-maxh="${d.isStory ? 440 : 260}" style="overflow:hidden;">
+    <div class="lower-meta" data-autofit data-autofit-maxh="${d.isStory ? 560 : 330}" style="overflow:hidden;">
       <div class="doors">${esc(d.cta)}</div>
-      <div style="margin-top:10px;font-size:19px;line-height:1.42;color:rgba(241,245,255,0.92);max-width:820px;margin-left:auto;margin-right:auto;">${esc(d.detail)}</div>
-      <div style="max-width:780px;margin:0 auto;">${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(235,240,255,0.92)', accent: '#38bdf8', divider: 'rgba(255,255,255,0.24)', fontSize: 16, maxItems: d.isStory ? 3 : 2, compact: true })}</div>
+      <div style="margin-top:12px;font-size:26px;line-height:1.4;font-weight:500;color:rgba(241,245,255,0.96);max-width:880px;margin-left:auto;margin-right:auto;">${esc(d.detail)}</div>
+      <div style="max-width:860px;margin:0 auto;">${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(235,240,255,0.95)', accent: '#38bdf8', divider: 'rgba(255,255,255,0.28)', fontSize: d.isStory ? 22 : 18, maxItems: d.isStory ? 3 : 2, compact: true })}</div>
     </div>
 
     <div class="foot-url">${esc(d.website)}</div>
@@ -490,7 +490,7 @@ function renderChromeKnot(d) {
     .mega-l1 { font-size: ${s1}px; }
     .mega-l2 { font-size: ${s2}px; margin-top: 8px; }
     .mega-bot {
-      position: absolute; bottom: ${d.isStory ? 415 : 285}px; left: 48px; right: 48px; z-index: 6;
+      position: absolute; bottom: ${d.isStory ? 500 : 335}px; left: 48px; right: 48px; z-index: 6;
       font-family: "Unbounded", "Syne", sans-serif; font-weight: 900; text-transform: uppercase;
       line-height: 1.02; color: #ffffff;
       text-shadow: 0 8px 30px rgba(0, 0, 0, 0.78), 0 2px 10px rgba(0, 0, 0, 0.65);
@@ -498,11 +498,11 @@ function renderChromeKnot(d) {
     .mb-1 { font-size: ${sb}px; text-align: right; }
     .mb-2 { font-size: ${sb}px; margin-top: 6px; text-align: left; }
     .foot-bar {
-      position: absolute; bottom: 48px; left: 52px; right: 52px; z-index: 6;
+      position: absolute; bottom: 42px; left: 48px; right: 48px; z-index: 6;
       display: flex; justify-content: space-between; align-items: flex-end; gap: 24px;
     }
-    .foot-l strong { display: block; font-size: 26px; font-weight: 800; color: #ffffff; }
-    .foot-l p { margin-top: 8px; font-size: 19px; line-height: 1.42; color: #a1a1aa; max-width: 740px; }
+    .foot-l strong { display: block; font-size: 29px; font-weight: 800; color: #ffffff; }
+    .foot-l p { margin-top: 10px; font-size: 25px; line-height: 1.38; color: #e4e4e7; max-width: 820px; }
     .qr-sq {
       width: 92px; height: 92px; background: #ffffff; padding: 8px; border-radius: 6px;
       display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; flex-shrink: 0;
@@ -539,10 +539,10 @@ function renderChromeKnot(d) {
     </div>
 
     <div class="foot-bar">
-      <div class="foot-l" data-autofit data-autofit-maxh="${d.isStory ? 340 : 220}" style="flex:1;overflow:hidden;">
+      <div class="foot-l" data-autofit data-autofit-maxh="${d.isStory ? 440 : 275}" style="flex:1;overflow:hidden;">
         <strong>${esc(d.dateBadge)} | ${esc(d.price || d.cta)} | ${esc(d.brandName)}</strong>
         <p>${esc(d.detail)}</p>
-        ${renderAnglePoints(d, { ink: '#ffffff', subInk: '#d4d4d8', accent: '#ffffff', divider: 'rgba(255,255,255,0.22)', fontSize: 16, maxItems: d.isStory ? 3 : 2, compact: true })}
+        ${renderAnglePoints(d, { ink: '#ffffff', subInk: '#e4e4e7', accent: '#ffffff', divider: 'rgba(255,255,255,0.26)', fontSize: d.isStory ? 22 : 18, maxItems: d.isStory ? 3 : 2, compact: true })}
       </div>
       <div class="qr-sq">${qr.map((b) => `<i class="${b ? '' : 'w'}"></i>`).join('')}</div>
     </div>
@@ -590,18 +590,18 @@ function renderGoldStage(d) {
     }
     .title-3d-canvas { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
     .stage-footer {
-      position: absolute; bottom: ${d.isStory ? 92 : 48}px; left: 64px; right: 64px; z-index: 6; text-align: center;
+      position: absolute; bottom: ${d.isStory ? 56 : 36}px; left: 54px; right: 54px; z-index: 6; text-align: center;
     }
     .lineup {
       font-family: "Anton", sans-serif;
-      font-size: 44px; letter-spacing: 0.06em; text-transform: uppercase; color: #ffffff;
+      font-size: 46px; letter-spacing: 0.06em; text-transform: uppercase; color: #ffffff;
       text-shadow: 0 6px 24px rgba(0,0,0,0.65);
     }
     .sub-lines {
       margin-top: 12px;
       font-family: "Montserrat", sans-serif;
-      font-size: 20px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: #fde68a;
-      line-height: 1.5;
+      font-size: 25px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #fde68a;
+      line-height: 1.44;
     }
   `;
 
@@ -646,13 +646,13 @@ function renderGoldStage(d) {
 
     <canvas id="c3d-gold-title" class="title-3d-canvas"></canvas>
 
-    <div class="stage-footer" data-autofit data-autofit-maxh="${d.isStory ? 440 : 270}" style="overflow:hidden;">
+    <div class="stage-footer" data-autofit data-autofit-maxh="${d.isStory ? 530 : 330}" style="overflow:hidden;">
       <div class="lineup">${esc(d.bullets[0]?.title || d.cta)} | ${esc(d.bullets[1]?.title || d.brandName)}</div>
-      <div class="sub-lines" style="text-transform:none;letter-spacing:0.04em;font-weight:600;">
+      <div class="sub-lines" style="text-transform:none;letter-spacing:0.02em;font-weight:600;">
         ${esc(d.detail)}
       </div>
-      <div style="max-width:820px;margin:0 auto;">${renderAnglePoints(d, { ink: '#fef3c7', subInk: 'rgba(254,243,199,0.92)', accent: '#fbbf24', divider: 'rgba(253,230,138,0.28)', fontSize: 16, maxItems: d.isStory ? 3 : 2, compact: true })}</div>
-      <div class="sub-lines" style="margin-top:10px;">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` • ${esc(d.whatsapp)}` : ''}</div>
+      <div style="max-width:880px;margin:0 auto;">${renderAnglePoints(d, { ink: '#fef3c7', subInk: 'rgba(254,243,199,0.96)', accent: '#fbbf24', divider: 'rgba(253,230,138,0.32)', fontSize: d.isStory ? 22 : 18, maxItems: d.isStory ? 3 : 2, compact: true })}</div>
+      <div class="sub-lines" style="margin-top:12px;font-size:22px;">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` • ${esc(d.whatsapp)}` : ''}</div>
     </div>
   `;
 
@@ -710,8 +710,8 @@ function renderBoltSaas(d) {
       max-width: 920px;
     }
     .bolt-sub {
-      margin-top: 34px; max-width: 760px;
-      font-size: 30px; line-height: 1.48; font-weight: 500; color: #475569;
+      margin-top: 30px; max-width: 860px;
+      font-size: 34px; line-height: 1.44; font-weight: 500; color: #334155;
     }
     /* Barra de prompt cristalina interactiva inferior (idéntica a flyer 4.jpeg) */
     .prompt-glass {
@@ -750,7 +750,7 @@ function renderBoltSaas(d) {
     <div class="blue-horizon"></div>
     <div class="bottom-navy"></div>
 
-    <div class="top-area" data-autofit data-autofit-maxh="${d.isStory ? 1240 : 860}" style="overflow:hidden;">
+    <div class="top-area" data-autofit data-autofit-maxh="${d.isStory ? 1320 : 900}" style="overflow:hidden;">
       <div class="bolt-brand">
         ${d.logoDataUri ? `<img src="${esc(d.logoDataUri)}" alt="${esc(d.brandName)}" />` : ''}
         <span>${esc(d.brandName)}</span>
@@ -759,7 +759,7 @@ function renderBoltSaas(d) {
 
       <div class="bolt-headline">${esc(headlineFull)}</div>
       <div class="bolt-sub">${esc(d.detail)}</div>
-      ${renderAnglePoints(d, { ink: '#0f172a', subInk: '#334155', accent: '#2563eb', divider: 'rgba(15,23,42,0.14)', fontSize: d.isStory ? 21 : 18, maxItems: 3, compact: !d.isStory })}
+      ${renderAnglePoints(d, { ink: '#0f172a', subInk: '#334155', accent: '#2563eb', divider: 'rgba(15,23,42,0.16)', fontSize: d.isStory ? 26 : 22, maxItems: 3, compact: !d.isStory })}
     </div>
 
     <div class="prompt-glass">
@@ -811,11 +811,11 @@ function renderBuzzProof(d) {
     }
     .layout {
       position: relative; z-index: 4; height: 100%;
-      padding: ${d.isStory ? '120px 58px 90px' : '74px 54px 62px'};
-      display: grid; grid-template-columns: 1.06fr 0.94fr; gap: 30px; align-items: center;
+      padding: ${d.isStory ? '96px 46px 76px' : '64px 44px 54px'};
+      display: grid; grid-template-columns: 1.04fr 0.96fr; gap: 28px; align-items: center;
     }
     .left-col { display: flex; flex-direction: column; justify-content: center; }
-    .brand-row { margin-bottom: ${d.isStory ? 64 : 44}px; }
+    .brand-row { margin-bottom: ${d.isStory ? 46 : 34}px; }
     .h-black {
       font-size: ${hSize}px; font-weight: 800; line-height: 0.98; letter-spacing: -0.04em; color: #050508;
     }
@@ -825,9 +825,9 @@ function renderBuzzProof(d) {
       -webkit-background-clip: text; -webkit-text-fill-color: transparent;
     }
     .accent-quote {
-      margin-top: 38px;
-      padding-left: 22px; border-left: 4px solid #f97316;
-      font-size: 29px; line-height: 1.34; font-weight: 800; color: #0b0b0f;
+      margin-top: 32px;
+      padding-left: 22px; border-left: 5px solid #f97316;
+      font-size: 32px; line-height: 1.34; font-weight: 800; color: #0b0b0f;
     }
     .accent-quote .or { color: #ea580c; }
     .cta-wrap { position: relative; margin-top: 48px; display: inline-flex; width: fit-content; }
@@ -855,8 +855,8 @@ function renderBuzzProof(d) {
     }
     .av-bad { background: linear-gradient(135deg, #475569, #1e293b); }
     .av-good { background: linear-gradient(135deg, #f97316, #ec4899); }
-    .chat-txt strong { display: block; font-size: 20px; font-weight: 800; color: #0f172a; }
-    .chat-txt p { margin-top: 4px; font-size: 20px; line-height: 1.32; color: #334155; font-weight: 500; }
+    .chat-txt strong { display: block; font-size: 22px; font-weight: 800; color: #0f172a; }
+    .chat-txt p { margin-top: 4px; font-size: 22px; line-height: 1.34; color: #334155; font-weight: 500; }
     .status-dot {
       position: absolute; top: -16px; right: -12px;
       width: 48px; height: 48px; border-radius: 50%;
@@ -895,9 +895,9 @@ function renderBuzzProof(d) {
       padding: 12px 0; border-bottom: 1px solid #f8fafc;
     }
     .inbox-row:last-child { border-bottom: none; padding-bottom: 0; }
-    .inbox-row strong { display: block; font-size: 17px; color: #0f172a; }
-    .inbox-row span { font-size: 15px; color: #64748b; }
-    .inbox-time { font-size: 15px; font-weight: 700; color: #64748b; white-space: nowrap; }
+    .inbox-row strong { display: block; font-size: 20px; color: #0f172a; }
+    .inbox-row span { font-size: 18px; color: #475569; }
+    .inbox-time { font-size: 17px; font-weight: 700; color: #475569; white-space: nowrap; }
     .scribble-svg { position: absolute; right: 14px; top: 44%; pointer-events: none; z-index: 2; }
   `;
 
@@ -919,7 +919,7 @@ function renderBuzzProof(d) {
         <div class="accent-quote">
           ${esc(d.detail)} <span class="or">· ${esc(d.brandName)}</span>
         </div>
-        ${d.customNote ? `<div style="margin-top:16px;font-size:20px;line-height:1.4;font-weight:700;color:#be185d;">${esc(d.customNote)}</div>` : ''}
+        ${d.customNote ? `<div style="margin-top:18px;font-size:24px;line-height:1.38;font-weight:700;color:#be185d;">${esc(d.customNote)}</div>` : ''}
 
         <div class="cta-wrap">
           <div class="cta-grad-btn">${esc(d.cta)}</div>
@@ -1058,38 +1058,38 @@ function renderSignpost3d(d) {
     }
     /* Flechas 3D verdes (izquierda = antes/problemas) */
     .arrow-left {
-      position: relative; width: 355px; height: ${d.isStory ? 136 : 114}px;
+      position: relative; width: 392px; height: ${d.isStory ? 148 : 120}px;
       margin-right: -8px;
       background: linear-gradient(180deg, #22e66a 0%, #10c453 100%);
-      clip-path: polygon(16% 0%, 100% 8%, 100% 92%, 16% 100%, 0% 50%);
+      clip-path: polygon(14% 0%, 100% 8%, 100% 92%, 14% 100%, 0% 50%);
       display: flex; align-items: center; gap: 14px;
-      padding: 12px 22px 12px 48px;
+      padding: 12px 20px 12px 46px;
       box-shadow: 0 18px 34px rgba(10, 12, 42, 0.45);
       transform: perspective(600px) rotateY(8deg);
     }
     .arrow-left span {
-      font-size: 26px; font-weight: 800; line-height: 1.12; color: #051810;
+      font-size: 28px; font-weight: 800; line-height: 1.14; color: #051810;
     }
     /* Abrazadera 3D metálica púrpura */
     .bracket {
-      width: 84px; height: ${d.isStory ? 104 : 88}px; border-radius: 10px;
+      width: 84px; height: ${d.isStory ? 108 : 90}px; border-radius: 10px;
       background: linear-gradient(90deg, #3b0764 0%, #9333ea 35%, #c084fc 52%, #6b21a8 82%, #2e1065 100%);
       box-shadow: 0 10px 24px rgba(10, 6, 36, 0.55), inset 0 2px 3px rgba(255,255,255,0.45);
       z-index: 8; flex-shrink: 0;
     }
     /* Flechas 3D blancas brillantes (derecha = beneficios con la marca) */
     .arrow-right {
-      position: relative; width: 355px; height: ${d.isStory ? 136 : 114}px;
+      position: relative; width: 392px; height: ${d.isStory ? 148 : 120}px;
       margin-left: -8px;
       background: linear-gradient(180deg, #ffffff 0%, #dbeafe 100%);
-      clip-path: polygon(0% 8%, 84% 0%, 100% 50%, 84% 100%, 0% 92%);
+      clip-path: polygon(0% 8%, 86% 0%, 100% 50%, 86% 100%, 0% 92%);
       display: flex; align-items: center; justify-content: space-between; gap: 14px;
-      padding: 12px 46px 12px 26px;
+      padding: 12px 44px 12px 24px;
       box-shadow: 0 18px 34px rgba(10, 12, 42, 0.42);
       transform: perspective(600px) rotateY(-8deg);
     }
     .arrow-right span {
-      font-size: 26px; font-weight: 800; line-height: 1.12; color: #1d4ed8;
+      font-size: 28px; font-weight: 800; line-height: 1.14; color: #1d4ed8;
     }
     .icon-badge {
       width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0;
@@ -1109,8 +1109,8 @@ function renderSignpost3d(d) {
       box-shadow: 0 18px 38px rgba(10, 12, 52, 0.42);
     }
     .bot-note {
-      max-width: 410px; text-align: right; font-size: 21px; line-height: 1.4; font-weight: 500;
-      color: rgba(255,255,255,0.92);
+      max-width: 445px; text-align: right; font-size: 25px; line-height: 1.38; font-weight: 600;
+      color: rgba(255,255,255,0.96);
     }
   `;
 
@@ -1139,11 +1139,11 @@ function renderSignpost3d(d) {
           <div class="sign-row">
             <div class="arrow-left">
               <div class="icon-badge ic-red">✕</div>
-              <span style="font-size:${fitFontSize(pTxt, 24, 15, 18)}px;">${esc(pTxt)}</span>
+              <span style="font-size:${fitFontSize(pTxt, 27, 17, 19)}px;">${esc(pTxt)}</span>
             </div>
             <div class="bracket"></div>
             <div class="arrow-right">
-              <span style="font-size:${fitFontSize(wTxt, 24, 15, 18)}px;">${esc(wTxt)}</span>
+              <span style="font-size:${fitFontSize(wTxt, 27, 17, 19)}px;">${esc(wTxt)}</span>
               <div class="icon-badge ic-green">✓</div>
             </div>
           </div>
@@ -1154,10 +1154,10 @@ function renderSignpost3d(d) {
 
     <div class="bottom-bar" style="align-items:flex-end;">
       <div class="pill-white" style="flex-shrink:0;">${esc(d.cta)}</div>
-      <div class="bot-note" data-autofit data-autofit-maxh="${d.isStory ? 260 : 180}" style="max-width:430px;">
+      <div class="bot-note" data-autofit data-autofit-maxh="${d.isStory ? 340 : 220}" style="max-width:445px;">
         <div>${esc(d.detail)}</div>
-        ${d.customNote ? `<div style="margin-top:4px;font-weight:700;color:#fde68a;">${esc(d.customNote)}</div>` : ''}
-        <div style="margin-top:6px;font-weight:800;letter-spacing:0.06em;color:#bae6fd;font-size:${fitFontSize(`${d.website} · ${d.whatsapp}`, 19, 14, 28)}px;">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
+        ${d.customNote ? `<div style="margin-top:6px;font-weight:700;color:#fde68a;">${esc(d.customNote)}</div>` : ''}
+        <div style="margin-top:8px;font-weight:800;letter-spacing:0.05em;color:#bae6fd;font-size:${fitFontSize(`${d.website} · ${d.whatsapp}`, 21, 15, 28)}px;">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
       </div>
     </div>
   `;
@@ -1276,12 +1276,12 @@ function renderRoulette3d(d) {
     .dots-bot { bottom: 260px; left: 32px; right: 32px; height: 210px; }
     .brand-tr { position: absolute; top: ${d.isStory ? 66 : 42}px; right: 54px; z-index: 6; }
     .wheel-stage {
-      position: absolute; left: 50%; top: ${d.isStory ? 640 : 485}px;
-      transform: translate(-50%, -50%);
+      position: absolute; left: 50%; top: ${d.isStory ? 575 : 445}px;
+      transform: translate(-50%, -50%) scale(${d.isStory ? 0.94 : 0.88});
       width: 880px; height: 880px; z-index: 4;
     }
     .bottom-cta-block {
-      position: absolute; bottom: ${d.isStory ? 112 : 52}px; left: 54px; right: 54px; z-index: 6;
+      position: absolute; bottom: ${d.isStory ? 66 : 38}px; left: 48px; right: 48px; z-index: 6;
       text-align: center;
     }
     .big-white {
@@ -1350,13 +1350,13 @@ function renderRoulette3d(d) {
       </svg>
     </div>
 
-    <div class="bottom-cta-block" data-autofit data-autofit-maxh="${d.isStory ? 620 : 350}" style="overflow:hidden;">
+    <div class="bottom-cta-block" data-autofit data-autofit-maxh="${d.isStory ? 740 : 430}" style="overflow:hidden;">
       <div class="big-white">${esc(d.headline)}</div>
       <div class="big-white-2">${esc(d.accent)}</div>
-      <div style="margin:12px auto 0;max-width:860px;font-family:'Plus Jakarta Sans',sans-serif;font-size:${d.isStory ? 21 : 17}px;line-height:1.4;font-weight:500;color:rgba(255,255,255,0.94);">${esc(d.detail)}</div>
-      <div style="max-width:820px;margin:0 auto;">${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(255,255,255,0.92)', accent: '#fde047', divider: 'rgba(255,255,255,0.28)', fontSize: d.isStory ? 17 : 15, maxItems: d.isStory ? 3 : 2, compact: true })}</div>
+      <div style="margin:14px auto 0;max-width:900px;font-family:'Plus Jakarta Sans',sans-serif;font-size:${d.isStory ? 26 : 21}px;line-height:1.38;font-weight:600;color:rgba(255,255,255,0.96);">${esc(d.detail)}</div>
+      <div style="max-width:880px;margin:0 auto;">${renderAnglePoints(d, { ink: '#ffffff', subInk: 'rgba(255,255,255,0.96)', accent: '#fde047', divider: 'rgba(255,255,255,0.32)', fontSize: d.isStory ? 23 : 18, maxItems: d.isStory ? 3 : 2, compact: true })}</div>
       <div class="cyan-pill">${esc(d.price ? `${d.cta} · ${d.priceShort || d.price}` : `${d.cta} · ${d.brandName}`)}</div>
-      <div style="margin-top:12px;font-family:'Plus Jakarta Sans',sans-serif;font-size:19px;font-weight:700;letter-spacing:0.1em;color:rgba(255,255,255,0.92);">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
+      <div style="margin-top:14px;font-family:'Plus Jakarta Sans',sans-serif;font-size:22px;font-weight:700;letter-spacing:0.08em;color:rgba(255,255,255,0.95);">${esc(d.website)}${d.whatsapp && d.whatsapp !== d.website ? ` · ${esc(d.whatsapp)}` : ''}</div>
     </div>
   `;
 
@@ -1410,8 +1410,8 @@ function renderCustomEditorialStudio(d, tpl) {
       -webkit-background-clip: text; -webkit-text-fill-color: transparent;
     }
     .hero-detail {
-      margin-top: 36px; max-width: 820px;
-      font-size: 28px; line-height: 1.52; font-weight: 400; color: rgba(255,255,255,0.88);
+      margin-top: 30px; max-width: 880px;
+      font-size: 32px; line-height: 1.46; font-weight: 500; color: rgba(255,255,255,0.94);
     }
     .bot-row {
       display: flex; justify-content: space-between; align-items: center; gap: 24px;
@@ -1436,11 +1436,11 @@ function renderCustomEditorialStudio(d, tpl) {
       <div class="top-tag">${esc(d.tag)}</div>
     </div>
 
-    <div class="main-copy" data-autofit data-autofit-maxh="${d.isStory ? 1380 : 940}" style="overflow:hidden;">
+    <div class="main-copy" data-autofit data-autofit-maxh="${d.isStory ? 1420 : 960}" style="overflow:hidden;">
       <div class="hero-big">${esc(d.headline)}</div>
       <div class="hero-acc">${esc(d.accent)}</div>
       <div class="hero-detail">${esc(d.detail)}</div>
-      ${renderAnglePoints(d, { ink: ink, subInk: 'rgba(255,255,255,0.92)', accent: accent, divider: 'rgba(255,255,255,0.22)', fontSize: d.isStory ? 22 : 19, maxItems: 3, compact: !d.isStory })}
+      ${renderAnglePoints(d, { ink: ink, subInk: 'rgba(255,255,255,0.96)', accent: accent, divider: 'rgba(255,255,255,0.26)', fontSize: d.isStory ? 26 : 22, maxItems: 3, compact: !d.isStory })}
     </div>
 
     <div class="bot-row">
