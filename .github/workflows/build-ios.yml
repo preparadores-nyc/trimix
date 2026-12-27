@@ -1,0 +1,53 @@
+﻿name: Build Trimix iOS App (.ipa unsigned)
+
+on:
+  push:
+    branches:
+      - main
+      - feat/ios-ipa-build
+    paths:
+      - 'mobile_flutter/**'
+      - '.github/workflows/build-ios.yml'
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Build Trimix iOS Unsigned IPA
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies, generate iOS icons & run tests
+        working-directory: mobile_flutter
+        run: |
+          flutter pub get
+          dart run flutter_launcher_icons
+          flutter test
+
+      - name: Build iOS Release (no codesign)
+        working-directory: mobile_flutter
+        run: |
+          flutter build ios --release --no-codesign
+
+      - name: Package Unsigned .ipa for Sideloadly / AltServer
+        working-directory: mobile_flutter
+        run: |
+          rm -rf build/ios/ipa
+          mkdir -p build/ios/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/ipa/Payload/Runner.app
+          cd build/ios/ipa
+          zip -qry Trimix-iOS-Unsigned.ipa Payload
+          ls -lh Trimix-iOS-Unsigned.ipa
+
+      - name: Upload Trimix iOS Unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Trimix-iOS-Unsigned-IPA
+          path: mobile_flutter/build/ios/ipa/Trimix-iOS-Unsigned.ipa
