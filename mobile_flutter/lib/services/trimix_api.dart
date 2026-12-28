@@ -1,0 +1,376 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+const String kTrimixApiBase = 'https://trimix-production.up.railway.app';
+const String kTrimixWebGoogleClientId =
+    '3357726680-6he2hok3m45vlfm7g8jqju2haei721ss.apps.googleusercontent.com';
+const String kTrimixIosGoogleClientId =
+    '3357726680-79e5vktnui4ul6pitd0i0vvteefjrn84.apps.googleusercontent.com';
+
+class TrimixApiException implements Exception {
+  final String message;
+  final String? code;
+  final String? recommendedPlan;
+
+  TrimixApiException(this.message, {this.code, this.recommendedPlan});
+
+  @override
+  String toString() => message;
+}
+
+class TrimixApiClient {
+  static const _tokenKey = 'trimix_native_token';
+  static const _activeBrandKey = 'trimix_native_active_brand';
+
+  String _token = '';
+  String _activeBrandId = '';
+
+  String get token => _token;
+  String get activeBrandId => _activeBrandId;
+  bool get isLoggedIn => _token.isNotEmpty;
+
+  Future<void> loadSavedSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _token = prefs.getString(_tokenKey) ?? '';
+      _activeBrandId = prefs.getString(_activeBrandKey) ?? '';
+    } catch (_) {}
+  }
+
+  Future<void> setToken(String token) async {
+    _token = token;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (token.isEmpty) {
+        await prefs.remove(_tokenKey);
+      } else {
+        await prefs.setString(_tokenKey, token);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setActiveBrandId(String brandId) async {
+    _activeBrandId = brandId;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (brandId.isEmpty) {
+        await prefs.remove(_activeBrandKey);
+      } else {
+        await prefs.setString(_activeBrandKey, brandId);
+      }
+    } catch (_) {}
+  }
+
+  String resolveUrl(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return '$kTrimixApiBase/assets/trimix-symbol.png';
+    if (s.startsWith('http://') || s.startsWith('https://')) return s;
+    return '$kTrimixApiBase${s.startsWith('/') ? '' : '/'}$s';
+  }
+
+  Map<String, String> _headers({bool json = true}) => {
+        if (json) 'Content-Type': 'application/json',
+        if (_token.isNotEmpty) 'Authorization': 'Bearer $_token',
+      };
+
+  Future<Map<String, dynamic>> _request(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    final uri = Uri.parse('$kTrimixApiBase$path');
+    late http.Response resp;
+    if (method == 'GET') {
+      resp = await http.get(uri, headers: _headers(json: false)).timeout(timeout);
+    } else if (method == 'POST') {
+      resp = await http
+          .post(uri, headers: _headers(), body: jsonEncode(body ?? {}))
+          .timeout(timeout);
+    } else if (method == 'PUT') {
+      resp = await http
+          .put(uri, headers: _headers(), body: jsonEncode(body ?? {}))
+          .timeout(timeout);
+    } else if (method == 'DELETE') {
+      resp = await http.delete(uri, headers: _headers(json: false)).timeout(timeout);
+    } else {
+      throw TrimixApiException('Método no soportado: $method');
+    }
+
+    Map<String, dynamic> data;
+    try {
+      data = jsonDecode(resp.body) as Map<String, dynamic>;
+    } catch (_) {
+      throw TrimixApiException('Error de conexión (${resp.statusCode}).');
+    }
+
+    if (resp.statusCode >= 400 || data['ok'] == false) {
+      throw TrimixApiException(
+        (data['error'] ?? 'Error ${resp.statusCode}').toString(),
+        code: data['code']?.toString(),
+        recommendedPlan: data['recommendedPlan']?.toString(),
+      );
+    }
+    return data;
+  }
+
+  Future<Map<String, dynamic>> _uploadMultipart(
+    String path, {
+    required String fieldName,
+    required Uint8List bytes,
+    required String fileName,
+    Map<String, String>? fields,
+    Duration timeout = const Duration(seconds: 60),
+  }) async {
+    final uri = Uri.parse('$kTrimixApiBase$path');
+    final req = http.MultipartRequest('POST', uri);
+    if (_token.isNotEmpty) {
+      req.headers['Authorization'] = 'Bearer $_token';
+    }
+    if (fields != null) req.fields.addAll(fields);
+    req.files.add(http.MultipartFile.fromBytes(fieldName, bytes, filename: fileName));
+    final streamed = await req.send().timeout(timeout);
+    final resp = await http.Response.fromStream(streamed);
+    Map<String, dynamic> data;
+    try {
+      data = jsonDecode(resp.body) as Map<String, dynamic>;
+    } catch (_) {
+      throw TrimixApiException('Error subiendo archivo (${resp.statusCode}).');
+    }
+    if (resp.statusCode >= 400 || data['ok'] == false) {
+      throw TrimixApiException((data['error'] ?? 'No se pudo subir el archivo.').toString());
+    }
+    return data;
+  }
+
+  // ---- Auth & Cuenta ----
+  Future<Map<String, dynamic>> getAuthConfig() => _request('GET', '/api/auth/config');
+  Future<Map<String, dynamic>> getMe() => _request('GET', '/api/auth/me');
+
+  Future<Map<String, dynamic>> register(String name, String email, String password) async {
+    final res = await _request('POST', '/api/auth/register', body: {
+      'name': name,
+      'email': email,
+      'password': password,
+    });
+    if (res['token'] != null) await setToken(res['token'].toString());
+    return res;
+  }
+
+  Future<Map<String, dynamic>> login(String email, String password) async {
+    final res = await _request('POST', '/api/auth/login', body: {
+      'email': email,
+      'password': password,
+    });
+    if (res['token'] != null) await setToken(res['token'].toString());
+    return res;
+  }
+
+  Future<Map<String, dynamic>> authGoogle({String? idToken, String? accessToken}) async {
+    final res = await _request('POST', '/api/auth/google', body: {
+      if (idToken != null && idToken.isNotEmpty) 'idToken': idToken,
+      if (accessToken != null && accessToken.isNotEmpty) 'accessToken': accessToken,
+    });
+    if (res['token'] != null) await setToken(res['token'].toString());
+    return res;
+  }
+
+  Future<Map<String, dynamic>> authApple({
+    required String identityToken,
+    String? givenName,
+    String? familyName,
+    String? email,
+  }) async {
+    final res = await _request('POST', '/api/auth/apple', body: {
+      'identityToken': identityToken,
+      if (givenName != null) 'givenName': givenName,
+      if (familyName != null) 'familyName': familyName,
+      if (email != null) 'email': email,
+    });
+    if (res['token'] != null) await setToken(res['token'].toString());
+    return res;
+  }
+
+  Future<void> deleteAccount() async {
+    await _request('DELETE', '/api/auth/account');
+    await setToken('');
+    await setActiveBrandId('');
+  }
+
+  // ---- Marcas / Páginas ----
+  Future<Map<String, dynamic>> listBrands() => _request('GET', '/api/brands');
+  Future<Map<String, dynamic>> saveBrand(Map<String, dynamic> patch) =>
+      _request('POST', '/api/brands', body: patch);
+  Future<Map<String, dynamic>> deleteBrand(String brandId) =>
+      _request('DELETE', '/api/brands/${Uri.encodeComponent(brandId)}');
+  Future<Map<String, dynamic>> syncAllMetaPages(String brandId) =>
+      _request('POST', '/api/brands/${Uri.encodeComponent(brandId)}/oauth/sync-pages');
+  Future<Map<String, dynamic>> selectMetaPage(String brandId, String pageId) =>
+      _request('POST', '/api/brands/${Uri.encodeComponent(brandId)}/oauth/select-page',
+          body: {'pageId': pageId});
+  Future<Map<String, dynamic>> disconnectMetaOAuth(String brandId) =>
+      _request('POST', '/api/brands/${Uri.encodeComponent(brandId)}/oauth/disconnect',
+          body: {'platform': 'all'});
+
+  Future<String> getMetaOAuthStartUrl(String brandId, {bool mobileChannel = true}) async {
+    final ch = mobileChannel ? 'mobile' : 'web';
+    final res = await _request(
+      'GET',
+      '/api/oauth/facebook/start?brandId=${Uri.encodeComponent(brandId)}&channel=$ch&json=1',
+    );
+    return (res['url'] ?? '').toString();
+  }
+
+  // ---- Análisis de Negocio, PDFs y Logo ----
+  Future<Map<String, dynamic>> analyzeBusiness({
+    required String brandId,
+    required String source,
+    required String whatsapp,
+    required bool useWeb,
+    required bool usePdf,
+  }) =>
+      _request(
+        'POST',
+        '/api/analyze-page',
+        timeout: const Duration(seconds: 65),
+        body: {
+          'brandId': brandId,
+          'platform': 'instagram',
+          'handle': source,
+          'whatsapp': whatsapp,
+          'useWeb': useWeb,
+          'usePdf': usePdf,
+        },
+      );
+
+  Future<Map<String, dynamic>> uploadBrandPdf({
+    required String brandId,
+    required Uint8List bytes,
+    required String fileName,
+  }) =>
+      _uploadMultipart(
+        '/api/brands/${Uri.encodeComponent(brandId)}/pdf',
+        fieldName: 'pdf',
+        bytes: bytes,
+        fileName: fileName,
+        timeout: const Duration(seconds: 75),
+      );
+
+  Future<Map<String, dynamic>> reanalyzeBrandPdf(String brandId, String docId) =>
+      _request(
+        'POST',
+        '/api/brands/${Uri.encodeComponent(brandId)}/pdf/${Uri.encodeComponent(docId)}/reanalyze',
+        timeout: const Duration(seconds: 60),
+      );
+
+  Future<Map<String, dynamic>> deleteBrandPdf(String brandId, String docId) =>
+      _request('DELETE', '/api/brands/${Uri.encodeComponent(brandId)}/pdf/${Uri.encodeComponent(docId)}');
+
+  Future<Map<String, dynamic>> uploadBrandLogo({
+    required String brandId,
+    required Uint8List bytes,
+    required String fileName,
+  }) =>
+      _uploadMultipart(
+        '/api/brands/${Uri.encodeComponent(brandId)}/logo',
+        fieldName: 'logo',
+        bytes: bytes,
+        fileName: fileName,
+      );
+
+  Future<Map<String, dynamic>> resetBrandLogo(String brandId) =>
+      _request('DELETE', '/api/brands/${Uri.encodeComponent(brandId)}/logo');
+
+  // ---- Calendario y Orden de Productos ----
+  Future<Map<String, dynamic>> saveProductOrder(
+    String brandId, {
+    required List<dynamic> products,
+    bool resetStartToday = false,
+    Map<String, dynamic>? calendarConfig,
+  }) =>
+      _request('PUT', '/api/brands/${Uri.encodeComponent(brandId)}/products/order', body: {
+        'products': products,
+        if (resetStartToday) 'resetStartToday': true,
+        if (calendarConfig != null) 'calendarConfig': calendarConfig,
+      });
+
+  Future<Map<String, dynamic>> autoOrganizeCalendar(String brandId) =>
+      _request('POST', '/api/brands/${Uri.encodeComponent(brandId)}/calendar/auto-organize');
+
+  Future<Map<String, dynamic>> saveSchedule(
+    String brandId, {
+    required bool enabled,
+    required String time,
+    required List<String> targets,
+  }) =>
+      _request('POST', '/api/brands/${Uri.encodeComponent(brandId)}/schedule', body: {
+        'enabled': enabled,
+        'time': time,
+        'timezone': 'America/Santiago',
+        'targets': targets,
+      });
+
+  // ---- Plantillas, Ángulos y Estilos de Reel ----
+  Future<Map<String, dynamic>> listTemplates(String? brandId) => _request(
+        'GET',
+        brandId != null && brandId.isNotEmpty
+            ? '/api/templates?brandId=${Uri.encodeComponent(brandId)}'
+            : '/api/templates',
+      );
+
+  Future<Map<String, dynamic>> listContentAngles() => _request('GET', '/api/content-angles');
+  Future<Map<String, dynamic>> listReelStyles() => _request('GET', '/api/reel-styles');
+
+  Future<Map<String, dynamic>> uploadCustomTemplate({
+    required String brandId,
+    required String name,
+    required Uint8List bytes,
+    required String fileName,
+  }) =>
+      _uploadMultipart(
+        '/api/templates/custom',
+        fieldName: 'image',
+        bytes: bytes,
+        fileName: fileName,
+        fields: {'brandId': brandId, 'name': name},
+        timeout: const Duration(seconds: 60),
+      );
+
+  Future<Map<String, dynamic>> deleteCustomTemplate(String templateId) =>
+      _request('DELETE', '/api/templates/custom/${Uri.encodeComponent(templateId)}');
+
+  // ---- Lotes (Vistas previas / Publicación) y Planes ----
+  Future<Map<String, dynamic>> runJob({
+    required String brandId,
+    required String mode,
+    required List<String> targets,
+    String? customTopic,
+    int? productIndex,
+  }) =>
+      _request('POST', '/api/jobs/run', body: {
+        'brandId': brandId,
+        'mode': mode,
+        'targets': targets,
+        if (customTopic != null && customTopic.isNotEmpty) 'customTopic': customTopic,
+        if (productIndex != null) 'productIndex': productIndex,
+      });
+
+  Future<Map<String, dynamic>> getJob(String jobId) =>
+      _request('GET', '/api/jobs/${Uri.encodeComponent(jobId)}');
+
+  Future<Map<String, dynamic>> listJobs(String brandId) =>
+      _request('GET', '/api/jobs?brandId=${Uri.encodeComponent(brandId)}');
+
+  Future<Map<String, dynamic>> getPlans() => _request('GET', '/api/plans');
+
+  Future<Map<String, dynamic>> startCheckout(String planId, String billingType) =>
+      _request('POST', '/api/plans/checkout', body: {
+        'planId': planId,
+        'billingType': billingType,
+      });
+
+  Future<Map<String, dynamic>> cancelSubscription() =>
+      _request('POST', '/api/plans/cancel-subscription');
+}

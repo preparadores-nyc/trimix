@@ -1,0 +1,384 @@
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../services/trimix_api.dart';
+import '../widgets/trimix_ui.dart';
+
+class StepConnectView extends StatefulWidget {
+  final TrimixApiClient api;
+  final List<Map<String, dynamic>> brands;
+  final Map<String, dynamic>? activeBrand;
+  final List<String> selectedChannels;
+  final ValueChanged<String> onSelectBrand;
+  final ValueChanged<List<String>> onChannelsChanged;
+  final Future<void> Function() onRefresh;
+  final VoidCallback onNext;
+
+  const StepConnectView({
+    super.key,
+    required this.api,
+    required this.brands,
+    required this.activeBrand,
+    required this.selectedChannels,
+    required this.onSelectBrand,
+    required this.onChannelsChanged,
+    required this.onRefresh,
+    required this.onNext,
+  });
+
+  @override
+  State<StepConnectView> createState() => _StepConnectViewState();
+}
+
+class _StepConnectViewState extends State<StepConnectView> {
+  bool _busy = false;
+  String _feedback = '';
+
+  Future<void> _connectMetaOAuth() async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    setState(() {
+      _busy = true;
+      _feedback = 'Abriendo autorización oficial de Meta...';
+    });
+    try {
+      final url = await widget.api.getMetaOAuthStartUrl(
+        b['id'].toString(),
+        mobileChannel: !kIsWeb,
+      );
+      if (url.isEmpty) throw Exception('No se pudo generar el enlace OAuth.');
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      setState(() {
+        _feedback = 'Autoriza tu página en Meta y vuelve aquí; luego toca "Actualizar estado".';
+      });
+    } catch (e) {
+      setState(() => _feedback = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _selectMetaPage(String pageId) async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    setState(() {
+      _busy = true;
+      _feedback = 'Vinculando página seleccionada...';
+    });
+    try {
+      await widget.api.selectMetaPage(b['id'].toString(), pageId);
+      await widget.onRefresh();
+      setState(() => _feedback = 'Página vinculada correctamente.');
+    } catch (e) {
+      setState(() => _feedback = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _disconnectOAuth() async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.disconnectMetaOAuth(b['id'].toString());
+      await widget.onRefresh();
+      setState(() => _feedback = 'Conexión Meta desvinculada.');
+    } catch (e) {
+      setState(() => _feedback = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _createNewPageDialog() async {
+    final ctrl = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Nueva página'),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: 'Ej: Mi Tienda Chile',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Crear'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      final res = await widget.api.saveBrand({'name': name});
+      final newId = res['brand']?['id']?.toString();
+      await widget.onRefresh();
+      if (newId != null && newId.isNotEmpty) widget.onSelectBrand(newId);
+    } catch (e) {
+      setState(() => _feedback = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _toggleChannel(String ch, bool val) {
+    final next = {...widget.selectedChannels};
+    if (val) {
+      next.add(ch);
+    } else if (next.length > 1) {
+      next.remove(ch);
+    }
+    widget.onChannelsChanged(next.toList());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final b = widget.activeBrand;
+    final creds = (b?['credentials'] as Map<String, dynamic>?) ?? {};
+    final fb = (creds['facebook'] as Map<String, dynamic>?) ?? {};
+    final ig = (creds['instagram'] as Map<String, dynamic>?) ?? {};
+    final compat = (creds['compatibility'] as Map<String, dynamic>?) ?? {};
+    final pages = (fb['oauthPages'] as List<dynamic>?) ?? [];
+    final overallStatus = (compat['overallStatus'] ?? 'pending').toString();
+
+    final statusColor = overallStatus == 'ready'
+        ? TrimixColors.ok
+        : overallStatus == 'partial'
+            ? TrimixColors.warn
+            : overallStatus == 'incompatible'
+                ? TrimixColors.danger
+                : TrimixColors.muted;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+      children: [
+        const TrimixSectionHeader(
+          kicker: 'Paso 1 de 5',
+          title: 'Conecta tus redes',
+          subtitle: 'Vincula tu Página de Facebook e Instagram Profesional por autorización oficial Meta OAuth.',
+        ),
+
+        // Mis páginas (aisladas una por una)
+        Row(
+          children: [
+            const Text(
+              'Mis páginas',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: TrimixColors.ink),
+            ),
+            const Spacer(),
+            TextButton.icon(
+              onPressed: _busy ? null : _createNewPageDialog,
+              icon: const Icon(Icons.add, size: 17),
+              label: const Text('Nueva página'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: 54,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: widget.brands.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
+            itemBuilder: (_, idx) {
+              final br = widget.brands[idx];
+              final isSel = br['id'] == b?['id'];
+              final logoUrl = widget.api.resolveUrl((br['logoUrl'] ?? '').toString());
+              return ChoiceChip(
+                selected: isSel,
+                showCheckmark: false,
+                avatar: CircleAvatar(
+                  backgroundColor: Colors.white,
+                  backgroundImage: NetworkImage(logoUrl),
+                ),
+                label: Text(
+                  (br['name'] ?? 'Mi Página').toString(),
+                  style: TextStyle(
+                    fontWeight: isSel ? FontWeight.w800 : FontWeight.w600,
+                    color: isSel ? TrimixColors.pinkDeep : TrimixColors.ink,
+                  ),
+                ),
+                selectedColor: TrimixColors.pink.withValues(alpha: 0.14),
+                backgroundColor: TrimixColors.surface,
+                side: BorderSide(color: isSel ? TrimixColors.pink : TrimixColors.border),
+                onSelected: (_) => widget.onSelectBrand(br['id'].toString()),
+              );
+            },
+          ),
+        ),
+
+        const SizedBox(height: 20),
+        const Divider(height: 1, color: TrimixColors.border),
+        const SizedBox(height: 20),
+
+        // Botón oficial Meta OAuth + actualizar estado
+        TrimixGradientButton(
+          label: fb['oauthConnected'] == true ? 'Reconectar con Meta OAuth' : 'Conectar Facebook e Instagram',
+          icon: Icons.verified_user_rounded,
+          loading: _busy,
+          onPressed: _connectMetaOAuth,
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _busy ? null : widget.onRefresh,
+                icon: const Icon(Icons.refresh, size: 17),
+                label: const Text('Actualizar estado'),
+              ),
+            ),
+            if (fb['oauthConnected'] == true || ig['oauthConnected'] == true) ...[
+              const SizedBox(width: 8),
+              TextButton(
+                onPressed: _busy ? null : _disconnectOAuth,
+                style: TextButton.styleFrom(foregroundColor: TrimixColors.danger),
+                child: const Text('Desvincular'),
+              ),
+            ],
+          ],
+        ),
+
+        const SizedBox(height: 18),
+
+        // Estado de compatibilidad Meta
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: statusColor.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    overallStatus == 'ready'
+                        ? CupertinoIcons.checkmark_seal_fill
+                        : CupertinoIcons.info_circle_fill,
+                    size: 18,
+                    color: statusColor,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      (compat['headline'] ?? 'Conecta tu cuenta Meta para validar tus páginas')
+                          .toString()
+                          .replaceAll(RegExp(r'^[^\wÁÉÍÓÚÑ¡¿]+'), ''),
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: statusColor),
+                    ),
+                  ),
+                ],
+              ),
+              if ((compat['detail'] ?? '').toString().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  compat['detail'].toString(),
+                  style: const TextStyle(fontSize: 12.5, color: TrimixColors.inkSoft, height: 1.4),
+                ),
+              ],
+            ],
+          ),
+        ),
+
+        // Páginas detectadas por Meta OAuth (Sirve / No sirve)
+        if (pages.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          const Text(
+            'Páginas detectadas en tu cuenta Meta',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: TrimixColors.ink),
+          ),
+          const SizedBox(height: 8),
+          ...pages.map((raw) {
+            final pg = raw as Map<String, dynamic>;
+            final pgId = (pg['id'] ?? '').toString();
+            final isCur = pgId == (fb['oauthPageId'] ?? '').toString();
+            final statusCode = (pg['statusCode'] ?? '').toString();
+            final canUse = statusCode != 'no_permission';
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: BorderSide(color: isCur ? TrimixColors.pink : TrimixColors.border),
+                ),
+                tileColor: TrimixColors.surface,
+                title: Text(
+                  (pg['name'] ?? 'Página').toString(),
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                ),
+                subtitle: Text(
+                  pg['igUsername'] != null && pg['igUsername'].toString().isNotEmpty
+                      ? 'Instagram ${pg['igUsername']} · ${canUse ? "Compatible" : "Sin permisos"}'
+                      : (canUse ? 'Solo Facebook (sin IG vinculado)' : 'No sirve (sin permisos de publicación)'),
+                  style: const TextStyle(fontSize: 12),
+                ),
+                trailing: isCur
+                    ? const TrimixStatusChip(label: 'Activa', color: TrimixColors.ok)
+                    : TextButton(
+                        onPressed: (!canUse || _busy) ? null : () => _selectMetaPage(pgId),
+                        child: Text(canUse ? 'Elegir' : 'No sirve'),
+                      ),
+              ),
+            );
+          }),
+        ],
+
+        const SizedBox(height: 18),
+        const Divider(height: 1, color: TrimixColors.border),
+        const SizedBox(height: 14),
+
+        // Canales a publicar (switches nativos adaptativos iOS/Android)
+        const Text(
+          'Canales activos para esta página',
+          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: TrimixColors.ink),
+        ),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          activeTrackColor: TrimixColors.pink,
+          title: const Text('Instagram', style: TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(
+            ig['oauthConnected'] == true
+                ? 'Conectado: ${ig['oauthUsername'] ?? "Profesional"}'
+                : '3 Historias 9:16 + 1 Video Reel',
+            style: const TextStyle(fontSize: 12.5),
+          ),
+          value: widget.selectedChannels.contains('instagram'),
+          onChanged: (v) => _toggleChannel('instagram', v),
+        ),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          activeTrackColor: TrimixColors.pink,
+          title: const Text('Facebook', style: TextStyle(fontWeight: FontWeight.w700)),
+          subtitle: Text(
+            fb['oauthConnected'] == true
+                ? 'Conectado: ${fb['oauthPageName'] ?? "Página"}'
+                : '3 Historias + 1 Publicación / Reel',
+            style: const TextStyle(fontSize: 12.5),
+          ),
+          value: widget.selectedChannels.contains('facebook'),
+          onChanged: (v) => _toggleChannel('facebook', v),
+        ),
+
+        if (_feedback.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Text(_feedback, style: const TextStyle(fontSize: 12.5, color: TrimixColors.pinkDeep, fontWeight: FontWeight.w600)),
+        ],
+
+        TrimixStepNavBar(
+          nextLabel: 'Siguiente: Negocio',
+          onNext: widget.onNext,
+        ),
+      ],
+    );
+  }
+}

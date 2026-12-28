@@ -1,28 +1,21 @@
-﻿import 'dart:convert';
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:google_sign_in/google_sign_in.dart';
-import 'package:http/http.dart' as http;
-import 'package:sign_in_with_apple/sign_in_with_apple.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:webview_flutter/webview_flutter.dart';
-import 'package:webview_flutter_android/webview_flutter_android.dart';
-import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
-import 'web_live_frame.dart';
-
-const String kTrimixLiveUrl = 'https://trimix-production.up.railway.app';
-const String kTrimixWebGoogleClientId =
-    '3357726680-6he2hok3m45vlfm7g8jqju2haei721ss.apps.googleusercontent.com';
-const String kTrimixIosGoogleClientId =
-    '3357726680-79e5vktnui4ul6pitd0i0vvteefjrn84.apps.googleusercontent.com';
+import 'screens/auth_sheet.dart';
+import 'screens/plans_view.dart';
+import 'screens/step_business_view.dart';
+import 'screens/step_connect_view.dart';
+import 'screens/step_publish_view.dart';
+import 'screens/step_style_view.dart';
+import 'screens/step_topics_view.dart';
+import 'services/trimix_api.dart';
+import 'widgets/trimix_ui.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
-      statusBarColor: Color(0xFFFCF8FA),
+      statusBarColor: Colors.transparent,
       statusBarIconBrightness: Brightness.dark,
       statusBarBrightness: Brightness.light,
     ),
@@ -33,13 +26,13 @@ void main() {
 class TrimixApp extends StatelessWidget {
   final Locale? previewLocale;
   final TransitionBuilder? previewBuilder;
-  final bool disableWebView;
+  final bool offlineTestMode;
 
   const TrimixApp({
     super.key,
     this.previewLocale,
     this.previewBuilder,
-    this.disableWebView = false,
+    this.offlineTestMode = false,
   });
 
   @override
@@ -51,523 +44,531 @@ class TrimixApp extends StatelessWidget {
       builder: previewBuilder,
       theme: ThemeData(
         useMaterial3: true,
-        colorSchemeSeed: const Color(0xFFEC4899),
-        scaffoldBackgroundColor: const Color(0xFFFCF8FA),
+        colorSchemeSeed: TrimixColors.pink,
+        scaffoldBackgroundColor: TrimixColors.bg,
+        appBarTheme: const AppBarTheme(
+          backgroundColor: TrimixColors.surface,
+          foregroundColor: TrimixColors.ink,
+          elevation: 0,
+          scrolledUnderElevation: 0.5,
+          surfaceTintColor: Colors.transparent,
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: TrimixColors.surface,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: TrimixColors.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: TrimixColors.border),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: TrimixColors.pink, width: 1.6),
+          ),
+        ),
       ),
-      home: TrimixLiveShell(disableWebView: disableWebView),
+      home: TrimixNativeShell(offlineTestMode: offlineTestMode),
     );
   }
 }
 
-class TrimixLiveShell extends StatefulWidget {
-  final bool disableWebView;
+class TrimixNativeShell extends StatefulWidget {
+  final bool offlineTestMode;
 
-  const TrimixLiveShell({super.key, this.disableWebView = false});
+  const TrimixNativeShell({super.key, this.offlineTestMode = false});
 
   @override
-  State<TrimixLiveShell> createState() => _TrimixLiveShellState();
+  State<TrimixNativeShell> createState() => _TrimixNativeShellState();
 }
 
-class _TrimixLiveShellState extends State<TrimixLiveShell> {
-  WebViewController? _controller;
-  double _progress = 0.0;
-  bool _hasError = false;
-  String _errorMessage = '';
-  bool _initialLoadDone = false;
-  int _webReloadKey = 1;
+class _TrimixNativeShellState extends State<TrimixNativeShell> {
+  final _api = TrimixApiClient();
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  bool get _isMobileNative =>
-      !kIsWeb &&
-      !widget.disableWebView &&
-      (defaultTargetPlatform == TargetPlatform.iOS ||
-          defaultTargetPlatform == TargetPlatform.android);
+  int _tabIndex = 0; // 0=Conectar, 1=Negocio, 2=Temas, 3=Diseño, 4=Publicar, 5=Planes
+  bool _loading = true;
+  String _loadError = '';
+
+  bool _isGuest = true;
+  Map<String, dynamic>? _user;
+  Map<String, dynamic>? _plan;
+  List<Map<String, dynamic>> _plans = [];
+  List<Map<String, dynamic>> _brands = [];
+  String _activeBrandId = '';
+  List<String> _selectedChannels = ['instagram', 'facebook'];
+
+  List<Map<String, dynamic>> _templates = [];
+  List<Map<String, dynamic>> _templateCategories = [];
+  List<Map<String, dynamic>> _contentAngles = [];
+  List<Map<String, dynamic>> _reelStyles = [
+    {
+      'id': 'flyer_sync',
+      'name': 'Sincronizado con tus Flyers',
+      'badge': 'Flyer + Motion',
+      'desc': 'Anima tus 3 Historias con movimiento suave, subtítulos cinéticos y cierre CTA.',
+    },
+    {
+      'id': 'cinema_3d',
+      'name': 'Animación 3D Cinematográfica',
+      'badge': '3D Pixar',
+      'desc': 'Mundo 3D real con personaje estilizado, puertas mágicas iluminadas y fuegos artificiales.',
+    },
+    {
+      'id': 'animation_2d',
+      'name': 'Animación 2D / Explicativo',
+      'badge': 'Animación',
+      'desc': 'Personaje 2D animado, íconos ilustrados y tarjetas explicativas.',
+    },
+  ];
 
   @override
   void initState() {
     super.initState();
-    if (_isMobileNative) {
-      _initWebView();
-    }
-  }
-
-  Future<void> _sendAuthResultToWeb(Map<String, dynamic> payload) async {
-    final ctrl = _controller;
-    if (ctrl == null) return;
-    final encoded = jsonEncode(payload);
-    final js = '''
-      (function(p){
-        if (typeof window.__trimixNativeAuthResult === 'function') {
-          window.__trimixNativeAuthResult(p);
-        } else if (p && p.ok && p.token) {
-          try { localStorage.setItem('trimix_token', p.token); } catch(e) {}
-          location.reload();
-        } else {
-          var el = document.getElementById('authMsg');
-          if (el) el.textContent = (p && p.error) || 'No se pudo iniciar sesión.';
+    if (widget.offlineTestMode) {
+      _loading = false;
+      _brands = [
+        {
+          'id': 'demo-page',
+          'name': 'Mi Marca',
+          'website': '',
+          'whatsapp': '',
+          'products': <dynamic>[],
+          'businessDocs': <dynamic>[],
+          'calendar': <dynamic>[],
+          'storyTemplateId': 'glass-pink',
+          'reelConfig': {'style': 'flyer_sync'},
         }
-      })($encoded);
-    ''';
-    try {
-      await ctrl.runJavaScript(js);
-    } catch (_) {}
-  }
-
-  Future<void> _handleNativeAuthMessage(JavaScriptMessage message) async {
-    final action = message.message.trim().toLowerCase();
-    if (action == 'google') {
-      await _runNativeGoogleSignIn();
-    } else if (action == 'apple') {
-      await _runNativeAppleSignIn();
-    }
-  }
-
-  Future<void> _runNativeGoogleSignIn() async {
-    try {
-      final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
-      final gs = GoogleSignIn(
-        scopes: const ['email', 'profile'],
-        clientId: isIos ? kTrimixIosGoogleClientId : null,
-        serverClientId: kTrimixWebGoogleClientId,
-      );
-      final account = await gs.signIn();
-      if (account == null) {
-        await _sendAuthResultToWeb({
-          'ok': false,
-          'error': 'Inicio de sesión con Google cancelado.',
-        });
-        return;
-      }
-      final auth = await account.authentication;
-      final hasId = auth.idToken != null && auth.idToken!.isNotEmpty;
-      final hasAccess = auth.accessToken != null && auth.accessToken!.isNotEmpty;
-      if (!hasId && !hasAccess) {
-        await _sendAuthResultToWeb({
-          'ok': false,
-          'error': 'Google no entregó credenciales válidas.',
-        });
-        return;
-      }
-
-      var resp = await http
-          .post(
-            Uri.parse('$kTrimixLiveUrl/api/auth/google'),
-            headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              if (hasId) 'idToken': auth.idToken,
-              if (hasAccess) 'accessToken': auth.accessToken,
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
-      var data = jsonDecode(resp.body) as Map<String, dynamic>;
-
-      if (resp.statusCode == 401 && hasAccess) {
-        resp = await http
-            .post(
-              Uri.parse('$kTrimixLiveUrl/api/auth/google'),
-              headers: const {'Content-Type': 'application/json'},
-              body: jsonEncode({'accessToken': auth.accessToken}),
-            )
-            .timeout(const Duration(seconds: 15));
-        data = jsonDecode(resp.body) as Map<String, dynamic>;
-      }
-
-      if (resp.statusCode < 400 && data['ok'] == true && data['token'] != null) {
-        await _sendAuthResultToWeb({'ok': true, 'token': data['token']});
-      } else {
-        await _sendAuthResultToWeb({
-          'ok': false,
-          'error': (data['error'] ?? 'No se pudo validar tu cuenta de Google.').toString(),
-        });
-      }
-    } catch (e) {
-      await _sendAuthResultToWeb({
-        'ok': false,
-        'error': 'Error al iniciar sesión con Google: $e',
-      });
-    }
-  }
-
-  Future<void> _runNativeAppleSignIn() async {
-    try {
-      final cred = await SignInWithApple.getAppleIDCredential(
-        scopes: [
-          AppleIDAuthorizationScopes.email,
-          AppleIDAuthorizationScopes.fullName,
-        ],
-      );
-      final idToken = cred.identityToken ?? '';
-      if (idToken.isEmpty) {
-        await _sendAuthResultToWeb({
-          'ok': false,
-          'error': 'Apple no entregó credenciales válidas.',
-        });
-        return;
-      }
-      final resp = await http
-          .post(
-            Uri.parse('$kTrimixLiveUrl/api/auth/apple'),
-            headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'identityToken': idToken,
-              if (cred.givenName != null) 'givenName': cred.givenName,
-              if (cred.familyName != null) 'familyName': cred.familyName,
-              if (cred.email != null) 'email': cred.email,
-            }),
-          )
-          .timeout(const Duration(seconds: 15));
-      final data = jsonDecode(resp.body) as Map<String, dynamic>;
-      if (resp.statusCode < 400 && data['ok'] == true && data['token'] != null) {
-        await _sendAuthResultToWeb({'ok': true, 'token': data['token']});
-      } else {
-        await _sendAuthResultToWeb({
-          'ok': false,
-          'error': (data['error'] ?? 'No se pudo validar tu cuenta de Apple.').toString(),
-        });
-      }
-    } on SignInWithAppleAuthorizationException catch (e) {
-      if (e.code == AuthorizationErrorCode.canceled) {
-        await _sendAuthResultToWeb({
-          'ok': false,
-          'error': 'Inicio de sesión con Apple cancelado.',
-        });
-      } else {
-        await _sendAuthResultToWeb({
-          'ok': false,
-          'error':
-              'Apple Sign-In requiere la versión de App Store (membresía Apple Developer). Usa "Continuar con Google" o tu correo para ingresar ahora.',
-        });
-      }
-    } catch (e) {
-      await _sendAuthResultToWeb({
-        'ok': false,
-        'error': 'No se pudo iniciar sesión con Apple: $e',
-      });
-    }
-  }
-
-  void _initWebView() {
-    late final PlatformWebViewControllerCreationParams params;
-    if (WebViewPlatform.instance is WebKitWebViewPlatform) {
-      params = WebKitWebViewControllerCreationParams(
-        allowsInlineMediaPlayback: true,
-        mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
-      );
+      ];
+      _activeBrandId = 'demo-page';
     } else {
-      params = const PlatformWebViewControllerCreationParams();
+      _bootstrap();
     }
-
-    final controller = WebViewController.fromPlatformCreationParams(params);
-
-    controller
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0xFFFCF8FA))
-      ..addJavaScriptChannel(
-        'TrimixNativeAuth',
-        onMessageReceived: _handleNativeAuthMessage,
-      )
-      ..setNavigationDelegate(
-        NavigationDelegate(
-          onProgress: (int progress) {
-            if (!mounted) return;
-            setState(() {
-              _progress = progress / 100.0;
-              if (progress >= 90) _initialLoadDone = true;
-            });
-          },
-          onPageStarted: (String url) {
-            if (!mounted) return;
-            setState(() {
-              _hasError = false;
-              _errorMessage = '';
-            });
-          },
-          onPageFinished: (String url) {
-            if (!mounted) return;
-            setState(() {
-              _progress = 1.0;
-              _initialLoadDone = true;
-            });
-          },
-          onWebResourceError: (WebResourceError error) {
-            if (error.isForMainFrame == false) return;
-            if (!mounted) return;
-            setState(() {
-              _hasError = true;
-              _errorMessage = error.description;
-              _initialLoadDone = true;
-            });
-          },
-          onNavigationRequest: (NavigationRequest request) {
-            final uri = Uri.tryParse(request.url);
-            if (uri == null) return NavigationDecision.navigate;
-
-            final host = uri.host.toLowerCase();
-            final isInternal = host.contains('trimix-production.up.railway.app') ||
-                host.contains('trimix.cl') ||
-                host.contains('facebook.com') ||
-                host.contains('fbcdn.net') ||
-                host.contains('instagram.com') ||
-                host.contains('appleid.apple.com') ||
-                host.contains('mercadopago') ||
-                host.contains('mercadolibre');
-
-            if (uri.scheme == 'http' || uri.scheme == 'https') {
-              if (isInternal) {
-                return NavigationDecision.navigate;
-              }
-              launchUrl(uri, mode: LaunchMode.externalApplication);
-              return NavigationDecision.prevent;
-            }
-
-            launchUrl(uri, mode: LaunchMode.externalApplication);
-            return NavigationDecision.prevent;
-          },
-        ),
-      )
-      ..loadRequest(Uri.parse(kTrimixLiveUrl));
-
-    if (controller.platform is WebKitWebViewController) {
-      final wk = controller.platform as WebKitWebViewController;
-      wk.setAllowsBackForwardNavigationGestures(true);
-    } else if (controller.platform is AndroidWebViewController) {
-      final android = controller.platform as AndroidWebViewController;
-      android.setMediaPlaybackRequiresUserGesture(false);
-      // Habilita carga nativa de PDFs (múltiples), logos e imágenes de referencia en Android
-      android.setOnShowFileSelector((FileSelectorParams params) async {
-        try {
-          final accept = params.acceptTypes.join(',').toLowerCase();
-          final allowMulti = params.mode == FileSelectorMode.openMultiple;
-          FileType type = FileType.any;
-          List<String>? exts;
-          if (accept.contains('pdf') && !accept.contains('image')) {
-            type = FileType.custom;
-            exts = const ['pdf'];
-          } else if (accept.contains('image') && !accept.contains('pdf')) {
-            type = FileType.image;
-          }
-          final result = await FilePicker.platform.pickFiles(
-            type: type,
-            allowedExtensions: exts,
-            allowMultiple: allowMulti,
-          );
-          if (result == null) return <String>[];
-          return result.files
-              .where((f) => f.path != null && f.path!.isNotEmpty)
-              .map((f) => Uri.file(f.path!).toString())
-              .toList();
-        } catch (_) {
-          return <String>[];
-        }
-      });
-    }
-
-    _controller = controller;
   }
 
-  Future<void> _reload() async {
-    setState(() {
-      _hasError = false;
-      _errorMessage = '';
-      _progress = 0.1;
-    });
-    await _controller?.reload();
+  Map<String, dynamic>? get _activeBrand {
+    if (_brands.isEmpty) return null;
+    for (final b in _brands) {
+      if (b['id']?.toString() == _activeBrandId) return b;
+    }
+    return _brands.first;
+  }
+
+  String get _activeTemplateName {
+    final tid = (_activeBrand?['storyTemplateId'] ?? 'glass-pink').toString();
+    for (final t in _templates) {
+      if (t['id']?.toString() == tid) return (t['name'] ?? tid).toString();
+    }
+    return 'Glass Neon Pink';
+  }
+
+  String get _activeReelStyleName {
+    final rid = (_activeBrand?['reelConfig']?['style'] ?? 'flyer_sync').toString();
+    for (final s in _reelStyles) {
+      if (s['id']?.toString() == rid) return (s['name'] ?? rid).toString();
+    }
+    return 'Sincronizado con tus Flyers';
+  }
+
+  Future<void> _bootstrap() async {
+    await _api.loadSavedSession();
+    _activeBrandId = _api.activeBrandId;
+    await _refreshAll();
+  }
+
+  Future<void> _refreshAll() async {
+    try {
+      final results = await Future.wait([
+        _api.getMe(),
+        _api.listBrands(),
+        _api.getPlans().catchError((_) => <String, dynamic>{'plans': <dynamic>[]}),
+        _api.listContentAngles().catchError((_) => <String, dynamic>{'options': <dynamic>[]}),
+        _api.listReelStyles().catchError((_) => <String, dynamic>{'styles': <dynamic>[]}),
+      ]);
+
+      final me = results[0];
+      final brandsRes = results[1];
+      final plansRes = results[2];
+      final anglesRes = results[3];
+      final reelRes = results[4];
+
+      final rawBrands = ((brandsRes['brands'] as List<dynamic>?) ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+
+      String nextBrandId = _activeBrandId;
+      if (!rawBrands.any((b) => b['id']?.toString() == nextBrandId) && rawBrands.isNotEmpty) {
+        nextBrandId = rawBrands.first['id'].toString();
+      }
+      if (nextBrandId.isNotEmpty) {
+        await _api.setActiveBrandId(nextBrandId);
+      }
+
+      final tplRes = await _api
+          .listTemplates(nextBrandId)
+          .catchError((_) => <String, dynamic>{'templates': <dynamic>[], 'categories': <dynamic>[]});
+
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = '';
+        _isGuest = me['isGuest'] == true;
+        _user = me['user'] is Map ? Map<String, dynamic>.from(me['user'] as Map) : null;
+        _plan = me['plan'] is Map ? Map<String, dynamic>.from(me['plan'] as Map) : null;
+        _brands = rawBrands;
+        _activeBrandId = nextBrandId;
+        _plans = ((plansRes['plans'] as List<dynamic>?) ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+        _contentAngles = ((anglesRes['options'] as List<dynamic>?) ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+        final stylesList = ((reelRes['styles'] as List<dynamic>?) ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+        if (stylesList.isNotEmpty) _reelStyles = stylesList;
+        _templates = ((tplRes['templates'] as List<dynamic>?) ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+        _templateCategories = ((tplRes['categories'] as List<dynamic>?) ?? [])
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+
+        final curTargets = (_activeBrand?['schedule']?['targets'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .toList();
+        if (curTargets != null && curTargets.isNotEmpty) {
+          _selectedChannels = curTargets;
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = e.toString();
+      });
+    }
+  }
+
+  Future<void> _selectBrand(String brandId) async {
+    await _api.setActiveBrandId(brandId);
+    setState(() => _activeBrandId = brandId);
+    await _refreshAll();
+  }
+
+  void _openAuthSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: TrimixColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => AuthAccountSheet(
+        api: _api,
+        user: _user,
+        plan: _plan,
+        isGuest: _isGuest,
+        onAuthChanged: _refreshAll,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    // En el visor web en tiempo real (http://127.0.0.1:5170 / 5173) mostramos Trimix Live interactivo
-    if (kIsWeb && !widget.disableWebView) {
-      return Scaffold(
-        backgroundColor: const Color(0xFFFCF8FA),
-        body: SafeArea(
-          child: Column(
-            children: [
-              Container(
-                height: 36,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: const BoxDecoration(
-                  color: Color(0xFFFFFFFF),
-                  border: Border(
-                    bottom: BorderSide(color: Color(0xFFF3E8EE), width: 1),
+    final activeB = _activeBrand;
+    final hasOAuth = activeB?['credentials']?['facebook']?['oauthConnected'] == true ||
+        activeB?['credentials']?['instagram']?['oauthConnected'] == true;
+    final hasProducts = ((activeB?['products'] as List<dynamic>?) ?? []).isNotEmpty;
+
+    final navTitle = const [
+      'Conectar',
+      'Negocio',
+      'Temas',
+      'Diseño y Reel',
+      'Publicar',
+      'Planes',
+    ][_tabIndex.clamp(0, 5)];
+
+    return Scaffold(
+      key: _scaffoldKey,
+      appBar: AppBar(
+        leading: IconButton(
+          tooltip: 'Menú',
+          icon: const Icon(Icons.menu_rounded),
+          onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+        ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              navTitle,
+              style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900, letterSpacing: -0.2),
+            ),
+            if (activeB != null)
+              Text(
+                (activeB['name'] ?? 'Mi Página').toString(),
+                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: TrimixColors.muted),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+          ],
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: GestureDetector(
+              onTap: _openAuthSheet,
+              child: CircleAvatar(
+                radius: 17,
+                backgroundColor: _isGuest ? TrimixColors.tint : TrimixColors.pink,
+                child: Text(
+                  _isGuest
+                      ? '?'
+                      : ((_user?['name'] ?? 'U').toString().isNotEmpty
+                              ? (_user?['name'] ?? 'U').toString()[0]
+                              : 'U')
+                          .toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: _isGuest ? TrimixColors.ink : Colors.white,
                   ),
                 ),
+              ),
+            ),
+          ),
+        ],
+      ),
+
+      // Menú lateral estilo 3 líneas (Facebook / iOS) con pasos ordenados y acceso a Planes
+      drawer: Drawer(
+        backgroundColor: TrimixColors.surface,
+        child: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
                 child: Row(
                   children: [
-                    Image.asset('assets/logo_trimix.png', width: 18, height: 18),
-                    const SizedBox(width: 6),
+                    Image.asset('assets/logo_trimix.png', width: 34, height: 34),
+                    const SizedBox(width: 10),
                     const Expanded(
-                      child: Text(
-                        'Trimix Live · v2.3',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF18181B),
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Recargar',
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                      icon: const Icon(Icons.refresh, size: 16, color: Color(0xFFEC4899)),
-                      onPressed: () => setState(() => _webReloadKey++),
-                    ),
-                    IconButton(
-                      tooltip: 'Abrir en navegador',
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                      icon: const Icon(Icons.open_in_new, size: 15, color: Color(0xFF52525B)),
-                      onPressed: () => launchUrl(
-                        Uri.parse(kTrimixLiveUrl),
-                        mode: LaunchMode.externalApplication,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('Trimix', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                          Text('Estudio Creativo IA', style: TextStyle(fontSize: 11.5, color: TrimixColors.muted)),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
+              const Divider(height: 1, color: TrimixColors.border),
               Expanded(
-                child: buildWebLiveFrame(kTrimixLiveUrl, reloadKey: _webReloadKey),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    if (!_isMobileNative || _controller == null) {
-      return Scaffold(
-        backgroundColor: const Color(0xFFFCF8FA),
-        body: SafeArea(
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Image.asset('assets/logo_trimix.png', width: 88, height: 88),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Trimix',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Estudio Creativo IA para Redes Sociales · v2.3 Live',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.black54, fontSize: 14),
-                  ),
-                  const SizedBox(height: 20),
-                  FilledButton.icon(
-                    onPressed: () => launchUrl(
-                      Uri.parse(kTrimixLiveUrl),
-                      mode: LaunchMode.externalApplication,
+                child: ListView(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  children: [
+                    _drawerStepTile(0, '1', 'Conectar redes', hasOAuth),
+                    _drawerStepTile(1, '2', 'Analizar negocio y PDFs', hasProducts),
+                    _drawerStepTile(2, '3', 'Temas y calendario', hasProducts),
+                    _drawerStepTile(3, '4', 'Plantillas y Video Reel', true),
+                    _drawerStepTile(4, '5', 'Generar y publicar 3+1', false),
+                    const Divider(height: 20, color: TrimixColors.border),
+                    ListTile(
+                      leading: const Icon(CupertinoIcons.sparkles, color: TrimixColors.pink),
+                      title: const Text('Planes', style: TextStyle(fontWeight: FontWeight.w700)),
+                      selected: _tabIndex == 5,
+                      onTap: () {
+                        Navigator.pop(context);
+                        setState(() => _tabIndex = 5);
+                      },
                     ),
-                    icon: const Icon(Icons.open_in_new),
-                    label: const Text('Abrir Trimix Live'),
-                  ),
-                ],
+                    ListTile(
+                      leading: const Icon(CupertinoIcons.person_crop_circle),
+                      title: Text(
+                        _isGuest ? 'Iniciar sesión' : (_user?['name'] ?? 'Mi cuenta').toString(),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        _isGuest ? 'Google, Apple o correo' : (_user?['email'] ?? '').toString(),
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                      onTap: () {
+                        Navigator.pop(context);
+                        _openAuthSheet();
+                      },
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (bool didPop, Object? result) async {
-        if (didPop) return;
-        final canGoBack = await _controller!.canGoBack();
-        if (canGoBack) {
-          await _controller!.goBack();
-        }
-      },
-      child: Scaffold(
-        backgroundColor: const Color(0xFFFCF8FA),
-        body: SafeArea(
-          child: Stack(
-            children: [
-              WebViewWidget(controller: _controller!),
-              if (_progress > 0 && _progress < 1.0)
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: LinearProgressIndicator(
-                    value: _progress,
-                    minHeight: 3,
-                    backgroundColor: const Color(0xFFFFE4F0),
-                    valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFFEC4899)),
-                  ),
-                ),
-              if (!_initialLoadDone && !_hasError)
-                Container(
-                  color: const Color(0xFFFCF8FA),
-                  alignment: Alignment.center,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Image.asset('assets/logo_trimix.png', width: 84, height: 84),
-                      const SizedBox(height: 16),
-                      const Text(
-                        'Trimix',
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w900,
-                          color: Color(0xFF18181B),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      const SizedBox(
-                        width: 28,
-                        height: 28,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 3,
-                          color: Color(0xFFEC4899),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              if (_hasError)
-                Container(
-                  color: const Color(0xFFFCF8FA),
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.all(28),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Image.asset('assets/logo_trimix.png', width: 72, height: 72),
-                      const SizedBox(height: 16),
-                      const Text(
-                        'Sin conexión con Trimix',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        _errorMessage.isNotEmpty
-                            ? _errorMessage
-                            : 'Revisa tu conexión a internet e intenta nuevamente.',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.black54, fontSize: 13),
-                      ),
-                      const SizedBox(height: 18),
-                      FilledButton.icon(
-                        onPressed: _reload,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: const Color(0xFFEC4899),
-                        ),
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('Reintentar'),
-                      ),
-                    ],
-                  ),
-                ),
             ],
           ),
         ),
       ),
+
+      body: _loading
+          ? const Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircularProgressIndicator(color: TrimixColors.pink),
+                  SizedBox(height: 14),
+                  Text('Cargando tu estudio Trimix...', style: TextStyle(color: TrimixColors.muted)),
+                ],
+              ),
+            )
+          : _loadError.isNotEmpty && _brands.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Image.asset('assets/logo_trimix.png', width: 64, height: 64),
+                        const SizedBox(height: 14),
+                        const Text('Sin conexión con Trimix', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+                        const SizedBox(height: 6),
+                        Text(_loadError, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, color: TrimixColors.muted)),
+                        const SizedBox(height: 16),
+                        TrimixGradientButton(label: 'Reintentar', onPressed: _refreshAll, fullWidth: false),
+                      ],
+                    ),
+                  ),
+                )
+              : IndexedStack(
+                  index: _tabIndex.clamp(0, 5),
+                  children: [
+                    StepConnectView(
+                      api: _api,
+                      brands: _brands,
+                      activeBrand: activeB,
+                      selectedChannels: _selectedChannels,
+                      onSelectBrand: _selectBrand,
+                      onChannelsChanged: (ch) => setState(() => _selectedChannels = ch),
+                      onRefresh: _refreshAll,
+                      onNext: () => setState(() => _tabIndex = 1),
+                    ),
+                    StepBusinessView(
+                      api: _api,
+                      activeBrand: activeB,
+                      onRefresh: _refreshAll,
+                      onBack: () => setState(() => _tabIndex = 0),
+                      onNext: () => setState(() => _tabIndex = 2),
+                    ),
+                    StepTopicsView(
+                      api: _api,
+                      activeBrand: activeB,
+                      contentAngles: _contentAngles,
+                      onRefresh: _refreshAll,
+                      onBack: () => setState(() => _tabIndex = 1),
+                      onNext: () => setState(() => _tabIndex = 3),
+                    ),
+                    StepStyleView(
+                      api: _api,
+                      activeBrand: activeB,
+                      templates: _templates,
+                      templateCategories: _templateCategories,
+                      reelStyles: _reelStyles,
+                      onRefresh: _refreshAll,
+                      onBack: () => setState(() => _tabIndex = 2),
+                      onNext: () => setState(() => _tabIndex = 4),
+                    ),
+                    StepPublishView(
+                      api: _api,
+                      activeBrand: activeB,
+                      selectedChannels: _selectedChannels,
+                      activeTemplateName: _activeTemplateName,
+                      activeReelStyleName: _activeReelStyleName,
+                      onRefresh: _refreshAll,
+                      onBack: () => setState(() => _tabIndex = 3),
+                      onOpenPlans: () => setState(() => _tabIndex = 5),
+                    ),
+                    PlansView(
+                      api: _api,
+                      plans: _plans,
+                      currentPlan: _plan,
+                      isGuest: _isGuest,
+                      onRequireAuth: _openAuthSheet,
+                    ),
+                  ],
+                ),
+
+      // Barra de navegación inferior 100% nativa (iPhone & Android)
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tabIndex < 5 ? _tabIndex : 0,
+        backgroundColor: TrimixColors.surface,
+        indicatorColor: TrimixColors.pink.withValues(alpha: 0.14),
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(CupertinoIcons.link),
+            selectedIcon: Icon(CupertinoIcons.link, color: TrimixColors.pinkDeep),
+            label: 'Conectar',
+          ),
+          NavigationDestination(
+            icon: Icon(CupertinoIcons.doc_text_search),
+            selectedIcon: Icon(CupertinoIcons.doc_text_search, color: TrimixColors.pinkDeep),
+            label: 'Negocio',
+          ),
+          NavigationDestination(
+            icon: Icon(CupertinoIcons.calendar),
+            selectedIcon: Icon(CupertinoIcons.calendar, color: TrimixColors.pinkDeep),
+            label: 'Temas',
+          ),
+          NavigationDestination(
+            icon: Icon(CupertinoIcons.square_grid_2x2),
+            selectedIcon: Icon(CupertinoIcons.square_grid_2x2_fill, color: TrimixColors.pinkDeep),
+            label: 'Diseño',
+          ),
+          NavigationDestination(
+            icon: Icon(CupertinoIcons.paperplane),
+            selectedIcon: Icon(CupertinoIcons.paperplane_fill, color: TrimixColors.pinkDeep),
+            label: 'Publicar',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _drawerStepTile(int idx, String num, String title, bool done) {
+    final isSel = _tabIndex == idx;
+    return ListTile(
+      selected: isSel,
+      selectedTileColor: TrimixColors.pink.withValues(alpha: 0.08),
+      leading: CircleAvatar(
+        radius: 13,
+        backgroundColor: isSel
+            ? TrimixColors.pink
+            : done
+                ? TrimixColors.ok
+                : TrimixColors.tint,
+        child: Text(
+          done ? '✓' : num,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            color: (isSel || done) ? Colors.white : TrimixColors.ink,
+          ),
+        ),
+      ),
+      title: Text(
+        title,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: isSel ? FontWeight.w800 : FontWeight.w600,
+          color: isSel ? TrimixColors.pinkDeep : TrimixColors.ink,
+        ),
+      ),
+      onTap: () {
+        Navigator.pop(context);
+        setState(() => _tabIndex = idx);
+      },
     );
   }
 }
