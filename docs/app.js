@@ -14,12 +14,17 @@ let dragProdIndex = -1;
 let selectedCheckoutPlanId = 'pro';
 let currentJobId = null;
 let pollTimer = null;
+let etaClockTimer = null;
+let etaTargetMs = 0;
+let etaStartedMs = 0;
+let etaActive = false;
 let myTemplates = [];
 let templateCategories = [];
 let activeTplCategory = 'all';
 let contentAngleOptions = [];
 let reelStyleOptions = [
   { id: 'flyer_sync', name: 'Sincronizado con tus Flyers', badge: 'Flyer + Motion', desc: 'Anima tus 3 Historias con zoom Ken Burns, resortes, subtítulos cinéticos y cierre CTA.', independent: false },
+  { id: 'cinema_3d', name: 'Animación 3D Cinematográfica', badge: '3D Pixar', desc: 'Mundo 3D real con personaje estilizado, puertas mágicas iluminadas, cámara de cine, partículas y cierre con fuegos artificiales.', independent: true },
   { id: 'animation_2d', name: 'Animación 2D / Explicativo', badge: 'Animación', desc: 'Personaje 2D animado, íconos ilustrados en movimiento, fondos vibrantes y tarjetas explicativas (independiente del flyer).', independent: true },
   { id: 'paper_cut', name: 'Papel Recortado (Paper Cut)', badge: 'Artesanal 3D', desc: 'Capas de papel texturizado con sombras reales, cintas doradas y sellos animados estilo estudio.', independent: true },
   { id: 'kinetic_neon', name: 'Tipografía Cinética Neón', badge: 'Viral Alto Impacto', desc: 'Fondo oscuro con ondas neón al ritmo de la música, tipografía gigante y alto contraste para retención máxima.', independent: true },
@@ -313,6 +318,64 @@ function persistAnalysisSourceOptions() {
   }).catch(() => {});
   analysisOptionsSavePromise = req;
   return req;
+}
+
+function formatClockMMSS(totalSec) {
+  const s = Math.max(0, Math.round(Number(totalSec || 0)));
+  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
+
+function stopEtaCountdown({ showCompletedElapsed = false, elapsedSec = null } = {}) {
+  clearInterval(etaClockTimer);
+  etaClockTimer = null;
+  etaActive = false;
+  const badge = $('vpCountdownBadge');
+  const txt = $('vpCountdownText');
+  if (!badge || !txt) return;
+  if (showCompletedElapsed) {
+    const secs = elapsedSec !== null && elapsedSec !== undefined
+      ? Number(elapsedSec)
+      : (etaStartedMs ? Math.max(1, Math.round((Date.now() - etaStartedMs) / 1000)) : 0);
+    if (secs > 0) {
+      badge.style.display = 'inline-flex';
+      txt.textContent = `Listo en ${formatClockMMSS(secs)}`;
+      return;
+    }
+  }
+  badge.style.display = 'none';
+}
+
+function renderEtaTick() {
+  const badge = $('vpCountdownBadge');
+  const txt = $('vpCountdownText');
+  if (!badge || !txt || !etaActive) return;
+  badge.style.display = 'inline-flex';
+  const remSec = Math.ceil((etaTargetMs - Date.now()) / 1000);
+  if (remSec > 2) {
+    txt.textContent = `Quedan aprox. ${formatClockMMSS(remSec)}`;
+  } else {
+    const elapsed = etaStartedMs ? Math.max(1, Math.round((Date.now() - etaStartedMs) / 1000)) : 0;
+    txt.textContent = `Finalizando… (${formatClockMMSS(elapsed)})`;
+  }
+}
+
+function startOrSyncEtaCountdown({ etaSeconds = 30, startedAtMs = null } = {}) {
+  const safeEta = Math.max(4, Number(etaSeconds || 30));
+  if (!etaActive) {
+    etaActive = true;
+    etaStartedMs = Number(startedAtMs || Date.now());
+    etaTargetMs = Date.now() + safeEta * 1000;
+    clearInterval(etaClockTimer);
+    renderEtaTick();
+    etaClockTimer = setInterval(renderEtaTick, 1000);
+  } else {
+    // Reconciliación suave con el servidor para evitar saltos bruscos
+    const desiredTarget = Date.now() + safeEta * 1000;
+    etaTargetMs = Math.round(etaTargetMs * 0.45 + desiredTarget * 0.55);
+    renderEtaTick();
+  }
 }
 
 function updateVisualProgressCard({ state = 'idle', progress = 0, title = '', detail = '', mode = 'preview', stage = '' } = {}) {
@@ -717,13 +780,17 @@ function renderProductCalendarGrid(b) {
     const ovProdId = overrides[day.date] || '';
     const dayTag = day.isToday ? 'HOY' : day.isTomorrow ? 'MAÑANA' : day.weekday;
     const prodLabel = day.product ? formatProductWithPrice(day.product) : 'Sin producto';
+    const themeLabel = day.themeLabel || day.product?.category || '';
+    const angleLabel = day.recommendedAngleLabel || '';
     return `
       <div class="cal-day-cell ${day.isToday ? 'today' : ''} ${day.isOverride ? 'override' : ''}">
         <div class="cal-day-head">
           <span>${escHtml(dayTag)} · ${escHtml(day.dayLabel)}</span>
           <span>${escHtml(day.scheduledTime || '11:00')}</span>
         </div>
+        ${themeLabel ? `<span class="cal-day-theme" title="${escHtml(themeLabel)}">${escHtml(themeLabel)}</span>` : ''}
         <div class="cal-day-prod" title="${escHtml(prodLabel)}">${escHtml(prodLabel)}</div>
+        ${angleLabel ? `<span class="cal-day-angle">${escHtml(angleLabel)}</span>` : ''}
         <select class="cal-day-select" data-cal-date="${escHtml(day.date)}" aria-label="Producto para ${escHtml(day.date)}">
           <option value="">Auto (secuencia)</option>
           ${prods.map((p, idx) => `<option value="${escHtml(p.id)}" ${ovProdId === p.id ? 'selected' : ''}>${idx + 1}. ${escHtml(formatProductWithPrice(p).slice(0, 36))}</option>`).join('')}
@@ -1282,6 +1349,7 @@ function clearTransientPageFeedback() {
 async function switchActiveBrand(newBrandId) {
   if (!newBrandId) return;
   clearTimeout(pollTimer);
+  stopEtaCountdown();
   currentJobId = null;
   activeBrandId = newBrandId;
   localStorage.setItem('trimix_active_brand_id', newBrandId);
@@ -1622,6 +1690,26 @@ $('btnAddProductManual')?.addEventListener('click', async () => {
   if ($('newProdDesc')) $('newProdDesc').value = '';
 });
 
+$('btnAutoOrganizeCalendar')?.addEventListener('click', async () => {
+  if (!activeBrandId) return;
+  if ($('orderSaveMsg')) $('orderSaveMsg').textContent = 'Organizando automáticamente los temas y productos de tus PDFs día por día...';
+  try {
+    const res = await api(`/api/brands/${encodeURIComponent(activeBrandId)}/calendar/auto-organize`, { method: 'POST' });
+    const idx = brands.findIndex((x) => x.id === activeBrandId);
+    if (idx >= 0 && res.brand) {
+      brands[idx] = { ...res.brand, calendar: res.calendar || [] };
+    }
+    const fresh = getActiveBrandObj();
+    renderContentAndTopicTab(fresh);
+    renderDeepProfileBox(fresh);
+    updateLaunchSummary();
+    const themesTxt = Array.isArray(res.themes) && res.themes.length ? ` (${res.themes.length} temas intercalados)` : '';
+    if ($('orderSaveMsg')) $('orderSaveMsg').textContent = `¡Calendario organizado! ${res.organizedCount || 0} productos distribuidos día a día${themesTxt}.`;
+  } catch (err) {
+    if ($('orderSaveMsg')) $('orderSaveMsg').textContent = err.message;
+  }
+});
+
 $('btnResetOrderToday')?.addEventListener('click', async () => {
   const b = getActiveBrandObj();
   if (!b) return;
@@ -1629,22 +1717,35 @@ $('btnResetOrderToday')?.addEventListener('click', async () => {
 });
 
 $('btnUploadBrandPdf')?.addEventListener('click', async () => {
-  const file = $('brandPdfFile')?.files?.[0];
-  if (!file) {
-    if ($('brandPdfMsg')) $('brandPdfMsg').textContent = 'Selecciona primero un archivo PDF (.pdf).';
+  const files = [...($('brandPdfFile')?.files || [])];
+  if (!files.length) {
+    if ($('brandPdfMsg')) $('brandPdfMsg').textContent = 'Selecciona primero uno o varios archivos PDF (.pdf).';
     return;
   }
   $('btnUploadBrandPdf').disabled = true;
-  if ($('brandPdfMsg')) $('brandPdfMsg').textContent = 'Analizando PDF con IA y guardándolo como base de conocimiento exclusiva de esta página...';
   try {
     await persistAnalysisSourceOptions();
-    const fd = new FormData();
-    fd.append('pdf', file);
-    const res = await api(`/api/brands/${encodeURIComponent(activeBrandId)}/pdf`, { method: 'POST', body: fd });
+    let totalExtracted = 0;
+    let totalPages = 0;
+    let lastRes = null;
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if ($('brandPdfMsg')) {
+        $('brandPdfMsg').textContent = `Leyendo a profundidad PDF ${i + 1}/${files.length} ("${file.name}") y organizando temas y calendario...`;
+      }
+      const fd = new FormData();
+      fd.append('pdf', file);
+      lastRes = await api(`/api/brands/${encodeURIComponent(activeBrandId)}/pdf`, { method: 'POST', body: fd });
+      totalExtracted += Number(lastRes?.doc?.productsCount || 0);
+      totalPages += Number(lastRes?.doc?.numPages || 1);
+    }
     if ($('brandPdfFile')) $('brandPdfFile').value = '';
     if ($('brandPdfMsg')) {
-      const eng = formatAiEngineBadge(res.doc?.analysisEngine);
-      $('brandPdfMsg').textContent = `PDF "${res.doc.fileName}" guardado en esta página (${eng} · ${res.doc.numPages} pág. · ${res.doc.productsCount} productos extraídos).`;
+      const eng = formatAiEngineBadge(lastRes?.doc?.analysisEngine);
+      const totalBrandProds = lastRes?.brand?.products?.length || totalExtracted;
+      $('brandPdfMsg').textContent = files.length === 1
+        ? `PDF "${lastRes.doc.fileName}" leído a profundidad (${eng} · ${totalPages} pág. · ${totalBrandProds} productos organizados por tema y día en tu calendario).`
+        : `${files.length} PDFs leídos a profundidad (${totalPages} pág. en total · ${totalBrandProds} productos organizados automáticamente por tema y día en el Paso 3).`;
     }
     await refreshSessionAndBrands();
   } catch (err) {
@@ -2239,15 +2340,28 @@ async function pollJob(jobId) {
       detail: job.stageDetail || job.errorFriendly || 'Procesando tu lote en alta definición...'
     });
 
+    if (isRunning) {
+      startOrSyncEtaCountdown({
+        etaSeconds: job.etaSeconds ?? 24,
+        startedAtMs: job.startedAtMs
+      });
+    } else {
+      stopEtaCountdown({
+        showCompletedElapsed: cardState === 'done' || cardState === 'warning',
+        elapsedSec: job.elapsedSec
+      });
+    }
+
     if (job.manifest) renderBatchPreviews(job, { scrollIntoView: !isRunning });
     $('twoFaModal').classList.toggle('open', job.status === 'waiting_2fa');
     if (isRunning) {
-      pollTimer = setTimeout(() => pollJob(jobId), 1800);
+      pollTimer = setTimeout(() => pollJob(jobId), 1500);
     } else {
       setLaunchButtonsDisabled(false);
       await loadActiveBrandJobs(activeBrandId);
     }
   } catch {
+    stopEtaCountdown();
     setLaunchButtonsDisabled(false);
   }
 }
@@ -2260,8 +2374,13 @@ async function launchJob(mode) {
   const dailyCustomTopics = collectPerDayPlannerFromDom();
   const focusVal = $('productFocusSelect')?.value;
   const productIndex = (topicMode === 'auto' && focusVal && focusVal !== 'auto' && !Number.isNaN(Number(focusVal))) ? Number(focusVal) : null;
+  const bActive = getActiveBrandObj();
+  const activeReelStyle = bActive?.reelConfig?.style || 'flyer_sync';
+  const initialEstSec = (activeReelStyle === 'cinema_3d' ? 48 : 32) + (mode === 'publish' ? 15 : 0);
 
   setLaunchButtonsDisabled(true);
+  stopEtaCountdown();
+  startOrSyncEtaCountdown({ etaSeconds: initialEstSec, startedAtMs: Date.now() });
   updateVisualProgressCard({
     state: 'running',
     progress: 10,
@@ -2312,8 +2431,13 @@ async function launchJob(mode) {
       })
     });
     currentJobId = job.id;
+    startOrSyncEtaCountdown({
+      etaSeconds: job.etaSeconds ?? initialEstSec,
+      startedAtMs: job.startedAtMs
+    });
     pollJob(job.id);
   } catch (err) {
+    stopEtaCountdown();
     updateVisualProgressCard({
       state: 'failed',
       progress: 100,

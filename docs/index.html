@@ -343,10 +343,10 @@
 
                 <div class="upload-strip pdf-upload-strip">
                   <div class="field-clean" style="grid-column:span 2;">
-                    <label for="brandPdfFile">Archivo PDF de catálogo o servicios (.pdf, máx. 15 MB)</label>
-                    <input id="brandPdfFile" type="file" accept="application/pdf,.pdf" />
+                    <label for="brandPdfFile">Uno o varios archivos PDF de catálogo o servicios (.pdf, máx. 15 MB c/u)</label>
+                    <input id="brandPdfFile" type="file" accept="application/pdf,.pdf" multiple />
                   </div>
-                  <button type="button" id="btnUploadBrandPdf" class="btn-dark btn-sm" style="align-self:end;height:40px;">Subir PDF</button>
+                  <button type="button" id="btnUploadBrandPdf" class="btn-dark btn-sm" style="align-self:end;height:40px;">Subir y analizar PDFs</button>
                 </div>
                 <p id="brandPdfMsg" class="feedback-line"></p>
                 <div id="brandPdfList" class="pdf-docs-list"></div>
@@ -464,6 +464,7 @@
                     <p class="muted-sub">Arrastra o mueve con flechas el orden diario de tus productos (con su precio). También puedes fijar una fecha específica.</p>
                   </div>
                   <div class="inline-actions">
+                    <button type="button" id="btnAutoOrganizeCalendar" class="btn-dark btn-sm" title="Intercala automáticamente los temas y productos de tus PDFs por día">Organizar temas desde PDFs</button>
                     <button type="button" id="btnResetOrderToday" class="btn-subtle btn-sm">Empezar #1 hoy</button>
                   </div>
                 </div>
@@ -721,7 +722,13 @@
                 <div class="vp-text">
                   <div class="vp-title-row">
                     <strong id="vpTitle">Listo para crear tus flyers</strong>
-                    <span id="vpPercent" class="vp-percent">0%</span>
+                    <div class="vp-metrics-right">
+                      <span id="vpCountdownBadge" class="vp-countdown-badge" style="display:none;">
+                        <span class="vp-clock-dot"></span>
+                        <span id="vpCountdownText">00:30 restantes</span>
+                      </span>
+                      <span id="vpPercent" class="vp-percent">0%</span>
+                    </div>
                   </div>
                   <p id="jobStatusLine" class="vp-sub">Pulsa "Generar vista previa" para diseñar tus 3 Historias, Flyer Feed y Video Reel, o publica directamente en tus redes.</p>
                 </div>

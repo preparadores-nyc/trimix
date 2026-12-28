@@ -52,6 +52,7 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>com.googleusercontent.apps.3357726680-79e5vktnui4ul6pitd0i0vvteefjrn84</string>
+				<string>trimix</string>
 			</array>
 		</dict>
 	</array>

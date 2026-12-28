@@ -592,16 +592,40 @@ function parseCatalogTextIntoStructuredData(rawText, fileName = 'catalogo.pdf', 
   }
   flushCurrent();
 
-  const cleanProducts = products.slice(0, 35).map(({ _key, ...rest }) => rest);
+  const cleanProducts = products.slice(0, 60).map(({ _key, ...rest }) => rest);
+
+  // Extraer temas/categorías y preguntas frecuentes (FAQ) reales del PDF para enriquecer flyers y agenda diaria
+  const themeSet = new Set();
+  for (const p of cleanProducts) {
+    if (p.category && p.category.length >= 3) themeSet.add(p.category.trim());
+  }
+  const headingMatches = normalized.match(/^#{2,3}\s+(.+)$/gm) || [];
+  for (const hm of headingMatches) {
+    const t = hm.replace(/^#{2,3}\s+/, '').replace(/^\d{1,2}\.\s+/, '').trim();
+    if (t.length >= 3 && t.length <= 64 && !/^tarifas\s+de\b/i.test(t)) themeSet.add(t);
+  }
+  const faqs = [];
+  const rawLinesFaq = normalized.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  for (let i = 0; i < rawLinesFaq.length && faqs.length < 8; i++) {
+    const ln = rawLinesFaq[i];
+    if (/^[¿?].+\?$/.test(ln) && ln.length >= 10 && ln.length <= 130) {
+      const next = rawLinesFaq[i + 1] || '';
+      if (next.length >= 12 && !/^[¿?]/.test(next)) {
+        faqs.push({ q: truncateClean(ln, 120), a: truncateClean(next, 220) });
+      }
+    }
+  }
 
   return {
     textLength: normalized.length,
-    rawTextExcerpt: normalized.slice(0, 16000),
+    rawTextExcerpt: normalized.slice(0, 36000),
     businessSummary,
     detectedWebsite,
     detectedWhatsapp,
     detectedEmail,
     offers,
+    themes: [...themeSet].slice(0, 12),
+    faqs,
     products: cleanProducts
   };
 }
@@ -669,10 +693,37 @@ async function parseBusinessPdfBuffer(buffer, originalName = 'catalogo.pdf', {
     throw new Error('No se pudo extraer texto legible del PDF (verifica que el archivo no esté dañado o vacío).');
   }
 
-  const finalProducts = aiResult?.products?.length ? aiResult.products : heuristic.products;
+  // Fusionar IA + tablas espaciales para no perder ningún producto/precio en PDFs extensos
+  const normProdKey = (n) => String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  let finalProducts = [];
+  if (aiResult?.products?.length) {
+    const seen = new Set();
+    for (const p of aiResult.products) {
+      const k = normProdKey(p.name);
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        finalProducts.push(p);
+      }
+    }
+    for (const hp of heuristic.products || []) {
+      const k = normProdKey(hp.name);
+      if (k && !seen.has(k) && finalProducts.length < 60) {
+        seen.add(k);
+        finalProducts.push(hp);
+      }
+    }
+  } else {
+    finalProducts = heuristic.products;
+  }
+
   const analysisEngine = aiResult
     ? aiResult.analysisEngine
     : (tableProducts.length >= 2 ? 'spatial_table_parser' : 'text_parser');
+
+  const mergedThemes = [...new Set([
+    ...finalProducts.map((p) => String(p.category || '').trim()).filter(Boolean),
+    ...(heuristic.themes || [])
+  ])].slice(0, 14);
 
   return {
     id: finalDocId,
@@ -689,8 +740,10 @@ async function parseBusinessPdfBuffer(buffer, originalName = 'catalogo.pdf', {
     detectedWhatsapp: aiResult?.detectedWhatsapp || heuristic.detectedWhatsapp,
     detectedEmail: aiResult?.detectedEmail || heuristic.detectedEmail,
     offers: aiResult?.offers?.length ? aiResult.offers : heuristic.offers,
+    themes: mergedThemes,
+    faqs: heuristic.faqs || [],
     textLength: Math.max(heuristic.textLength, formattedText.length),
-    rawTextExcerpt: heuristic.rawTextExcerpt || formattedText.slice(0, 16000),
+    rawTextExcerpt: heuristic.rawTextExcerpt || formattedText.slice(0, 36000),
     products: finalProducts
   };
 }

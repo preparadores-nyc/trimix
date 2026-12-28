@@ -163,7 +163,7 @@ function normalizeAiProducts(rawProducts, { defaultSource = 'ai_analysis', defau
       ...(docId ? { sourceDocId: docId } : {}),
       ...(fileName ? { sourceFile: fileName } : {})
     });
-    if (out.length >= 40) break;
+    if (out.length >= 60) break;
   }
   return out;
 }
@@ -439,16 +439,17 @@ async function analyzePageWithAI({
     visibleText: cleanStr(p.visibleText, 1800)
   }));
 
-  const pdfBlock = (Array.isArray(pdfDocs) ? pdfDocs : []).slice(0, 5).map((doc) => ({
+  const pdfBlock = (Array.isArray(pdfDocs) ? pdfDocs : []).slice(0, 10).map((doc) => ({
     fileName: doc.fileName,
-    businessSummary: cleanStr(doc.businessSummary, 350),
-    rawTextExcerpt: String(doc.rawTextExcerpt || '').slice(0, 6500),
-    extractedProducts: (Array.isArray(doc.products) ? doc.products : []).slice(0, 35).map((p) => ({
+    businessSummary: cleanStr(doc.businessSummary, 420),
+    themes: Array.isArray(doc.themes) ? doc.themes.slice(0, 12) : [],
+    rawTextExcerpt: String(doc.rawTextExcerpt || '').slice(0, 14000),
+    extractedProducts: (Array.isArray(doc.products) ? doc.products : []).slice(0, 60).map((p) => ({
       name: p.name,
       category: p.category || '',
       price: p.price || '',
-      description: cleanStr(p.description || p.summary, 200),
-      features: Array.isArray(p.features) ? p.features.slice(0, 4) : []
+      description: cleanStr(p.description || p.summary, 240),
+      features: Array.isArray(p.features) ? p.features.slice(0, 5) : []
     }))
   }));
 

@@ -41,6 +41,7 @@ const {
   cleanBrandWhatsapp,
   buildBrandGroundedTopics,
   getLocalDateKey,
+  organizeProductsByTheme,
   buildProductCalendar,
   buildDailyBatchForBrand
 } = require('./analyzer/contentStrategy');
@@ -955,12 +956,14 @@ function applyPdfDocToBrand({ brand, ownerId, parsedDoc, replaceDocId = null }) 
     detectedWebsite: parsedDoc.detectedWebsite || '',
     detectedWhatsapp: parsedDoc.detectedWhatsapp || '',
     offers: Array.isArray(parsedDoc.offers) ? parsedDoc.offers : [],
+    themes: Array.isArray(parsedDoc.themes) ? parsedDoc.themes : [],
+    faqs: Array.isArray(parsedDoc.faqs) ? parsedDoc.faqs : [],
     productsCount: Array.isArray(parsedDoc.products) ? parsedDoc.products.length : 0,
     products: Array.isArray(parsedDoc.products) ? parsedDoc.products : []
   };
 
   const prevDocs = Array.isArray(brand.businessDocs) ? brand.businessDocs : [];
-  // Si se re-sube un PDF con el mismo nombre o se re-analiza el mismo docId, reemplazar limpio para no arrastrar productos viejos mal leÃ­dos
+  // Si se re-sube un PDF con el mismo nombre o se re-analiza el mismo docId, reemplazar limpio para no arrastrar productos viejos mal leídos
   const replacedIds = new Set();
   if (replaceDocId) replacedIds.add(replaceDocId);
   for (const d of prevDocs) {
@@ -974,7 +977,7 @@ function applyPdfDocToBrand({ brand, ownerId, parsedDoc, replaceDocId = null }) 
   }
 
   const keptDocs = prevDocs.filter((d) => !replacedIds.has(d.id));
-  const nextDocs = [docRecord, ...keptDocs].slice(0, 8);
+  const nextDocs = [docRecord, ...keptDocs].slice(0, 12);
 
   // Conservar productos manuales y de otros documentos/fuentes; reemplazar los del PDF anterior reemplazado
   const prevProducts = (Array.isArray(brand.products) ? brand.products : []).filter(
@@ -1023,6 +1026,8 @@ function applyPdfDocToBrand({ brand, ownerId, parsedDoc, replaceDocId = null }) 
     }
   }
 
+  const organizedProducts = organizeProductsByTheme(mergedList);
+
   const tz = brand.schedule?.timezone || 'America/Santiago';
   const nextCal = {
     ...(brand.calendarConfig || {}),
@@ -1035,6 +1040,20 @@ function applyPdfDocToBrand({ brand, ownerId, parsedDoc, replaceDocId = null }) 
     'pdf_catalog',
     ...(docRecord.analysisEngine === 'gemini_ai' || docRecord.analysisEngine === 'openai_ai' ? [docRecord.analysisEngine] : [])
   ])];
+  const allThemes = [...new Set([
+    ...nextDocs.flatMap((d) => Array.isArray(d.themes) ? d.themes : []),
+    ...organizedProducts.map((p) => String(p.category || '').trim()).filter(Boolean),
+    ...(Array.isArray(prevDp.pdfThemes) ? prevDp.pdfThemes : [])
+  ])].slice(0, 16);
+  const allFaqs = [
+    ...nextDocs.flatMap((d) => Array.isArray(d.faqs) ? d.faqs : []),
+    ...(Array.isArray(prevDp.faqs) ? prevDp.faqs : [])
+  ].filter((f, idx, arr) => f && f.q && arr.findIndex((x) => x.q === f.q) === idx).slice(0, 10);
+  const allSummaryParts = nextDocs.map((d) => d.businessSummary).filter(Boolean);
+  const combinedSummary = allSummaryParts.length > 1
+    ? allSummaryParts.slice(0, 3).join(' · ').slice(0, 460)
+    : (docRecord.businessSummary || prevDp.summary || '');
+
   const nextDeepProfile = {
     ...prevDp,
     analyzedAt: new Date().toISOString(),
@@ -1042,10 +1061,12 @@ function applyPdfDocToBrand({ brand, ownerId, parsedDoc, replaceDocId = null }) 
     aiModel: docRecord.aiModel || prevDp.aiModel || '',
     sources: nextSources,
     pdfDocsCount: nextDocs.length,
-    productsCount: mergedList.length,
-    summary: docRecord.businessSummary || prevDp.summary || '',
+    productsCount: organizedProducts.length,
+    pdfThemes: allThemes,
+    faqs: allFaqs,
+    summary: combinedSummary,
     tone: docRecord.tone || prevDp.tone || '',
-    offers: [...new Set([...(docRecord.offers || []), ...(prevDp.offers || [])])].slice(0, 10)
+    offers: [...new Set([...(docRecord.offers || []), ...(prevDp.offers || [])])].slice(0, 14)
   };
 
   const draftBrand = {
@@ -1053,7 +1074,7 @@ function applyPdfDocToBrand({ brand, ownerId, parsedDoc, replaceDocId = null }) 
     website: cleanBrandDomain(brand.website) || cleanBrandDomain(docRecord.detectedWebsite) || '',
     whatsapp: cleanBrandWhatsapp(brand.whatsapp) || cleanBrandWhatsapp(docRecord.detectedWhatsapp) || '',
     businessDocs: nextDocs,
-    products: mergedList,
+    products: organizedProducts,
     calendarConfig: nextCal,
     deepProfile: nextDeepProfile
   };
@@ -1063,7 +1084,7 @@ function applyPdfDocToBrand({ brand, ownerId, parsedDoc, replaceDocId = null }) 
     website: draftBrand.website,
     whatsapp: draftBrand.whatsapp,
     businessDocs: nextDocs,
-    products: mergedList,
+    products: organizedProducts,
     calendarConfig: nextCal,
     deepProfile: nextDeepProfile,
     ...(batch?.storyTopics?.length ? { topics: batch.storyTopics } : {})
@@ -1212,7 +1233,41 @@ app.delete('/api/brands/:brandId/pdf/:docId', (req, res) => {
   });
 });
 
-// Calendario y organizador del orden diario de productos/flyers por pÃ¡gina
+// Calendario y organizador del orden diario de productos/flyers por página
+app.post('/api/brands/:brandId/calendar/auto-organize', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    const tz = brand.schedule?.timezone || 'America/Santiago';
+    const todayKey = getLocalDateKey(tz, 0);
+    const organized = organizeProductsByTheme(brand.products || []);
+    const nextCal = {
+      ...(brand.calendarConfig || {}),
+      startDate: todayKey,
+      dateOverrides: {}
+    };
+    const draft = { ...brand, products: organized, calendarConfig: nextCal };
+    const batch = buildDailyBatchForBrand(draft, 0);
+    const updated = upsertBrand({
+      id: brand.id,
+      products: organized,
+      calendarConfig: nextCal,
+      ...(batch?.storyTopics?.length ? { topics: batch.storyTopics } : {})
+    }, actor.ownerId);
+
+    return res.json({
+      ok: true,
+      organizedCount: organized.length,
+      themes: [...new Set(organized.map((p) => p.category).filter(Boolean))],
+      brand: sanitizeBrandForClient(updated, !actor.isGuest),
+      calendar: buildProductCalendar(updated, 14)
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
 app.get('/api/brands/:brandId/calendar', (req, res) => {
   const actor = resolveActor(req);
   const brand = getBrand(req.params.brandId, actor.ownerId);

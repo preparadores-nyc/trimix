@@ -291,17 +291,60 @@ function deleteBrand(brandId, ownerId = 'guest') {
   return true;
 }
 
+function estimateJobTotalSeconds({ mode = 'preview', includeVideo = true, reelStyle = 'flyer_sync' } = {}) {
+  let total = 10; // 3 Historias + 1 Flyer Feed en Chromium
+  if (includeVideo) {
+    total += reelStyle === 'cinema_3d' ? 38 : 22;
+  }
+  if (mode === 'publish') {
+    total += 15;
+  }
+  return total;
+}
+
+function attachLiveJobTiming(job) {
+  if (!job || typeof job !== 'object') return job;
+  const startedMs = Number(job.startedAtMs || Date.parse(job.createdAt || '') || Date.now());
+  const estTotal = Math.max(8, Number(job.estimatedTotalSec || 30));
+  const finishedMs = job.finishedAt ? Date.parse(job.finishedAt) : null;
+  const elapsedSec = Math.max(0, Math.round(((finishedMs || Date.now()) - startedMs) / 1000));
+
+  if (job.status !== 'running' && job.status !== 'waiting_2fa') {
+    return {
+      ...job,
+      startedAtMs: startedMs,
+      estimatedTotalSec: estTotal,
+      elapsedSec,
+      etaSeconds: 0
+    };
+  }
+
+  const pct = Math.max(5, Math.min(98, Number(job.progress || 8)));
+  const wallRem = estTotal - elapsedSec;
+  const progRem = pct >= 18 ? Math.round((elapsedSec * (100 - pct)) / pct) : wallRem;
+  const blended = pct >= 22 ? Math.round(wallRem * 0.45 + progRem * 0.55) : wallRem;
+  const etaSeconds = Math.max(3, blended);
+  return {
+    ...job,
+    startedAtMs: startedMs,
+    estimatedTotalSec: estTotal,
+    elapsedSec,
+    etaSeconds
+  };
+}
+
 function listJobs(ownerId = 'guest', limit = 25, brandId = null) {
   return readState().jobs
     .filter((j) => (j.ownerId || 'guest') === ownerId && (!brandId || j.brandId === brandId))
-    .slice(0, limit);
+    .slice(0, limit)
+    .map(attachLiveJobTiming);
 }
 
 function getJob(jobId, ownerId = null) {
   const j = readState().jobs.find((x) => x.id === jobId) || null;
   if (!j) return null;
   if (ownerId && (j.ownerId || 'guest') !== ownerId) return null;
-  return j;
+  return attachLiveJobTiming(j);
 }
 
 function saveJob(job) {
@@ -359,6 +402,12 @@ function startTrimixBatchJob({
 
   const jobId = `job_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
   const outDir = path.join(BATCHES_DIR, jobId);
+  const startedAtMs = Date.now();
+  const estimatedTotalSec = estimateJobTotalSeconds({
+    mode,
+    includeVideo: Boolean(gate.allowVideoReels),
+    reelStyle: brand?.reelConfig?.style || 'flyer_sync'
+  });
 
   const job = {
     id: jobId,
@@ -368,14 +417,18 @@ function startTrimixBatchJob({
     mode,
     targets,
     planId: gate.plan.id,
+    reelStyle: brand?.reelConfig?.style || 'flyer_sync',
     status: 'running',
     progress: 8,
+    startedAtMs,
+    estimatedTotalSec,
+    etaSeconds: estimatedTotalSec,
     stage: 'preparing',
     stageTitle: 'Preparando tus diseños',
     stageDetail: 'Organizando el contenido y adaptando la plantilla a tu mensaje...',
     errorFriendly: '',
     needs2FA: null,
-    createdAt: new Date().toISOString(),
+    createdAt: new Date(startedAtMs).toISOString(),
     finishedAt: null,
     logs: [`[${new Date().toLocaleTimeString('es-CL', { hour12: false })}] Preparando el contenido de tu página...`],
     manifest: null,
@@ -388,6 +441,9 @@ function startTrimixBatchJob({
     if (stage) job.stage = stage;
     if (stageTitle) job.stageTitle = stageTitle;
     if (stageDetail) job.stageDetail = stageDetail;
+    const timed = attachLiveJobTiming(job);
+    job.etaSeconds = timed.etaSeconds;
+    job.elapsedSec = timed.elapsedSec;
     saveJob(job);
   };
 
@@ -396,18 +452,23 @@ function startTrimixBatchJob({
       .replace(/playwright|chromium|ffmpeg|gemini|openai|nano\s*banana|gpt-4[a-z0-9-]*/gi, 'IA')
       .replace(/\/app[^\s]*/g, '');
     job.logs.push(`[${new Date().toLocaleTimeString('es-CL', { hour12: false })}] ${clean}`);
-    // Inferir avance amigable para la barra visual del cliente
+    // Inferir avance amigable y recalibrar el reloj contador en cada paso real
     const isPub = mode === 'publish';
+    const reelPctMatch = clean.match(/Renderizando Video Reel\s*\((\d+)%\)/i);
     if (/Historia 1\/3/i.test(clean)) {
-      updateJobProgress(isPub ? 16 : 24, 'story_1', 'Creando Historia 1 de 3', 'Adaptando tu producto y estilo visual en formato vertical.');
+      updateJobProgress(isPub ? 14 : 20, 'story_1', 'Creando Historia 1 de 3', 'Adaptando tu producto y estilo visual en formato vertical.');
     } else if (/Historia 2\/3/i.test(clean)) {
-      updateJobProgress(isPub ? 28 : 44, 'story_2', 'Creando Historia 2 de 3', 'Ajustando detalles y jerarquía visual del mensaje.');
+      updateJobProgress(isPub ? 22 : 34, 'story_2', 'Creando Historia 2 de 3', 'Ajustando detalles y jerarquía visual del mensaje.');
     } else if (/Historia 3\/3/i.test(clean)) {
-      updateJobProgress(isPub ? 40 : 64, 'story_3', 'Creando Historia 3 de 3', 'Preparando el cierre y llamado a la acción.');
+      updateJobProgress(isPub ? 30 : 48, 'story_3', 'Creando Historia 3 de 3', 'Preparando el cierre y llamado a la acción.');
     } else if (/Flyer Feed 4:5/i.test(clean)) {
-      updateJobProgress(isPub ? 52 : 80, 'feed', 'Diseñando Flyer para el Feed', 'Componiendo la pieza principal en alta definición.');
-    } else if (/Ensamblando Video Reel/i.test(clean)) {
-      updateJobProgress(isPub ? 64 : 92, 'reel', 'Armando tu Video Reel MP4', 'Animando tus 3 historias con transiciones suaves.');
+      updateJobProgress(isPub ? 38 : 60, 'feed', 'Diseñando Flyer para el Feed', 'Componiendo la pieza principal en alta definición.');
+    } else if (reelPctMatch) {
+      const rp = Math.max(0, Math.min(100, Number(reelPctMatch[1] || 0)));
+      const mapped = isPub ? Math.round(44 + rp * 0.24) : Math.round(66 + rp * 0.30);
+      updateJobProgress(mapped, 'reel', `Renderizando Video Reel (${rp}%)`, 'Generando animación, subtítulos dinámicos y pista musical.');
+    } else if (/Creando Video Reel|Ensamblando Video Reel/i.test(clean)) {
+      updateJobProgress(isPub ? 44 : 66, 'reel', 'Armando tu Video Reel MP4', 'Iniciando animación vertical en alta definición con música y subtítulos.');
     } else if (/Publicando.*Instagram/i.test(clean)) {
       updateJobProgress(78, 'publishing_ig', 'Publicando en Instagram', clean);
     } else if (/Publicando.*Facebook/i.test(clean)) {

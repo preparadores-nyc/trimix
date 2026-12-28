@@ -1197,6 +1197,10 @@ test('Mutually exclusive topic modes (auto / custom all_days / custom per_day), 
   assert.equal(indexHtml.includes('id="btnTplPrev"'), true, 'UI must include horizontal carousel Prev button');
   assert.equal(indexHtml.includes('id="btnTplNext"'), true, 'UI must include horizontal carousel Next button');
   assert.equal(indexHtml.includes('tpl-carousel-track'), true, 'UI must render templates as a horizontal sliding gallery');
+  assert.equal(indexHtml.includes('id="vpCountdownBadge"'), true, 'UI must display live countdown clock during preview/publish');
+  assert.equal(indexHtml.includes('id="vpCountdownText"'), true, 'UI must display countdown text MM:SS');
+  assert.equal(indexHtml.includes('id="btnAutoOrganizeCalendar"'), true, 'UI must offer 1-click PDF theme calendar organizer');
+  assert.equal(/id="brandPdfFile"[^>]*multiple/i.test(indexHtml), true, 'PDF uploader must allow uploading multiple PDFs');
 
   // 6) Persistencia de analysisOptions: desmarcar "Analizar página web" (useWeb: false) NO debe revertirse en actualizaciones posteriores
   const { upsertBrand, getBrand } = require('../src/jobs/scheduler');
@@ -1489,6 +1493,59 @@ test('Multi-style Reel Director: 7 independent styles (incl. Cinema 3D Three.js)
     upsertBrand({ id: b1.id, whatsapp: '+56 9 5555 4444' }, reg.user.id);
     assert.equal(getBrand(b1.id, reg.user.id).reelConfig.style, 'cinema_3d');
     assert.equal(getBrand(b1.id, reg.user.id).reelConfig.prompt, customPrompt);
+  } finally {
+    deleteUserAccount(reg.user.id);
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Deep multi-PDF thematic organizer interleaves categories across calendar days and job timing exposes live ETA', async () => {
+  const { organizeProductsByTheme, buildProductCalendar } = require('../src/analyzer/contentStrategy');
+  const { upsertBrand } = require('../src/jobs/scheduler');
+
+  // 1) Intercalado temático automático desde múltiples PDFs/categorías (evita repetir misma categoría días seguidos)
+  const rawProds = [
+    { id: 'c1', name: 'Certificado Antecedentes', price: '$10.000', category: 'Certificados', sourceFile: 'pdf1.pdf' },
+    { id: 'c2', name: 'Certificado OS-10', price: '$35.000', category: 'Certificados', sourceFile: 'pdf1.pdf' },
+    { id: 't1', name: 'Carpeta Tributaria', price: '$70.000', category: 'Tributarios', sourceFile: 'pdf2.pdf' },
+    { id: 't2', name: 'Boletas Honorarios', price: '$20.000', category: 'Tributarios', sourceFile: 'pdf2.pdf' },
+    { id: 'l1', name: 'Liquidaciones Sueldo', price: '$15.000', category: 'Laborales', sourceFile: 'pdf2.pdf' }
+  ];
+  const organized = organizeProductsByTheme(rawProds);
+  assert.equal(organized.length, 5);
+  assert.notEqual(organized[0].category, organized[1].category, 'Day 1 and Day 2 must cover distinct categories');
+  assert.notEqual(organized[1].category, organized[2].category, 'Day 2 and Day 3 must cover distinct categories');
+
+  const cal = buildProductCalendar({ name: 'Demo Multi PDF', products: organized, calendarConfig: { startDate: '2026-12-27' } }, 7);
+  assert.equal(cal.length, 7);
+  assert.ok(cal[0].themeLabel && cal[0].recommendedAngleLabel);
+  assert.notEqual(cal[0].themeLabel, cal[1].themeLabel);
+
+  // 2) Endpoint POST /api/brands/:brandId/calendar/auto-organize + POST /api/jobs/run expone etaSeconds y estimatedTotalSec
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const reg = registerUser({ name: 'PDF Organizer Owner', email: `pdforg_${Date.now()}@trimix.cl`, password: 'Password123!' });
+  const authHeaders = { Authorization: `Bearer ${reg.token}`, 'Content-Type': 'application/json' };
+  try {
+    const port = server.address().port;
+    const b = upsertBrand({ name: 'Multi PDF Brand', products: rawProds }, reg.user.id);
+    const orgRes = await fetch(`http://127.0.0.1:${port}/api/brands/${b.id}/calendar/auto-organize`, {
+      method: 'POST',
+      headers: authHeaders
+    }).then((r) => r.json());
+    assert.equal(orgRes.ok, true);
+    assert.equal(orgRes.organizedCount, 5);
+    assert.equal(orgRes.themes.length, 3);
+    assert.notEqual(orgRes.calendar[0].themeLabel, orgRes.calendar[1].themeLabel);
+
+    const runRes = await fetch(`http://127.0.0.1:${port}/api/jobs/run`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ brandId: b.id, mode: 'preview', targets: ['instagram'] })
+    }).then((r) => r.json());
+    assert.equal(runRes.ok, true);
+    assert.equal(Number(runRes.job.estimatedTotalSec) >= 10, true, 'Job must expose estimatedTotalSec for countdown clock');
+    assert.equal(Number(runRes.job.etaSeconds) >= 3, true, 'Job must expose live etaSeconds for countdown clock');
   } finally {
     deleteUserAccount(reg.user.id);
     await new Promise((resolve) => server.close(resolve));

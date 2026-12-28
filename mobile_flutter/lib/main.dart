@@ -1,4 +1,5 @@
 ﻿import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
+import 'web_live_frame.dart';
 
 const String kTrimixLiveUrl = 'https://trimix-production.up.railway.app';
 const String kTrimixWebGoogleClientId =
@@ -72,6 +74,7 @@ class _TrimixLiveShellState extends State<TrimixLiveShell> {
   bool _hasError = false;
   String _errorMessage = '';
   bool _initialLoadDone = false;
+  int _webReloadKey = 1;
 
   bool get _isMobileNative =>
       !kIsWeb &&
@@ -329,6 +332,33 @@ class _TrimixLiveShellState extends State<TrimixLiveShell> {
     } else if (controller.platform is AndroidWebViewController) {
       final android = controller.platform as AndroidWebViewController;
       android.setMediaPlaybackRequiresUserGesture(false);
+      // Habilita carga nativa de PDFs (múltiples), logos e imágenes de referencia en Android
+      android.setOnShowFileSelector((FileSelectorParams params) async {
+        try {
+          final accept = params.acceptTypes.join(',').toLowerCase();
+          final allowMulti = params.mode == FileSelectorMode.openMultiple;
+          FileType type = FileType.any;
+          List<String>? exts;
+          if (accept.contains('pdf') && !accept.contains('image')) {
+            type = FileType.custom;
+            exts = const ['pdf'];
+          } else if (accept.contains('image') && !accept.contains('pdf')) {
+            type = FileType.image;
+          }
+          final result = await FilePicker.platform.pickFiles(
+            type: type,
+            allowedExtensions: exts,
+            allowMultiple: allowMulti,
+          );
+          if (result == null) return <String>[];
+          return result.files
+              .where((f) => f.path != null && f.path!.isNotEmpty)
+              .map((f) => Uri.file(f.path!).toString())
+              .toList();
+        } catch (_) {
+          return <String>[];
+        }
+      });
     }
 
     _controller = controller;
@@ -345,6 +375,66 @@ class _TrimixLiveShellState extends State<TrimixLiveShell> {
 
   @override
   Widget build(BuildContext context) {
+    // En el visor web en tiempo real (http://127.0.0.1:5170 / 5173) mostramos Trimix Live interactivo
+    if (kIsWeb && !widget.disableWebView) {
+      return Scaffold(
+        backgroundColor: const Color(0xFFFCF8FA),
+        body: SafeArea(
+          child: Column(
+            children: [
+              Container(
+                height: 36,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: const BoxDecoration(
+                  color: Color(0xFFFFFFFF),
+                  border: Border(
+                    bottom: BorderSide(color: Color(0xFFF3E8EE), width: 1),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Image.asset('assets/logo_trimix.png', width: 18, height: 18),
+                    const SizedBox(width: 6),
+                    const Expanded(
+                      child: Text(
+                        'Trimix Live · v2.3',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF18181B),
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Recargar',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                      icon: const Icon(Icons.refresh, size: 16, color: Color(0xFFEC4899)),
+                      onPressed: () => setState(() => _webReloadKey++),
+                    ),
+                    IconButton(
+                      tooltip: 'Abrir en navegador',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                      icon: const Icon(Icons.open_in_new, size: 15, color: Color(0xFF52525B)),
+                      onPressed: () => launchUrl(
+                        Uri.parse(kTrimixLiveUrl),
+                        mode: LaunchMode.externalApplication,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: buildWebLiveFrame(kTrimixLiveUrl, reloadKey: _webReloadKey),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     if (!_isMobileNative || _controller == null) {
       return Scaffold(
         backgroundColor: const Color(0xFFFCF8FA),
@@ -363,7 +453,7 @@ class _TrimixLiveShellState extends State<TrimixLiveShell> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Estudio Creativo IA para Redes Sociales · v2.2 Live',
+                    'Estudio Creativo IA para Redes Sociales · v2.3 Live',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.black54, fontSize: 14),
                   ),

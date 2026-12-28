@@ -371,7 +371,59 @@ function pickProductForDay(brand, dayOffset = 0, explicitProductIndex = null) {
 }
 
 /**
- * Genera el calendario diario de lanzamientos para los próximos N días de una página.
+ * Organiza automáticamente los productos extraídos de 1 o varios PDFs intercalando
+ * sus categorías/temas (round-robin) para que no se repita la misma categoría en días
+ * consecutivos y asignando un enfoque sugerido equilibrado para cada producto/día.
+ */
+function organizeProductsByTheme(products = []) {
+  const list = Array.isArray(products) ? products.filter((p) => p && p.name) : [];
+  if (list.length <= 1) return list.map((p) => ({ ...p }));
+
+  const buckets = new Map();
+  for (const p of list) {
+    const rawCat = String(p.category || '').trim()
+      || (p.sourceFile ? String(p.sourceFile).replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim() : '')
+      || 'General';
+    const key = rawCat.toLowerCase();
+    if (!buckets.has(key)) buckets.set(key, { label: rawCat, items: [] });
+    buckets.get(key).items.push({ ...p, category: String(p.category || rawCat).trim() });
+  }
+
+  const queues = [...buckets.values()].map((b) => b.items);
+  const interleaved = [];
+  let added = true;
+  while (added) {
+    added = false;
+    for (const q of queues) {
+      if (q.length) {
+        interleaved.push(q.shift());
+        added = true;
+      }
+    }
+  }
+
+  const angleRotation = [
+    'detallar_pedido',
+    'como_solicitar',
+    'beneficios_diferenciales',
+    'precios_ofertas',
+    'preguntas_frecuentes',
+    'casos_exito'
+  ];
+
+  return interleaved.map((p, idx) => ({
+    ...p,
+    recommendedAngle: p.recommendedAngle || (
+      p.price && idx % 3 === 1
+        ? 'precios_ofertas'
+        : angleRotation[idx % angleRotation.length]
+    )
+  }));
+}
+
+/**
+ * Genera el calendario diario de lanzamientos para los próximos N días de una página,
+ * indicando tema/categoría, producto con precio y enfoque editorial recomendado para cada día.
  */
 function buildProductCalendar(brand, days = 14) {
   const safeDays = Math.max(1, Math.min(31, Number(days || 14)));
@@ -381,6 +433,8 @@ function buildProductCalendar(brand, days = 14) {
   const topicMode = resolveBrandTopicMode(brand);
   const customScope = resolveBrandCustomScope(brand);
   const allProducts = Array.isArray(brand?.products) ? brand.products : [];
+  const activeAngles = sanitizeContentAngles(brand?.contentAngles);
+  const angleById = new Map(CONTENT_ANGLE_OPTIONS.map((o) => [o.id, o]));
   const out = [];
 
   for (let d = 0; d < safeDays; d++) {
@@ -393,10 +447,13 @@ function buildProductCalendar(brand, days = 14) {
     let prodSummary = null;
     let isOverride = false;
     let productIndex = -1;
+    let themeLabel = '';
+    let recommendedAngleId = activeAngles[d % activeAngles.length] || 'detallar_pedido';
 
     if (topicMode === 'custom' && customScope === 'all_days' && String(brand?.customTopic || '').trim()) {
       const cp = buildCustomTopicProduct(brand, brand.customTopic);
       prodSummary = { id: cp.id, name: cp.name, price: cp.price || '', source: 'custom_all_days' };
+      themeLabel = 'Tema personalizado';
       isOverride = true;
     } else if (topicMode === 'custom' && customScope === 'per_day') {
       const entry = resolveCustomDayEntry(brand, dateKey);
@@ -404,13 +461,16 @@ function buildProductCalendar(brand, days = 14) {
         const foundIdx = allProducts.findIndex((p) => p.id === entry.productId);
         if (foundIdx >= 0) {
           const p = allProducts[foundIdx];
-          prodSummary = { id: p.id, name: p.name, price: p.price || '', source: p.source || 'pdf_catalog' };
+          prodSummary = { id: p.id, name: p.name, price: p.price || '', category: p.category || '', source: p.source || 'pdf_catalog' };
+          themeLabel = p.category || (p.sourceFile ? p.sourceFile.replace(/\.pdf$/i, '') : '');
+          recommendedAngleId = p.recommendedAngle || recommendedAngleId;
           productIndex = foundIdx;
           isOverride = true;
         }
       } else if (entry?.text) {
         const cp = buildCustomTopicProduct(brand, entry.text);
         prodSummary = { id: cp.id, name: cp.name, price: cp.price || '', source: 'custom_per_day' };
+        themeLabel = 'Tema del día';
         isOverride = true;
       }
     }
@@ -418,16 +478,22 @@ function buildProductCalendar(brand, days = 14) {
     if (!prodSummary) {
       const picked = pickProductForDay(brand, d);
       if (picked?.product) {
+        const p = picked.product;
         prodSummary = {
-          id: picked.product.id,
-          name: picked.product.name,
-          price: picked.product.price || '',
-          source: picked.product.source || 'detected'
+          id: p.id,
+          name: p.name,
+          price: p.price || '',
+          category: p.category || '',
+          source: p.source || 'detected'
         };
+        themeLabel = p.category || (p.sourceFile ? p.sourceFile.replace(/\.pdf$/i, '') : '');
+        recommendedAngleId = p.recommendedAngle || recommendedAngleId;
         productIndex = picked.productIndex;
         isOverride = Boolean(picked.isOverride);
       }
     }
+
+    const angObj = angleById.get(recommendedAngleId) || CONTENT_ANGLE_OPTIONS[0];
 
     out.push({
       dayOffset: d,
@@ -443,6 +509,9 @@ function buildProductCalendar(brand, days = 14) {
       customScope,
       isOverride,
       productIndex,
+      themeLabel: themeLabel || 'Catálogo general',
+      recommendedAngleId: angObj.id,
+      recommendedAngleLabel: angObj.shortLabel,
       product: prodSummary
     });
   }
@@ -800,6 +869,7 @@ module.exports = {
   getLocalDateKey,
   diffCalendarDays,
   pickProductForDay,
+  organizeProductsByTheme,
   buildProductCalendar,
   buildCustomTopicProduct,
   buildTopicForAngle,
