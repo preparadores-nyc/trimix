@@ -46,28 +46,47 @@ class TrimixApp extends StatelessWidget {
         useMaterial3: true,
         colorSchemeSeed: TrimixColors.pink,
         scaffoldBackgroundColor: TrimixColors.bg,
+        textTheme: const TextTheme(
+          headlineSmall: TextStyle(fontSize: 20, fontWeight: FontWeight.w500, color: TrimixColors.ink, letterSpacing: -0.2),
+          titleLarge: TextStyle(fontSize: 18, fontWeight: FontWeight.w500, color: TrimixColors.ink),
+          titleMedium: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+          titleSmall: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+          bodyLarge: TextStyle(fontSize: 14, fontWeight: FontWeight.w400, color: TrimixColors.ink, height: 1.42),
+          bodyMedium: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w400, color: TrimixColors.inkSoft, height: 1.42),
+          bodySmall: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: TrimixColors.muted, height: 1.38),
+          labelLarge: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: TrimixColors.ink),
+          labelMedium: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: TrimixColors.muted),
+          labelSmall: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: TrimixColors.muted),
+        ),
         appBarTheme: const AppBarTheme(
           backgroundColor: TrimixColors.surface,
           foregroundColor: TrimixColors.ink,
           elevation: 0,
           scrolledUnderElevation: 0.5,
           surfaceTintColor: Colors.transparent,
+          titleTextStyle: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w500,
+            color: TrimixColors.ink,
+          ),
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
           fillColor: TrimixColors.surface,
-          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: TrimixColors.muted),
+          hintStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w400, color: TrimixColors.muted),
+          contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(10),
             borderSide: const BorderSide(color: TrimixColors.border),
           ),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(10),
             borderSide: const BorderSide(color: TrimixColors.border),
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: const BorderSide(color: TrimixColors.pink, width: 1.6),
+            borderRadius: BorderRadius.circular(10),
+            borderSide: const BorderSide(color: TrimixColors.pink, width: 1.5),
           ),
         ),
       ),
@@ -306,7 +325,7 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
           children: [
             Text(
               navTitle,
-              style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w900, letterSpacing: -0.2),
+              style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, letterSpacing: -0.2),
             ),
             if (activeB != null)
               Text(
@@ -334,7 +353,7 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                           .toUpperCase(),
                   style: TextStyle(
                     fontSize: 13,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w600,
                     color: _isGuest ? TrimixColors.ink : Colors.white,
                   ),
                 ),
@@ -360,7 +379,7 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Trimix', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                          Text('Trimix', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
                           Text('Estudio Creativo IA', style: TextStyle(fontSize: 11.5, color: TrimixColors.muted)),
                         ],
                       ),
@@ -381,7 +400,7 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                     const Divider(height: 20, color: TrimixColors.border),
                     ListTile(
                       leading: const Icon(CupertinoIcons.sparkles, color: TrimixColors.pink),
-                      title: const Text('Planes', style: TextStyle(fontWeight: FontWeight.w700)),
+                      title: const Text('Planes', style: TextStyle(fontWeight: FontWeight.w500)),
                       selected: _tabIndex == 5,
                       onTap: () {
                         Navigator.pop(context);
@@ -392,7 +411,7 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                       leading: const Icon(CupertinoIcons.person_crop_circle),
                       title: Text(
                         _isGuest ? 'Iniciar sesión' : (_user?['name'] ?? 'Mi cuenta').toString(),
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+                        style: const TextStyle(fontWeight: FontWeight.w500),
                       ),
                       subtitle: Text(
                         _isGuest ? 'Google, Apple o correo' : (_user?['email'] ?? '').toString(),
@@ -431,7 +450,7 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                       children: [
                         Image.asset('assets/logo_trimix.png', width: 64, height: 64),
                         const SizedBox(height: 14),
-                        const Text('Sin conexión con Trimix', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+                        const Text('Sin conexión con Trimix', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 17)),
                         const SizedBox(height: 6),
                         Text(_loadError, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, color: TrimixColors.muted)),
                         const SizedBox(height: 16),
@@ -552,7 +571,7 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
           done ? '✓' : num,
           style: TextStyle(
             fontSize: 12,
-            fontWeight: FontWeight.w800,
+            fontWeight: FontWeight.w600,
             color: (isSel || done) ? Colors.white : TrimixColors.ink,
           ),
         ),
@@ -561,7 +580,7 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
         title,
         style: TextStyle(
           fontSize: 14,
-          fontWeight: isSel ? FontWeight.w800 : FontWeight.w600,
+          fontWeight: isSel ? FontWeight.w600 : FontWeight.w600,
           color: isSel ? TrimixColors.pinkDeep : TrimixColors.ink,
         ),
       ),

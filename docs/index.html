@@ -8,7 +8,7 @@
   <link rel="icon" href="/assets/trimix-symbol.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js" async defer></script>
@@ -706,6 +706,35 @@
                 <strong id="sumChannelsName">Instagram · Facebook</strong>
               </div>
             </div>
+
+            <!-- EDITOR OPCIONAL DE TEXTOS ANTES DE GENERAR (3 HISTORIAS + FEED + REEL + DESCRIPCIÓN) -->
+            <details id="copyEditorPanel" class="copy-editor-panel">
+              <summary class="copy-editor-summary">
+                <div class="copy-editor-summary-left">
+                  <strong>Ver y editar textos antes de generar</strong>
+                  <span class="copy-editor-opt-pill">Opcional</span>
+                </div>
+                <span class="copy-editor-summary-hint">Revisa o ajusta los textos de las 3 Historias, Flyer Feed, Video Reel y descripción</span>
+              </summary>
+              <div class="copy-editor-body">
+                <div class="copy-editor-toolbar">
+                  <div class="copy-editor-tabs" id="copyEditorTabs" role="tablist">
+                    <button type="button" class="copy-tab active" data-copy-tab="story1">Historia 1</button>
+                    <button type="button" class="copy-tab" data-copy-tab="story2">Historia 2</button>
+                    <button type="button" class="copy-tab" data-copy-tab="story3">Historia 3</button>
+                    <button type="button" class="copy-tab" data-copy-tab="feed">Flyer Feed</button>
+                    <button type="button" class="copy-tab" data-copy-tab="reel">Video Reel</button>
+                    <button type="button" class="copy-tab" data-copy-tab="caption">Descripción</button>
+                  </div>
+                  <div class="copy-editor-actions">
+                    <button type="button" id="btnLoadCopyDraft" class="btn-subtle btn-sm">Cargar sugeridos</button>
+                    <button type="button" id="btnResetCopyDraft" class="btn-ghost btn-sm">Restablecer</button>
+                  </div>
+                </div>
+                <div id="copyEditorStatus" class="copy-editor-status">Abre esta sección para ver los textos exactos que se generarán. Si no editas nada, se crean automáticamente.</div>
+                <div id="copyEditorFields" class="copy-editor-fields"></div>
+              </div>
+            </details>
 
             <div class="launch-actions">
               <button id="btnPreview" type="button" class="btn-subtle">Generar vista previa</button>

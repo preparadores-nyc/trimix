@@ -2427,7 +2427,8 @@ async function launchJob(mode) {
         mode,
         targets,
         ...(topicMode === 'custom' && customScope === 'all_days' && customTopic ? { customTopic } : {}),
-        ...(productIndex !== null ? { productIndex } : {})
+        ...(productIndex !== null ? { productIndex } : {}),
+        ...(copyDraftDirty && copyDraftState ? { customCopy: copyDraftState } : {})
       })
     });
     currentJobId = job.id;
@@ -2467,6 +2468,224 @@ $('btnCopyCaption')?.addEventListener('click', async () => {
     $('btnCopyCaption').textContent = 'Copiado';
     setTimeout(() => { $('btnCopyCaption').textContent = 'Copiar texto'; }, 1800);
   } catch {}
+});
+
+// =========================================================================
+// EDITOR OPCIONAL DE TEXTOS PRE-GENERACIÓN (3 HISTORIAS + FEED + REEL + CAPTION)
+// =========================================================================
+let copyDraftState = null;
+let copyDraftDirty = false;
+let copyDraftTab = 'story1';
+let copyDraftBrandId = '';
+
+function markCopyDraftDirty() {
+  copyDraftDirty = true;
+  if ($('copyEditorStatus')) {
+    $('copyEditorStatus').textContent = 'Textos personalizados activos: se usarán exactamente tus textos al generar.';
+  }
+}
+
+function renderCopyEditorFields() {
+  const wrap = $('copyEditorFields');
+  if (!wrap) return;
+  if (!copyDraftState) {
+    wrap.innerHTML = '<p class="muted-sub">Pulsa "Cargar sugeridos" para ver y editar los textos de cada pieza.</p>';
+    return;
+  }
+
+  document.querySelectorAll('#copyEditorTabs .copy-tab').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.copyTab === copyDraftTab);
+  });
+
+  const renderFlyerFields = (slotObj, kind) => {
+    const cards = Array.isArray(slotObj.cards) ? slotObj.cards : [];
+    return `
+      <div class="copy-grid-2">
+        <div class="field-clean">
+          <label>Etiqueta superior</label>
+          <input type="text" data-cf-kind="${kind}" data-cf-field="tag" value="${escHtml(slotObj.tag || '')}" />
+        </div>
+        <div class="field-clean">
+          <label>Botón / Llamado a la acción (CTA)</label>
+          <input type="text" data-cf-kind="${kind}" data-cf-field="ctaLabel" value="${escHtml(slotObj.ctaLabel || '')}" />
+        </div>
+      </div>
+      <div class="copy-grid-2">
+        <div class="field-clean">
+          <label>Título principal</label>
+          <input type="text" data-cf-kind="${kind}" data-cf-field="headline" value="${escHtml(slotObj.headline || '')}" />
+        </div>
+        <div class="field-clean">
+          <label>Subtítulo / Acento destacado</label>
+          <input type="text" data-cf-kind="${kind}" data-cf-field="accent" value="${escHtml(slotObj.accent || '')}" />
+        </div>
+      </div>
+      <div class="field-clean">
+        <label>Texto descriptivo del flyer</label>
+        <textarea rows="2" data-cf-kind="${kind}" data-cf-field="detailDescription">${escHtml(slotObj.detailDescription || '')}</textarea>
+      </div>
+      ${cards.length ? `
+        <div class="copy-cards-sub">
+          <span class="copy-cards-heading">Puntos destacados del flyer</span>
+          ${cards.map((c, idx) => `
+            <div class="copy-grid-2">
+              <div class="field-clean">
+                <label>Punto ${idx + 1} · Título</label>
+                <input type="text" data-cf-kind="${kind}" data-cf-card="${idx}" data-cf-cfield="title" value="${escHtml(c.title || '')}" />
+              </div>
+              <div class="field-clean">
+                <label>Punto ${idx + 1} · Detalle</label>
+                <input type="text" data-cf-kind="${kind}" data-cf-card="${idx}" data-cf-cfield="desc" value="${escHtml(c.desc || '')}" />
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+    `;
+  };
+
+  if (copyDraftTab === 'story1' || copyDraftTab === 'story2' || copyDraftTab === 'story3') {
+    const idx = Number(copyDraftTab.replace('story', '')) - 1;
+    const st = copyDraftState.stories?.[idx] || {};
+    wrap.innerHTML = renderFlyerFields(st, copyDraftTab);
+  } else if (copyDraftTab === 'feed') {
+    wrap.innerHTML = renderFlyerFields(copyDraftState.feed || {}, 'feed');
+  } else if (copyDraftTab === 'reel') {
+    const reel = copyDraftState.reel || { scenes: [], ctaLabel: '', note: '' };
+    const scenes = Array.isArray(reel.scenes) ? reel.scenes : [];
+    wrap.innerHTML = `
+      <div class="copy-reel-scenes">
+        ${scenes.map((sc, idx) => `
+          <div class="copy-reel-scene-card">
+            <div class="copy-reel-scene-title">Escena ${idx + 1} del Video Reel</div>
+            <div class="copy-grid-2">
+              <div class="field-clean">
+                <label>Etiqueta corta</label>
+                <input type="text" data-cf-kind="reel" data-cf-scene="${idx}" data-cf-sfield="kicker" value="${escHtml(sc.kicker || '')}" />
+              </div>
+              <div class="field-clean">
+                <label>Insignia / Precio</label>
+                <input type="text" data-cf-kind="reel" data-cf-scene="${idx}" data-cf-sfield="badge" value="${escHtml(sc.badge || '')}" />
+              </div>
+            </div>
+            <div class="field-clean">
+              <label>Titular en pantalla</label>
+              <input type="text" data-cf-kind="reel" data-cf-scene="${idx}" data-cf-sfield="headline" value="${escHtml(sc.headline || '')}" />
+            </div>
+            <div class="field-clean">
+              <label>Texto de la escena</label>
+              <textarea rows="2" data-cf-kind="reel" data-cf-scene="${idx}" data-cf-sfield="body">${escHtml(sc.body || '')}</textarea>
+            </div>
+            <div class="field-clean">
+              <label>Subtítulo animado (palabras clave)</label>
+              <input type="text" data-cf-kind="reel" data-cf-scene="${idx}" data-cf-sfield="captionText" value="${escHtml(sc.captionText || '')}" />
+            </div>
+          </div>
+        `).join('')}
+        <div class="copy-grid-2">
+          <div class="field-clean">
+            <label>Botón de cierre del Reel (CTA)</label>
+            <input type="text" data-cf-kind="reel" data-cf-field="ctaLabel" value="${escHtml(reel.ctaLabel || '')}" />
+          </div>
+          <div class="field-clean">
+            <label>Nota final opcional</label>
+            <input type="text" data-cf-kind="reel" data-cf-field="note" value="${escHtml(reel.note || '')}" />
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (copyDraftTab === 'caption') {
+    wrap.innerHTML = `
+      <div class="field-clean">
+        <label>Descripción / texto de la publicación en redes</label>
+        <textarea rows="6" data-cf-kind="caption" data-cf-field="caption">${escHtml(copyDraftState.caption || '')}</textarea>
+      </div>
+    `;
+  }
+
+  wrap.querySelectorAll('input, textarea').forEach((el) => {
+    el.addEventListener('input', () => {
+      if (!copyDraftState) return;
+      const kind = el.dataset.cfKind;
+      if (kind === 'caption') {
+        copyDraftState.caption = el.value;
+      } else if (kind === 'reel') {
+        if (el.dataset.cfScene !== undefined) {
+          const si = Number(el.dataset.cfScene);
+          if (copyDraftState.reel?.scenes?.[si]) {
+            copyDraftState.reel.scenes[si][el.dataset.cfSfield] = el.value;
+          }
+        } else if (el.dataset.cfField) {
+          copyDraftState.reel[el.dataset.cfField] = el.value;
+        }
+      } else {
+        const target = kind === 'feed'
+          ? copyDraftState.feed
+          : copyDraftState.stories?.[Number(kind.replace('story', '')) - 1];
+        if (target) {
+          if (el.dataset.cfCard !== undefined) {
+            const ci = Number(el.dataset.cfCard);
+            if (target.cards?.[ci]) target.cards[ci][el.dataset.cfCfield] = el.value;
+          } else if (el.dataset.cfField) {
+            target[el.dataset.cfField] = el.value;
+          }
+        }
+      }
+      markCopyDraftDirty();
+    });
+  });
+}
+
+async function loadCopyDraftFromServer({ resetDirty = true } = {}) {
+  if (!activeBrandId) return;
+  if ($('copyEditorStatus')) $('copyEditorStatus').textContent = 'Cargando los textos que tendrán tus flyers y Video Reel...';
+  try {
+    const topicMode = $('radioModeCustom')?.checked ? 'custom' : 'auto';
+    const customScope = $('radioScopePerDay')?.checked ? 'per_day' : 'all_days';
+    const customTopic = topicMode === 'custom' && customScope === 'all_days'
+      ? ($('customTopicInput')?.value?.trim() || '')
+      : '';
+    const focusVal = $('productFocusSelect')?.value;
+    const productIndex = (topicMode === 'auto' && focusVal && focusVal !== 'auto') ? Number(focusVal) : null;
+    const res = await api('/api/jobs/preview-copy', {
+      method: 'POST',
+      body: JSON.stringify({
+        brandId: activeBrandId,
+        ...(customTopic ? { customTopic } : {}),
+        ...(productIndex !== null ? { productIndex } : {})
+      })
+    });
+    copyDraftState = res.draft;
+    copyDraftBrandId = activeBrandId;
+    if (resetDirty) copyDraftDirty = false;
+    const prodLabel = res.draft?.featuredProduct?.name || 'tu tema actual';
+    if ($('copyEditorStatus')) {
+      $('copyEditorStatus').textContent = `Textos sugeridos cargados para "${prodLabel}". Edita solo lo que quieras cambiar (opcional).`;
+    }
+    renderCopyEditorFields();
+  } catch (err) {
+    if ($('copyEditorStatus')) $('copyEditorStatus').textContent = `No se pudieron cargar los textos: ${err.message}`;
+  }
+}
+
+$('copyEditorTabs')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('.copy-tab');
+  if (!btn) return;
+  copyDraftTab = btn.dataset.copyTab || 'story1';
+  renderCopyEditorFields();
+});
+
+$('copyEditorPanel')?.addEventListener('toggle', () => {
+  if ($('copyEditorPanel')?.open && (!copyDraftState || copyDraftBrandId !== activeBrandId)) {
+    loadCopyDraftFromServer({ resetDirty: true });
+  }
+});
+
+$('btnLoadCopyDraft')?.addEventListener('click', () => loadCopyDraftFromServer({ resetDirty: true }));
+$('btnResetCopyDraft')?.addEventListener('click', () => {
+  copyDraftState = null;
+  copyDraftDirty = false;
+  loadCopyDraftFromServer({ resetDirty: true });
 });
 
 $('btnSend2FA')?.addEventListener('click', async () => {

@@ -371,6 +371,7 @@ function startTrimixBatchJob({
   dayOffset = 0,
   productIndex = null,
   customTopic = '',
+  customCopy = null,
   storyTemplateId,
   feedTemplateId,
   templateCategory,
@@ -487,6 +488,7 @@ function startTrimixBatchJob({
         dayOffset,
         productIndex,
         customTopic,
+        customCopy,
         includeVideo: Boolean(gate.allowVideoReels),
         onProgress: appendLog
       });

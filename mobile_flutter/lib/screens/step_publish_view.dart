@@ -40,7 +40,7 @@ class _StepPublishViewState extends State<StepPublishView> {
   bool _running = false;
   int _progress = 0;
   String _stageTitle = 'Listo para crear tus flyers';
-  String _stageDetail = 'Toca "Generar vista previa" para diseñar tus 3 Historias, 1 Flyer Feed y 1 Video Reel.';
+  String _stageDetail = 'Toca "Vista previa" para diseñar tus 3 Historias, 1 Flyer Feed y 1 Video Reel.';
   String _cardState = 'idle'; // idle, running, done, warning, failed
 
   DateTime? _startedAt;
@@ -51,6 +51,15 @@ class _StepPublishViewState extends State<StepPublishView> {
   bool _schedBusy = false;
   String _schedMsg = '';
   String _loadedBrandId = '';
+
+  // Editor opcional de textos antes de generar (3 Historias + Feed + Reel + Descripción)
+  bool _copyExpanded = false;
+  bool _copyLoading = false;
+  bool _copyDirty = false;
+  String _copyTab = 'story1';
+  String _copyStatus = '';
+  int _copyRevision = 0;
+  Map<String, dynamic>? _copyDraft;
 
   @override
   void initState() {
@@ -63,6 +72,10 @@ class _StepPublishViewState extends State<StepPublishView> {
     super.didUpdateWidget(oldWidget);
     if (widget.activeBrand?['id'] != _loadedBrandId) {
       _stopTimers();
+      _copyDraft = null;
+      _copyDirty = false;
+      _copyExpanded = false;
+      _copyStatus = '';
       _syncBrand(widget.activeBrand);
     }
   }
@@ -104,6 +117,58 @@ class _StepPublishViewState extends State<StepPublishView> {
         });
       }
     } catch (_) {}
+  }
+
+  Future<void> _loadCopyDraft({bool resetDirty = true}) async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    setState(() {
+      _copyLoading = true;
+      _copyStatus = 'Cargando textos sugeridos para tus flyers y Video Reel...';
+    });
+    try {
+      final res = await widget.api.previewBatchCopy(brandId: b['id'].toString());
+      final raw = res['draft'];
+      if (raw is Map && mounted) {
+        final normalized = _deepCloneMap(raw);
+        final prodName = (normalized['featuredProduct']?['name'] ?? 'tu tema actual').toString();
+        setState(() {
+          _copyDraft = normalized;
+          if (resetDirty) _copyDirty = false;
+          _copyRevision += 1;
+          _copyStatus = 'Textos cargados para "$prodName". Edita solo lo que quieras cambiar (opcional).';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _copyStatus = 'No se pudieron cargar los textos: $e');
+      }
+    } finally {
+      if (mounted) setState(() => _copyLoading = false);
+    }
+  }
+
+  Map<String, dynamic> _deepCloneMap(Map raw) {
+    final out = <String, dynamic>{};
+    raw.forEach((k, v) {
+      if (v is Map) {
+        out[k.toString()] = _deepCloneMap(v);
+      } else if (v is List) {
+        out[k.toString()] = v.map((item) => item is Map ? _deepCloneMap(item) : item).toList();
+      } else {
+        out[k.toString()] = v;
+      }
+    });
+    return out;
+  }
+
+  void _markCopyDirty() {
+    if (!_copyDirty) {
+      setState(() {
+        _copyDirty = true;
+        _copyStatus = 'Textos personalizados activos: se usarán exactamente tus textos al generar.';
+      });
+    }
   }
 
   @override
@@ -178,6 +243,7 @@ class _StepPublishViewState extends State<StepPublishView> {
         brandId: b['id'].toString(),
         mode: mode,
         targets: widget.selectedChannels,
+        customCopy: (_copyDirty && _copyDraft != null) ? _copyDraft : null,
       );
       final job = Map<String, dynamic>.from(res['job'] as Map);
       final serverEta = (job['etaSeconds'] is num) ? (job['etaSeconds'] as num).round() : initEta;
@@ -267,13 +333,15 @@ class _StepPublishViewState extends State<StepPublishView> {
         targets: widget.selectedChannels,
       );
       await widget.onRefresh();
-      setState(() {
-        _schedMsg = enable
-            ? 'Programación diaria activada a las $_schedTime hrs.'
-            : 'Programación diaria pausada.';
-      });
+      if (mounted) {
+        setState(() {
+          _schedMsg = enable
+              ? 'Programación diaria activada a las $_schedTime hrs.'
+              : 'Programación diaria pausada.';
+        });
+      }
     } on TrimixApiException catch (e) {
-      setState(() => _schedMsg = e.message);
+      if (mounted) setState(() => _schedMsg = e.message);
       if (e.recommendedPlan != null) widget.onOpenPlans();
     } finally {
       if (mounted) setState(() => _schedBusy = false);
@@ -286,6 +354,336 @@ class _StepPublishViewState extends State<StepPublishView> {
         fullscreenDialog: true,
         builder: (_) => _TrimixLightboxScreen(items: items, initialIndex: initialIndex),
       ),
+    );
+  }
+
+  Widget _buildCopyEditorCard() {
+    const tabs = <Map<String, String>>[
+      {'id': 'story1', 'label': 'Historia 1'},
+      {'id': 'story2', 'label': 'Historia 2'},
+      {'id': 'story3', 'label': 'Historia 3'},
+      {'id': 'feed', 'label': 'Flyer Feed'},
+      {'id': 'reel', 'label': 'Video Reel'},
+      {'id': 'caption', 'label': 'Descripción'},
+    ];
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      decoration: BoxDecoration(
+        color: TrimixColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: _copyDirty ? TrimixColors.pink.withValues(alpha: 0.45) : TrimixColors.border,
+        ),
+      ),
+      child: Column(
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () {
+              final next = !_copyExpanded;
+              setState(() => _copyExpanded = next);
+              if (next && _copyDraft == null && !_copyLoading) {
+                _loadCopyDraft(resetDirty: true);
+              }
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  const Icon(CupertinoIcons.pencil_ellipsis_rectangle, size: 19, color: TrimixColors.pinkDeep),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Flexible(
+                              child: Text(
+                                'Ver y editar textos antes de generar',
+                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            TrimixStatusChip(
+                              label: _copyDirty ? 'Editado' : 'Opcional',
+                              color: _copyDirty ? TrimixColors.ok : TrimixColors.pinkDeep,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        const Text(
+                          '3 Historias, Flyer Feed, Video Reel y descripción',
+                          style: TextStyle(fontSize: 12, color: TrimixColors.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    _copyExpanded ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                    color: TrimixColors.muted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_copyExpanded) ...[
+            const Divider(height: 1, color: TrimixColors.border),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    height: 34,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: tabs.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 6),
+                      itemBuilder: (_, i) {
+                        final t = tabs[i];
+                        final active = _copyTab == t['id'];
+                        return ChoiceChip(
+                          selected: active,
+                          showCheckmark: false,
+                          selectedColor: TrimixColors.pink.withValues(alpha: 0.14),
+                          backgroundColor: TrimixColors.tint,
+                          side: BorderSide(
+                            color: active ? TrimixColors.pink.withValues(alpha: 0.35) : Colors.transparent,
+                          ),
+                          label: Text(
+                            t['label']!,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                              color: active ? TrimixColors.pinkDeep : TrimixColors.inkSoft,
+                            ),
+                          ),
+                          onSelected: (_) => setState(() => _copyTab = t['id']!),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _copyStatus.isNotEmpty
+                              ? _copyStatus
+                              : 'Si no editas nada, se generarán automáticamente.',
+                          style: const TextStyle(fontSize: 12, color: TrimixColors.muted),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _copyLoading ? null : () => _loadCopyDraft(resetDirty: true),
+                        child: Text(
+                          _copyDirty ? 'Restablecer' : 'Recargar',
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (_copyLoading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 16),
+                      child: Center(
+                        child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(strokeWidth: 2.2, color: TrimixColors.pink),
+                        ),
+                      ),
+                    )
+                  else if (_copyDraft != null)
+                    _buildCopyTabFields(_copyDraft!),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCopyTabFields(Map<String, dynamic> draft) {
+    Widget textInput({
+      required String keyId,
+      required String label,
+      required String initialValue,
+      required ValueChanged<String> onChanged,
+      int maxLines = 1,
+    }) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: TextFormField(
+          key: ValueKey('$_loadedBrandId-$_copyRevision-$_copyTab-$keyId'),
+          initialValue: initialValue,
+          maxLines: maxLines,
+          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w400, color: TrimixColors.ink),
+          decoration: InputDecoration(labelText: label),
+          onChanged: (v) {
+            onChanged(v);
+            _markCopyDirty();
+          },
+        ),
+      );
+    }
+
+    Widget flyerEditor(Map<String, dynamic> slot) {
+      final cards = (slot['cards'] as List<dynamic>?) ?? [];
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          textInput(
+            keyId: 'tag',
+            label: 'Etiqueta superior',
+            initialValue: (slot['tag'] ?? '').toString(),
+            onChanged: (v) => slot['tag'] = v,
+          ),
+          textInput(
+            keyId: 'headline',
+            label: 'Título principal',
+            initialValue: (slot['headline'] ?? '').toString(),
+            onChanged: (v) => slot['headline'] = v,
+          ),
+          textInput(
+            keyId: 'accent',
+            label: 'Subtítulo / Acento destacado',
+            initialValue: (slot['accent'] ?? '').toString(),
+            onChanged: (v) => slot['accent'] = v,
+          ),
+          textInput(
+            keyId: 'detail',
+            label: 'Texto descriptivo del flyer',
+            initialValue: (slot['detailDescription'] ?? '').toString(),
+            maxLines: 2,
+            onChanged: (v) => slot['detailDescription'] = v,
+          ),
+          textInput(
+            keyId: 'cta',
+            label: 'Botón / CTA',
+            initialValue: (slot['ctaLabel'] ?? '').toString(),
+            onChanged: (v) => slot['ctaLabel'] = v,
+          ),
+          if (cards.isNotEmpty) ...[
+            const Padding(
+              padding: EdgeInsets.only(top: 4, bottom: 8),
+              child: Text(
+                'Puntos destacados',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: TrimixColors.inkSoft),
+              ),
+            ),
+            for (var i = 0; i < cards.length; i++)
+              if (cards[i] is Map<String, dynamic>) ...[
+                textInput(
+                  keyId: 'c_t_$i',
+                  label: 'Punto ${i + 1} · Título',
+                  initialValue: (cards[i]['title'] ?? '').toString(),
+                  onChanged: (v) => (cards[i] as Map<String, dynamic>)['title'] = v,
+                ),
+                textInput(
+                  keyId: 'c_d_$i',
+                  label: 'Punto ${i + 1} · Detalle',
+                  initialValue: (cards[i]['desc'] ?? '').toString(),
+                  onChanged: (v) => (cards[i] as Map<String, dynamic>)['desc'] = v,
+                ),
+              ],
+          ],
+        ],
+      );
+    }
+
+    if (_copyTab == 'story1' || _copyTab == 'story2' || _copyTab == 'story3') {
+      final idx = int.parse(_copyTab.replaceAll('story', '')) - 1;
+      final stories = (draft['stories'] as List<dynamic>?) ?? [];
+      if (idx < stories.length && stories[idx] is Map<String, dynamic>) {
+        return flyerEditor(stories[idx] as Map<String, dynamic>);
+      }
+      return const SizedBox.shrink();
+    }
+
+    if (_copyTab == 'feed') {
+      final feed = draft['feed'];
+      if (feed is Map<String, dynamic>) return flyerEditor(feed);
+      return const SizedBox.shrink();
+    }
+
+    if (_copyTab == 'reel') {
+      final reel = (draft['reel'] as Map<String, dynamic>?) ?? <String, dynamic>{};
+      final scenes = (reel['scenes'] as List<dynamic>?) ?? [];
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (var i = 0; i < scenes.length; i++)
+            if (scenes[i] is Map<String, dynamic>)
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: TrimixColors.bg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: TrimixColors.border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Escena ${i + 1} del Video Reel',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+                    ),
+                    const SizedBox(height: 8),
+                    textInput(
+                      keyId: 'r_k_$i',
+                      label: 'Etiqueta corta',
+                      initialValue: (scenes[i]['kicker'] ?? '').toString(),
+                      onChanged: (v) => (scenes[i] as Map<String, dynamic>)['kicker'] = v,
+                    ),
+                    textInput(
+                      keyId: 'r_h_$i',
+                      label: 'Titular en pantalla',
+                      initialValue: (scenes[i]['headline'] ?? '').toString(),
+                      onChanged: (v) => (scenes[i] as Map<String, dynamic>)['headline'] = v,
+                    ),
+                    textInput(
+                      keyId: 'r_b_$i',
+                      label: 'Texto de la escena',
+                      initialValue: (scenes[i]['body'] ?? '').toString(),
+                      maxLines: 2,
+                      onChanged: (v) => (scenes[i] as Map<String, dynamic>)['body'] = v,
+                    ),
+                    textInput(
+                      keyId: 'r_c_$i',
+                      label: 'Subtítulo animado',
+                      initialValue: (scenes[i]['captionText'] ?? '').toString(),
+                      onChanged: (v) => (scenes[i] as Map<String, dynamic>)['captionText'] = v,
+                    ),
+                  ],
+                ),
+              ),
+          textInput(
+            keyId: 'r_cta',
+            label: 'Botón de cierre del Reel (CTA)',
+            initialValue: (reel['ctaLabel'] ?? '').toString(),
+            onChanged: (v) => reel['ctaLabel'] = v,
+          ),
+          textInput(
+            keyId: 'r_note',
+            label: 'Nota final opcional',
+            initialValue: (reel['note'] ?? '').toString(),
+            onChanged: (v) => reel['note'] = v,
+          ),
+        ],
+      );
+    }
+
+    return textInput(
+      keyId: 'caption_txt',
+      label: 'Descripción de la publicación en redes',
+      initialValue: (draft['caption'] ?? '').toString(),
+      maxLines: 5,
+      onChanged: (v) => draft['caption'] = v,
     );
   }
 
@@ -331,7 +729,7 @@ class _StepPublishViewState extends State<StepPublishView> {
     final caption = (manifest?['caption'] ?? '').toString();
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 36),
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 36),
       children: [
         const TrimixSectionHeader(
           kicker: 'Paso 5 de 5',
@@ -339,7 +737,6 @@ class _StepPublishViewState extends State<StepPublishView> {
           subtitle: 'Crea tus 3 Historias, 1 Flyer Feed y 1 Video Reel con reloj contador en tiempo real.',
         ),
 
-        // Resumen limpio
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -350,19 +747,22 @@ class _StepPublishViewState extends State<StepPublishView> {
           ],
         ),
 
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
+
+        // Editor opcional de textos antes de generar
+        _buildCopyEditorCard(),
 
         Row(
           children: [
             Expanded(
               child: OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 48),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  minimumSize: const Size(0, 46),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
                 ),
                 onPressed: _running ? null : () => _launchJob('preview'),
-                icon: const Icon(CupertinoIcons.sparkles, size: 17),
-                label: const Text('Vista previa', style: TextStyle(fontWeight: FontWeight.w800)),
+                icon: const Icon(CupertinoIcons.sparkles, size: 16),
+                label: const Text('Vista previa', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
               ),
             ),
             const SizedBox(width: 10),
@@ -377,18 +777,17 @@ class _StepPublishViewState extends State<StepPublishView> {
           ],
         ),
 
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
 
-        // Tarjeta animada de progreso con reloj contador regresivo
         Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             color: _cardState == 'done'
-                ? TrimixColors.ok.withValues(alpha: 0.08)
+                ? TrimixColors.ok.withValues(alpha: 0.06)
                 : _cardState == 'failed'
-                    ? TrimixColors.danger.withValues(alpha: 0.08)
+                    ? TrimixColors.danger.withValues(alpha: 0.06)
                     : TrimixColors.surface,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: _cardState == 'running'
                   ? TrimixColors.pink.withValues(alpha: 0.45)
@@ -405,23 +804,23 @@ class _StepPublishViewState extends State<StepPublishView> {
                   Expanded(
                     child: Text(
                       _stageTitle,
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: TrimixColors.ink),
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: TrimixColors.ink),
                     ),
                   ),
                   Text(
                     '$_progress%',
-                    style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: TrimixColors.pinkDeep),
+                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: TrimixColors.pinkDeep),
                   ),
                 ],
               ),
               if (_clockLabel.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
                     color: _cardState == 'done'
-                        ? TrimixColors.ok.withValues(alpha: 0.14)
-                        : TrimixColors.pink.withValues(alpha: 0.12),
+                        ? TrimixColors.ok.withValues(alpha: 0.12)
+                        : TrimixColors.pink.withValues(alpha: 0.10),
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Row(
@@ -429,15 +828,15 @@ class _StepPublishViewState extends State<StepPublishView> {
                     children: [
                       Icon(
                         _cardState == 'done' ? CupertinoIcons.checkmark_circle_fill : CupertinoIcons.timer_fill,
-                        size: 14,
+                        size: 13.5,
                         color: _cardState == 'done' ? TrimixColors.ok : TrimixColors.pinkDeep,
                       ),
                       const SizedBox(width: 6),
                       Text(
                         _clockLabel,
                         style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w800,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
                           color: _cardState == 'done' ? TrimixColors.ok : TrimixColors.pinkDeep,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
@@ -446,14 +845,14 @@ class _StepPublishViewState extends State<StepPublishView> {
                   ),
                 ),
               ],
-              const SizedBox(height: 8),
-              Text(_stageDetail, style: const TextStyle(fontSize: 12.5, color: TrimixColors.muted, height: 1.4)),
-              const SizedBox(height: 12),
+              const SizedBox(height: 6),
+              Text(_stageDetail, style: const TextStyle(fontSize: 13, color: TrimixColors.muted, height: 1.4)),
+              const SizedBox(height: 10),
               ClipRRect(
                 borderRadius: BorderRadius.circular(999),
                 child: LinearProgressIndicator(
                   value: _progress / 100.0,
-                  minHeight: 7,
+                  minHeight: 6,
                   backgroundColor: TrimixColors.tint,
                   valueColor: AlwaysStoppedAnimation<Color>(
                     _cardState == 'done' ? TrimixColors.ok : TrimixColors.pink,
@@ -464,14 +863,13 @@ class _StepPublishViewState extends State<StepPublishView> {
           ),
         ),
 
-        // Galería de vistas previas generadas (clic para ver en grande)
         if (mediaItems.isNotEmpty) ...[
-          const SizedBox(height: 22),
+          const SizedBox(height: 20),
           Row(
             children: [
               const Text(
                 'Vistas previas generadas',
-                style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: TrimixColors.ink),
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: TrimixColors.ink),
               ),
               const Spacer(),
               TrimixStatusChip(label: '${mediaItems.length} piezas', color: TrimixColors.ok),
@@ -479,12 +877,12 @@ class _StepPublishViewState extends State<StepPublishView> {
           ),
           const SizedBox(height: 10),
           SizedBox(
-            height: 250,
+            height: 244,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               physics: const BouncingScrollPhysics(),
               itemCount: mediaItems.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 12),
+              separatorBuilder: (_, __) => const SizedBox(width: 10),
               itemBuilder: (_, idx) {
                 final it = mediaItems[idx];
                 final isVideo = it['type'] == 'video';
@@ -493,10 +891,10 @@ class _StepPublishViewState extends State<StepPublishView> {
                       ? launchUrl(Uri.parse(it['url']!), mode: LaunchMode.externalApplication)
                       : _openLightbox(mediaItems, idx),
                   child: Container(
-                    width: 152,
+                    width: 148,
                     decoration: BoxDecoration(
                       color: const Color(0xFF11131E),
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: TrimixColors.border),
                     ),
                     clipBehavior: Clip.antiAlias,
@@ -515,11 +913,11 @@ class _StepPublishViewState extends State<StepPublishView> {
                             child: const Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(CupertinoIcons.play_circle_fill, size: 52, color: Colors.white),
+                                Icon(CupertinoIcons.play_circle_fill, size: 48, color: Colors.white),
                                 SizedBox(height: 8),
                                 Text(
                                   'Reproducir Reel',
-                                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12),
+                                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.w500, fontSize: 12.5),
                                 ),
                               ],
                             ),
@@ -537,7 +935,7 @@ class _StepPublishViewState extends State<StepPublishView> {
                             ),
                             child: Text(
                               it['badge']!,
-                              style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800),
+                              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w500),
                             ),
                           ),
                         ),
@@ -554,7 +952,7 @@ class _StepPublishViewState extends State<StepPublishView> {
           const SizedBox(height: 18),
           Row(
             children: [
-              const Text('Descripción para redes', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+              const Text('Descripción para redes', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5)),
               const Spacer(),
               TextButton.icon(
                 onPressed: () {
@@ -564,7 +962,7 @@ class _StepPublishViewState extends State<StepPublishView> {
                   );
                 },
                 icon: const Icon(CupertinoIcons.doc_on_clipboard, size: 15),
-                label: const Text('Copiar'),
+                label: const Text('Copiar', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
               ),
             ],
           ),
@@ -572,24 +970,23 @@ class _StepPublishViewState extends State<StepPublishView> {
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: TrimixColors.surface,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
               border: Border.all(color: TrimixColors.border),
             ),
-            child: Text(caption, style: const TextStyle(fontSize: 12.5, height: 1.48, color: TrimixColors.inkSoft)),
+            child: Text(caption, style: const TextStyle(fontSize: 13, height: 1.48, color: TrimixColors.inkSoft)),
           ),
         ],
 
-        const SizedBox(height: 22),
+        const SizedBox(height: 20),
         const Divider(height: 1, color: TrimixColors.border),
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
 
-        // Finalizar: Programación automática diaria
         Row(
           children: [
             const Expanded(
               child: Text(
                 'Programación diaria automática',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: TrimixColors.ink),
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: TrimixColors.ink),
               ),
             ),
             TrimixStatusChip(
@@ -608,7 +1005,7 @@ class _StepPublishViewState extends State<StepPublishView> {
                     : '11:00',
                 decoration: const InputDecoration(labelText: 'Hora diaria (Chile)'),
                 items: const ['09:00', '10:00', '11:00', '12:00', '15:00', '18:00', '20:00']
-                    .map((h) => DropdownMenuItem(value: h, child: Text('$h hrs')))
+                    .map((h) => DropdownMenuItem(value: h, child: Text('$h hrs', style: const TextStyle(fontSize: 14))))
                     .toList(),
                 onChanged: (v) {
                   if (v != null) setState(() => _schedTime = v);
@@ -619,10 +1016,10 @@ class _StepPublishViewState extends State<StepPublishView> {
             FilledButton(
               style: FilledButton.styleFrom(
                 backgroundColor: TrimixColors.ink,
-                minimumSize: const Size(0, 48),
+                minimumSize: const Size(0, 46),
               ),
               onPressed: _schedBusy ? null : () => _toggleSchedule(true),
-              child: Text(scEnabled ? 'Actualizar' : 'Iniciar auto'),
+              child: Text(scEnabled ? 'Actualizar' : 'Iniciar auto', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
             ),
           ],
         ),
@@ -632,11 +1029,11 @@ class _StepPublishViewState extends State<StepPublishView> {
             child: TextButton(
               onPressed: _schedBusy ? null : () => _toggleSchedule(false),
               style: TextButton.styleFrom(foregroundColor: TrimixColors.danger),
-              child: const Text('Pausar programación diaria'),
+              child: const Text('Pausar programación diaria', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
             ),
           ),
         if (_schedMsg.isNotEmpty)
-          Text(_schedMsg, style: const TextStyle(fontSize: 12.5, color: TrimixColors.pinkDeep, fontWeight: FontWeight.w600)),
+          Text(_schedMsg, style: const TextStyle(fontSize: 12.5, color: TrimixColors.pinkDeep, fontWeight: FontWeight.w500)),
 
         TrimixStepNavBar(onBack: widget.onBack),
       ],
@@ -679,7 +1076,7 @@ class _TrimixLightboxScreenState extends State<_TrimixLightboxScreen> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: Text(cur['badge'] ?? 'Vista previa', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+        title: Text(cur['badge'] ?? 'Vista previa', style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500)),
         actions: [
           IconButton(
             tooltip: 'Abrir / Descargar',

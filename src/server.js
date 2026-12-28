@@ -47,7 +47,13 @@ const {
 } = require('./analyzer/contentStrategy');
 const { parseBusinessPdfFile, reanalyzeSavedPdfDoc } = require('./analyzer/pdfCatalogParser');
 const { getAiAnalyzerStatus } = require('./analyzer/aiBusinessAnalyzer');
-const { renderBrandKitAsset, buildTemplateInfoPreviewHtml, renderTemplateThumbnailJpeg, resolveLogoDataUri } = require('./creative/trimixRenderer');
+const {
+  buildBatchCopyDraft,
+  renderBrandKitAsset,
+  buildTemplateInfoPreviewHtml,
+  renderTemplateThumbnailJpeg,
+  resolveLogoDataUri
+} = require('./creative/trimixRenderer');
 const { getAiEngineStatus } = require('./creative/nanoBananaEngine');
 const {
   listCategories,
@@ -1619,6 +1625,30 @@ app.post('/api/brands/:brandId/schedule', (req, res) => {
   res.json({ ok: true, schedule: updated.schedule, calendar: buildProductCalendar(updated, 14) });
 });
 
+app.post('/api/jobs/preview-copy', async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const defaultBrand = listBrands(actor.ownerId)[0]?.id;
+    const {
+      brandId = defaultBrand,
+      dayOffset = 0,
+      productIndex = null,
+      customTopic = ''
+    } = req.body || {};
+    const brand = getBrand(brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Marca no encontrada en tu cuenta.' });
+    const draft = await buildBatchCopyDraft({
+      brand,
+      dayOffset: Number(dayOffset || 0),
+      productIndex,
+      customTopic: String(customTopic || '').trim()
+    });
+    res.json({ ok: true, draft });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
 app.post('/api/jobs/run', (req, res) => {
   try {
     const actor = resolveActor(req);
@@ -1630,6 +1660,7 @@ app.post('/api/jobs/run', (req, res) => {
       dayOffset = 0,
       productIndex = null,
       customTopic = '',
+      customCopy = null,
       storyTemplateId,
       feedTemplateId,
       templateCategory
@@ -1643,6 +1674,7 @@ app.post('/api/jobs/run', (req, res) => {
       dayOffset,
       productIndex,
       ...(hasCustomTopicField ? { customTopic: String(customTopic || '').trim() } : {}),
+      ...(customCopy && typeof customCopy === 'object' ? { customCopy } : {}),
       storyTemplateId,
       feedTemplateId,
       templateCategory,

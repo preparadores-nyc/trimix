@@ -1105,6 +1105,7 @@ async function renderProReelMp4({
   storyTopics = [],
   logoDataUri = '',
   reelConfig = null,
+  customReelCopy = null,
   fps = 30,
   onProgress = () => {}
 }) {
@@ -1116,8 +1117,38 @@ async function renderProReelMp4({
     feedTopic,
     storyTopics,
     reelConfig: cfg,
-    allowAi: Boolean(page)
+    allowAi: Boolean(page) && !(customReelCopy && Array.isArray(customReelCopy.scenes) && customReelCopy.scenes.length)
   });
+
+  if (customReelCopy && typeof customReelCopy === 'object') {
+    if (Array.isArray(customReelCopy.scenes) && Array.isArray(storyboard.scenes)) {
+      storyboard.scenes = storyboard.scenes.map((sc, idx) => {
+        const ov = customReelCopy.scenes[idx];
+        if (!ov || typeof ov !== 'object') return sc;
+        const nextHeadline = typeof ov.headline === 'string' && ov.headline.trim() ? ov.headline.trim() : sc.headline;
+        const nextBody = typeof ov.body === 'string' ? ov.body.trim() : sc.body;
+        const nextCaption = typeof ov.captionText === 'string' && ov.captionText.trim()
+          ? ov.captionText.trim()
+          : (typeof ov.headline === 'string' && ov.headline.trim() ? ov.headline.trim() : sc.captionText);
+        return {
+          ...sc,
+          kicker: typeof ov.kicker === 'string' && ov.kicker.trim() ? ov.kicker.trim().toUpperCase() : sc.kicker,
+          headline: nextHeadline,
+          body: nextBody,
+          badge: typeof ov.badge === 'string' && ov.badge.trim() ? ov.badge.trim().toUpperCase() : sc.badge,
+          captionText: nextCaption
+        };
+      });
+    }
+    if (storyboard.endCard) {
+      if (typeof customReelCopy.ctaLabel === 'string' && customReelCopy.ctaLabel.trim()) {
+        storyboard.endCard.ctaLabel = customReelCopy.ctaLabel.trim().toUpperCase();
+      }
+      if (typeof customReelCopy.note === 'string') {
+        storyboard.endCard.note = customReelCopy.note.trim();
+      }
+    }
+  }
 
   const durationSec = storyboard.durationSec || 12.0;
   const T1 = durationSec * 0.27;

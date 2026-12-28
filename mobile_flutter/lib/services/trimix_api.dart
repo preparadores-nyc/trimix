@@ -342,12 +342,24 @@ class TrimixApiClient {
       _request('DELETE', '/api/templates/custom/${Uri.encodeComponent(templateId)}');
 
   // ---- Lotes (Vistas previas / Publicación) y Planes ----
+  Future<Map<String, dynamic>> previewBatchCopy({
+    required String brandId,
+    String? customTopic,
+    int? productIndex,
+  }) =>
+      _request('POST', '/api/jobs/preview-copy', body: {
+        'brandId': brandId,
+        if (customTopic != null && customTopic.isNotEmpty) 'customTopic': customTopic,
+        if (productIndex != null) 'productIndex': productIndex,
+      });
+
   Future<Map<String, dynamic>> runJob({
     required String brandId,
     required String mode,
     required List<String> targets,
     String? customTopic,
     int? productIndex,
+    Map<String, dynamic>? customCopy,
   }) =>
       _request('POST', '/api/jobs/run', body: {
         'brandId': brandId,
@@ -355,6 +367,7 @@ class TrimixApiClient {
         'targets': targets,
         if (customTopic != null && customTopic.isNotEmpty) 'customTopic': customTopic,
         if (productIndex != null) 'productIndex': productIndex,
+        if (customCopy != null && customCopy.isNotEmpty) 'customCopy': customCopy,
       });
 
   Future<Map<String, dynamic>> getJob(String jobId) =>

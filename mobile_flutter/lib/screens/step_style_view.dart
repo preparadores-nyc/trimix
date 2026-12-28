@@ -203,7 +203,7 @@ class _StepStyleViewState extends State<StepStyleView> {
                   '${tab['name']} (${tab['count'] ?? 0})',
                   style: TextStyle(
                     fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w500,
                     color: sel ? Colors.white : TrimixColors.inkSoft,
                   ),
                 ),
@@ -286,7 +286,7 @@ class _StepStyleViewState extends State<StepStyleView> {
                                 ),
                                 child: Text(
                                   isSel ? 'Activa' : (t['badge'] ?? 'PRO').toString(),
-                                  style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800),
+                                  style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600),
                                 ),
                               ),
                             ),
@@ -302,7 +302,7 @@ class _StepStyleViewState extends State<StepStyleView> {
                               (t['name'] ?? 'Plantilla').toString(),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                             ),
                             const SizedBox(height: 8),
                             Row(
@@ -343,7 +343,7 @@ class _StepStyleViewState extends State<StepStyleView> {
           tilePadding: EdgeInsets.zero,
           title: const Text(
             'Subir mi propia plantilla (conversión Pro)',
-            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: TrimixColors.ink),
+            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: TrimixColors.ink),
           ),
           children: [
             TextField(
@@ -371,7 +371,7 @@ class _StepStyleViewState extends State<StepStyleView> {
         // Personalización independiente del Video Reel (7 estilos incl. Animación 3D Pixar)
         const Text(
           'Estilo del Video Reel',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: TrimixColors.ink),
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: TrimixColors.ink),
         ),
         const SizedBox(height: 4),
         const Text(
@@ -414,7 +414,7 @@ class _StepStyleViewState extends State<StepStyleView> {
                               (st['name'] ?? id).toString(),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                             ),
                           ),
                           const SizedBox(width: 4),
@@ -501,7 +501,7 @@ class _StepStyleViewState extends State<StepStyleView> {
         SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
           activeTrackColor: TrimixColors.pink,
-          title: const Text('Subtítulos cinéticos palabra por palabra', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+          title: const Text('Subtítulos cinéticos palabra por palabra', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
           value: _reelCaptions,
           onChanged: (v) => setState(() => _reelCaptions = v),
         ),

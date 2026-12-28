@@ -20,6 +20,7 @@ const { resolveTemplateForSlot } = require('./templateCatalog');
 const { buildDailyBatchForBrand, buildBrandGroundedTopics, cleanBrandDomain, cleanBrandWhatsapp } = require('../analyzer/contentStrategy');
 const { buildHtmlFlyer } = require('./htmlTemplates');
 const { renderProReelMp4 } = require('./reelStudioEngine');
+const { buildReelStoryboard } = require('./reelDirector');
 
 const DOCS_ASSETS_DIR = path.join(__dirname, '..', '..', 'docs', 'assets');
 const LOGOS_DISK_DIR = path.join(DATA_DIR, 'logos');
@@ -408,6 +409,8 @@ async function buildReelFromAiStories({
   feedTopic = null,
   storyTopics = [],
   logoDataUri = '',
+  reelConfig = null,
+  customReelCopy = null,
   onProgress = () => {}
 }) {
   if (!Array.isArray(storyPaths) || storyPaths.length < 1) return null;
@@ -423,8 +426,87 @@ async function buildReelFromAiStories({
     feedTopic,
     storyTopics,
     logoDataUri,
+    reelConfig,
+    customReelCopy,
     onProgress
   });
+}
+
+function applyTopicTextOverride(baseTopic, ov) {
+  if (!ov || typeof ov !== 'object') return baseTopic;
+  const next = { ...baseTopic };
+  if (typeof ov.tag === 'string' && ov.tag.trim()) next.tag = ov.tag.trim();
+  if (typeof ov.headline === 'string' && ov.headline.trim()) next.headline = ov.headline.trim();
+  if (typeof ov.accent === 'string') next.accent = ov.accent.trim();
+  if (typeof ov.detailDescription === 'string') next.detailDescription = ov.detailDescription.trim();
+  if (typeof ov.ctaLabel === 'string' && ov.ctaLabel.trim()) next.ctaLabel = ov.ctaLabel.trim();
+  if (Array.isArray(ov.cards) && ov.cards.length) {
+    const baseCards = Array.isArray(baseTopic.cards) ? baseTopic.cards : [];
+    next.cards = ov.cards.map((c, idx) => {
+      const prev = baseCards[idx] || { icon: '✨', tag: 'HOY', time: '24/7' };
+      return {
+        ...prev,
+        title: typeof c?.title === 'string' ? c.title.trim() : (prev.title || ''),
+        desc: typeof c?.desc === 'string' ? c.desc.trim() : (prev.desc || '')
+      };
+    });
+  }
+  return next;
+}
+
+function serializeTopicForCopyEditor(topic, label, index = null) {
+  return {
+    ...(index !== null ? { index } : {}),
+    label,
+    tag: String(topic?.tag || '').trim(),
+    headline: String(topic?.headline || '').trim(),
+    accent: String(topic?.accent || '').trim(),
+    detailDescription: String(topic?.detailDescription || topic?.productDescription || '').trim(),
+    ctaLabel: String(topic?.ctaLabel || 'SOLICITAR AHORA').trim(),
+    cards: (Array.isArray(topic?.cards) ? topic.cards : []).slice(0, 3).map((c) => ({
+      title: String(c?.title || '').trim(),
+      desc: String(c?.desc || '').trim()
+    }))
+  };
+}
+
+async function buildBatchCopyDraft({
+  brand,
+  dayOffset = 0,
+  productIndex = null,
+  customTopic = ''
+}) {
+  const { storyTopics, feedTopic, featuredProduct, productOfTheDay, angles } =
+    selectBatchTopics(brand, dayOffset, productIndex, customTopic);
+  const storyboard = await buildReelStoryboard({
+    brand,
+    productOfTheDay,
+    featuredProduct,
+    feedTopic,
+    storyTopics,
+    reelConfig: brand?.reelConfig || null,
+    allowAi: false
+  });
+  const caption = buildCaption(brand, feedTopic, productOfTheDay, angles);
+  return {
+    featuredProduct,
+    stories: storyTopics.map((t, i) => serializeTopicForCopyEditor(t, `Historia ${i + 1}/3`, i + 1)),
+    feed: serializeTopicForCopyEditor(feedTopic, 'Flyer Feed 4:5'),
+    reel: {
+      style: storyboard.style || 'flyer_sync',
+      scenes: (storyboard.scenes || []).map((sc, i) => ({
+        index: i + 1,
+        kicker: String(sc?.kicker || '').trim(),
+        headline: String(sc?.headline || '').trim(),
+        body: String(sc?.body || '').trim(),
+        badge: String(sc?.badge || '').trim(),
+        captionText: String(sc?.captionText || '').trim()
+      })),
+      ctaLabel: String(storyboard.endCard?.ctaLabel || feedTopic?.ctaLabel || 'SOLICITAR AHORA').trim(),
+      note: String(storyboard.endCard?.note || '').trim()
+    },
+    caption
+  };
 }
 
 /**
@@ -440,13 +522,29 @@ async function generateTrimixBatch({
   dayOffset = 0,
   productIndex = null,
   customTopic = '',
+  customCopy = null,
   includeVideo = true,
   onProgress = () => {},
   imageGenerator = null
 }) {
   fs.mkdirSync(outDir, { recursive: true });
-  const { storyTopics, feedTopic, featuredProduct, productOfTheDay, angles, customTopic: activeCustomTopic } =
-    selectBatchTopics(brand, dayOffset, productIndex, customTopic);
+  const selected = selectBatchTopics(brand, dayOffset, productIndex, customTopic);
+  const { featuredProduct, productOfTheDay, angles, customTopic: activeCustomTopic } = selected;
+  const hasCustomCopy = Boolean(customCopy && typeof customCopy === 'object');
+  const storyTopics = selected.storyTopics.map((t, i) =>
+    hasCustomCopy && Array.isArray(customCopy.stories) && customCopy.stories[i]
+      ? applyTopicTextOverride(t, customCopy.stories[i])
+      : t
+  );
+  const feedTopic = (hasCustomCopy && customCopy.feed)
+    ? applyTopicTextOverride(selected.feedTopic, customCopy.feed)
+    : selected.feedTopic;
+  const customReelCopy = (hasCustomCopy && customCopy.reel && typeof customCopy.reel === 'object')
+    ? customCopy.reel
+    : null;
+  const finalCaption = (hasCustomCopy && typeof customCopy.caption === 'string' && customCopy.caption.trim())
+    ? customCopy.caption.trim()
+    : buildCaption(brand, feedTopic, productOfTheDay, angles);
 
   const rawLogoSrc = String(brand?.logoUrl || '').trim();
   const isDefaultTrimixSymbol = !brand?.logoCustom && rawLogoSrc === '/assets/trimix-symbol.png';
@@ -481,7 +579,7 @@ async function generateTrimixBatch({
     stories: [],
     feedFlyer: null,
     feedReel: null,
-    caption: buildCaption(brand, feedTopic, productOfTheDay, angles),
+    caption: finalCaption,
     ctaUrl: `https://${String(feedTopic.ctaUrl || brand.website || 'trimix-production.up.railway.app').replace(/^https?:\/\//i, '')}`
   };
 
@@ -588,6 +686,7 @@ async function generateTrimixBatch({
           storyTopics,
           logoDataUri,
           reelConfig: brand?.reelConfig || null,
+          customReelCopy,
           onProgress
         });
         manifest.feedReel = {
@@ -746,6 +845,8 @@ module.exports = {
   detectFfmpegPath,
   resolveLogoDataUri,
   selectBatchTopics,
+  buildBatchCopyDraft,
+  applyTopicTextOverride,
   buildSampleTopicForTemplate,
   buildTemplateInfoPreviewHtml,
   buildCaption,

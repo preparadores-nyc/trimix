@@ -80,7 +80,7 @@ class _PlansViewState extends State<PlansView> {
                 Expanded(
                   child: Text(
                     'Cuenta administradora activa · Acceso ilimitado sin cobro.',
-                    style: TextStyle(fontWeight: FontWeight.w700, color: TrimixColors.ok),
+                    style: TextStyle(fontWeight: FontWeight.w500, color: TrimixColors.ok),
                   ),
                 ),
               ],
@@ -110,7 +110,7 @@ class _PlansViewState extends State<PlansView> {
                   children: [
                     Text(
                       (p['name'] ?? id).toString(),
-                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: TrimixColors.ink),
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: TrimixColors.ink),
                     ),
                     const Spacer(),
                     if (isCur) const TrimixStatusChip(label: 'Tu plan', color: TrimixColors.ok),
@@ -119,7 +119,7 @@ class _PlansViewState extends State<PlansView> {
                 const SizedBox(height: 4),
                 Text(
                   (p['billingLabel'] ?? '').toString(),
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: TrimixColors.pinkDeep),
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: TrimixColors.pinkDeep),
                 ),
                 const SizedBox(height: 10),
                 ...features.take(4).map((f) => Padding(

@@ -175,7 +175,7 @@ class _AuthAccountSheetState extends State<AuthAccountSheet> {
             const SizedBox(height: 16),
             Text(
               widget.isGuest ? 'Inicia sesión en Trimix' : 'Mi cuenta',
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: TrimixColors.ink),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: TrimixColors.ink),
             ),
             const SizedBox(height: 14),
 
@@ -189,10 +189,10 @@ class _AuthAccountSheetState extends State<AuthAccountSheet> {
                             ? (widget.user?['name'] ?? 'U').toString()[0]
                             : 'U')
                         .toUpperCase(),
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
                   ),
                 ),
-                title: Text((widget.user?['name'] ?? 'Usuario').toString(), style: const TextStyle(fontWeight: FontWeight.w800)),
+                title: Text((widget.user?['name'] ?? 'Usuario').toString(), style: const TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: Text((widget.user?['email'] ?? '').toString()),
                 trailing: TrimixStatusChip(
                   label: widget.plan?['isUnlimited'] == true
@@ -225,7 +225,7 @@ class _AuthAccountSheetState extends State<AuthAccountSheet> {
                 style: OutlinedButton.styleFrom(minimumSize: const Size(double.infinity, 46)),
                 onPressed: _busy ? null : _signInGoogle,
                 icon: const Icon(Icons.g_mobiledata_rounded, size: 24),
-                label: const Text('Continuar con Google', style: TextStyle(fontWeight: FontWeight.w700)),
+                label: const Text('Continuar con Google', style: TextStyle(fontWeight: FontWeight.w500)),
               ),
               if (isApplePlatform) ...[
                 const SizedBox(height: 8),
@@ -236,7 +236,7 @@ class _AuthAccountSheetState extends State<AuthAccountSheet> {
                   ),
                   onPressed: _busy ? null : _signInApple,
                   icon: const Icon(Icons.apple, size: 20),
-                  label: const Text('Continuar con Apple', style: TextStyle(fontWeight: FontWeight.w700)),
+                  label: const Text('Continuar con Apple', style: TextStyle(fontWeight: FontWeight.w500)),
                 ),
               ],
               const SizedBox(height: 16),

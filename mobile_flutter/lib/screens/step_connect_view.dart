@@ -171,7 +171,7 @@ class _StepConnectViewState extends State<StepConnectView> {
           children: [
             const Text(
               'Mis páginas',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: TrimixColors.ink),
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: TrimixColors.ink),
             ),
             const Spacer(),
             TextButton.icon(
@@ -202,7 +202,7 @@ class _StepConnectViewState extends State<StepConnectView> {
                 label: Text(
                   (br['name'] ?? 'Mi Página').toString(),
                   style: TextStyle(
-                    fontWeight: isSel ? FontWeight.w800 : FontWeight.w600,
+                    fontWeight: isSel ? FontWeight.w600 : FontWeight.w600,
                     color: isSel ? TrimixColors.pinkDeep : TrimixColors.ink,
                   ),
                 ),
@@ -274,7 +274,7 @@ class _StepConnectViewState extends State<StepConnectView> {
                       (compat['headline'] ?? 'Conecta tu cuenta Meta para validar tus páginas')
                           .toString()
                           .replaceAll(RegExp(r'^[^\wÁÉÍÓÚÑ¡¿]+'), ''),
-                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: statusColor),
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: statusColor),
                     ),
                   ),
                 ],
@@ -295,7 +295,7 @@ class _StepConnectViewState extends State<StepConnectView> {
           const SizedBox(height: 18),
           const Text(
             'Páginas detectadas en tu cuenta Meta',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: TrimixColors.ink),
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: TrimixColors.ink),
           ),
           const SizedBox(height: 8),
           ...pages.map((raw) {
@@ -314,7 +314,7 @@ class _StepConnectViewState extends State<StepConnectView> {
                 tileColor: TrimixColors.surface,
                 title: Text(
                   (pg['name'] ?? 'Página').toString(),
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+                  style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
                 ),
                 subtitle: Text(
                   pg['igUsername'] != null && pg['igUsername'].toString().isNotEmpty
@@ -340,12 +340,12 @@ class _StepConnectViewState extends State<StepConnectView> {
         // Canales a publicar (switches nativos adaptativos iOS/Android)
         const Text(
           'Canales activos para esta página',
-          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: TrimixColors.ink),
+          style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: TrimixColors.ink),
         ),
         SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
           activeTrackColor: TrimixColors.pink,
-          title: const Text('Instagram', style: TextStyle(fontWeight: FontWeight.w700)),
+          title: const Text('Instagram', style: TextStyle(fontWeight: FontWeight.w500)),
           subtitle: Text(
             ig['oauthConnected'] == true
                 ? 'Conectado: ${ig['oauthUsername'] ?? "Profesional"}'
@@ -358,7 +358,7 @@ class _StepConnectViewState extends State<StepConnectView> {
         SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
           activeTrackColor: TrimixColors.pink,
-          title: const Text('Facebook', style: TextStyle(fontWeight: FontWeight.w700)),
+          title: const Text('Facebook', style: TextStyle(fontWeight: FontWeight.w500)),
           subtitle: Text(
             fb['oauthConnected'] == true
                 ? 'Conectado: ${fb['oauthPageName'] ?? "Página"}'

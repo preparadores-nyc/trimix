@@ -218,7 +218,7 @@ class _StepBusinessViewState extends State<StepBusinessView> {
         SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
           activeTrackColor: TrimixColors.pink,
-          title: const Text('Analizar tu página web y redes', style: TextStyle(fontWeight: FontWeight.w700)),
+          title: const Text('Analizar tu página web y redes', style: TextStyle(fontWeight: FontWeight.w500)),
           subtitle: const Text('Revisamos automáticamente tu sitio y perfil conectado.', style: TextStyle(fontSize: 12)),
           value: _useWeb,
           onChanged: (v) {
@@ -229,7 +229,7 @@ class _StepBusinessViewState extends State<StepBusinessView> {
         SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
           activeTrackColor: TrimixColors.pink,
-          title: const Text('Subir PDFs con info del negocio', style: TextStyle(fontWeight: FontWeight.w700)),
+          title: const Text('Subir PDFs con info del negocio', style: TextStyle(fontWeight: FontWeight.w500)),
           subtitle: const Text('Nuestra IA lee tus PDFs a profundidad y organiza tus temas por día.', style: TextStyle(fontSize: 12)),
           value: _usePdf,
           onChanged: (v) {
@@ -254,7 +254,7 @@ class _StepBusinessViewState extends State<StepBusinessView> {
           const SizedBox(height: 16),
           Row(
             children: [
-              const Text('PDFs de esta página', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+              const Text('PDFs de esta página', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
               const SizedBox(width: 8),
               TrimixStatusChip(
                 label: '${docs.length} PDF${docs.length == 1 ? '' : 's'}',
@@ -282,7 +282,7 @@ class _StepBusinessViewState extends State<StepBusinessView> {
                 leading: const Icon(CupertinoIcons.doc_text_fill, color: TrimixColors.pink),
                 title: Text(
                   (d['fileName'] ?? 'catalogo.pdf').toString(),
-                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                  style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -325,7 +325,7 @@ class _StepBusinessViewState extends State<StepBusinessView> {
           const SizedBox(height: 16),
           Text(
             'Productos detectados (${prods.length})',
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: TrimixColors.ink),
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5, color: TrimixColors.ink),
           ),
           const SizedBox(height: 8),
           Wrap(
@@ -348,7 +348,7 @@ class _StepBusinessViewState extends State<StepBusinessView> {
         // Identidad y logotipo exclusivo por página
         const Text(
           'Identidad y logotipo de esta página',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: TrimixColors.ink),
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: TrimixColors.ink),
         ),
         const SizedBox(height: 12),
         Row(
@@ -369,7 +369,7 @@ class _StepBusinessViewState extends State<StepBusinessView> {
                 children: [
                   Text(
                     b?['logoCustom'] == true ? 'Logo guardado en esta página' : 'Logo por defecto',
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                    style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
                   ),
                   const SizedBox(height: 6),
                   Row(
