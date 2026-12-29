@@ -199,8 +199,11 @@ function extractMetaGranularTargetIds(debugTokenData) {
 }
 
 async function fetchMetaPageDetailsById(pageId, userToken) {
-  const fullFields = 'id,name,tasks,access_token,instagram_business_account{id,username,profile_picture_url},connected_instagram_account{id,username}';
+  const fullFields = 'id,name,tasks,access_token,business{id,name},instagram_business_account{id,username,profile_picture_url},connected_instagram_account{id,username}';
   let res = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(pageId)}?fields=${encodeURIComponent(fullFields)}&access_token=${encodeURIComponent(userToken)}`);
+  if (!res.ok || res.data?.error) {
+    res = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(pageId)}?fields=id,name,tasks,access_token,instagram_business_account{id,username,profile_picture_url},connected_instagram_account{id,username}&access_token=${encodeURIComponent(userToken)}`);
+  }
   if (!res.ok || res.data?.error) {
     res = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(pageId)}?fields=id,name,access_token&access_token=${encodeURIComponent(userToken)}`);
   }
@@ -208,6 +211,10 @@ async function fetchMetaPageDetailsById(pageId, userToken) {
     return { page: null, error: res.data?.error?.message || `HTTP ${res.status}` };
   }
   const page = res.data;
+  if (page.business?.id || page.business?.name) {
+    page._portfolioId = String(page.business.id || '');
+    page._portfolioName = String(page.business.name || '');
+  }
   if (!page.instagram_business_account?.id && !page.connected_instagram_account?.id && page.access_token) {
     const igLookup = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(page.id)}?fields=${encodeURIComponent('instagram_business_account{id,username,profile_picture_url},connected_instagram_account{id,username}')}&access_token=${encodeURIComponent(page.access_token)}`);
     if (igLookup.ok && !igLookup.data?.error) {
@@ -243,34 +250,48 @@ async function exchangeMetaCode({ code, redirectUri, cfg, includeInstagram = fal
   const expiresAt = new Date(Date.now() + expiresInSec * 1000).toISOString();
 
   const appAccessToken = `${cfg.metaAppId}|${cfg.metaAppSecret}`;
-  const fullFields = 'id,name,tasks,access_token,instagram_business_account{id,username,profile_picture_url},connected_instagram_account{id,username}';
+  const fullFields = 'id,name,tasks,access_token,business{id,name},instagram_business_account{id,username,profile_picture_url},connected_instagram_account{id,username}';
+  const bizFields = 'id,name,owned_pages{id,name,tasks,access_token,instagram_business_account{id,username,profile_picture_url},connected_instagram_account{id,username}},client_pages{id,name,tasks,access_token,instagram_business_account{id,username,profile_picture_url},connected_instagram_account{id,username}}';
 
-  const [meRes, firstAccRes, dbgRes] = await Promise.all([
+  const [meRes, firstAccRes, dbgRes, bizRes] = await Promise.all([
     fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me?fields=id,name&access_token=${encodeURIComponent(userToken)}`),
     fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me/accounts?fields=${encodeURIComponent(fullFields)}&limit=100&access_token=${encodeURIComponent(userToken)}`),
-    fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/debug_token?input_token=${encodeURIComponent(userToken)}&access_token=${encodeURIComponent(appAccessToken)}`)
+    fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/debug_token?input_token=${encodeURIComponent(userToken)}&access_token=${encodeURIComponent(appAccessToken)}`),
+    fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me/businesses?fields=${encodeURIComponent(bizFields)}&limit=50&access_token=${encodeURIComponent(userToken)}`).catch(() => ({ ok: false, data: {} }))
   ]);
 
   let accRes = firstAccRes;
   const accountsError = (!accRes.ok || accRes.data?.error) ? (accRes.data?.error?.message || `HTTP ${accRes.status}`) : null;
   if (!accRes.ok || accRes.data?.error) {
+    accRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me/accounts?fields=id,name,tasks,access_token,instagram_business_account{id,username,profile_picture_url},connected_instagram_account{id,username}&limit=100&access_token=${encodeURIComponent(userToken)}`);
+  }
+  if (!accRes.ok || accRes.data?.error) {
     accRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me/accounts?fields=id,name,tasks,access_token&limit=100&access_token=${encodeURIComponent(userToken)}`);
   }
 
   const rawById = new Map();
-  const addRawPage = (p) => {
+  const addRawPage = (p, portfolioMeta = null) => {
     if (!p?.id) return;
-    const prev = rawById.get(String(p.id));
+    const pId = String(p.id);
+    const portfolioId = String(portfolioMeta?.id || p._portfolioId || p.business?.id || '');
+    const portfolioName = String(portfolioMeta?.name || p._portfolioName || p.business?.name || '');
+    const prev = rawById.get(pId);
     if (!prev) {
-      rawById.set(String(p.id), p);
+      rawById.set(pId, {
+        ...p,
+        ...(portfolioId ? { _portfolioId: portfolioId } : {}),
+        ...(portfolioName ? { _portfolioName: portfolioName } : {})
+      });
     } else {
-      rawById.set(String(p.id), {
+      rawById.set(pId, {
         ...prev,
         ...p,
         access_token: p.access_token || prev.access_token || '',
         instagram_business_account: p.instagram_business_account || prev.instagram_business_account,
         connected_instagram_account: p.connected_instagram_account || prev.connected_instagram_account,
-        tasks: (Array.isArray(p.tasks) && p.tasks.length) ? p.tasks : prev.tasks
+        tasks: (Array.isArray(p.tasks) && p.tasks.length) ? p.tasks : prev.tasks,
+        _portfolioId: portfolioId || prev._portfolioId || '',
+        _portfolioName: portfolioName || prev._portfolioName || ''
       });
     }
   };
@@ -278,18 +299,40 @@ async function exchangeMetaCode({ code, redirectUri, cfg, includeInstagram = fal
   const accountsData = Array.isArray(accRes.data?.data) ? accRes.data.data : [];
   for (const p of accountsData) addRawPage(p);
 
+  // Paginación de /me/accounts (hasta 3 páginas adicionales) para cuentas con muchas páginas
+  let nextAccUrl = accRes.data?.paging?.next || '';
+  for (let hop = 0; hop < 3 && nextAccUrl; hop++) {
+    const more = await fetchJson(nextAccUrl).catch(() => ({ ok: false, data: {} }));
+    const moreList = Array.isArray(more.data?.data) ? more.data.data : [];
+    for (const p of moreList) addRawPage(p);
+    nextAccUrl = more.data?.paging?.next || '';
+  }
+
   const granular = extractMetaGranularTargetIds(dbgRes.data?.data);
   const resolvedVia = [];
   if (accountsData.length) resolvedVia.push('me_accounts');
   const pageFetchErrors = [];
 
+  // Consultar SIEMPRE portafolios de negocio (/me/businesses -> owned_pages + client_pages)
+  // aunque /me/accounts ya haya devuelto páginas, para no perder páginas alojadas en portafolios comerciales.
+  const businesses = Array.isArray(bizRes?.data?.data) ? bizRes.data.data : [];
+  let addedBiz = 0;
+  for (const biz of businesses) {
+    const meta = { id: String(biz.id || ''), name: String(biz.name || '') };
+    for (const p of [...(biz.owned_pages?.data || []), ...(biz.client_pages?.data || [])]) {
+      addRawPage(p, meta);
+      addedBiz += 1;
+    }
+  }
+  if (addedBiz > 0) resolvedVia.push('me_businesses');
+
   // Fallback crítico para Facebook Login for Business:
-  // En Business Portfolios / New Pages Experience, /me/accounts puede devolver [] aunque el usuario
-  // haya autorizado sus Páginas en el diálogo. debug_token.granular_scopes entrega los target_ids exactos.
+  // En Business Portfolios / New Pages Experience, debug_token.granular_scopes entrega los target_ids exactos
+  // de todas las páginas autorizadas incluso si /me/accounts o /me/businesses no las incluyó.
   const missingGranularPageIds = granular.pageIds.filter((pid) => !rawById.has(pid));
   if (missingGranularPageIds.length) {
     const fetched = await Promise.all(
-      missingGranularPageIds.slice(0, 25).map((pid) => fetchMetaPageDetailsById(pid, userToken))
+      missingGranularPageIds.slice(0, 40).map((pid) => fetchMetaPageDetailsById(pid, userToken))
     );
     let addedFromGranular = 0;
     for (const item of fetched) {
@@ -301,21 +344,6 @@ async function exchangeMetaCode({ code, redirectUri, cfg, includeInstagram = fal
       }
     }
     if (addedFromGranular > 0) resolvedVia.push('debug_token_granular');
-  }
-
-  // Fallback adicional: consultar negocios si aún no aparecen páginas
-  if (rawById.size === 0) {
-    const bizFields = 'id,name,owned_pages{id,name,access_token,instagram_business_account{id,username,profile_picture_url}},client_pages{id,name,access_token,instagram_business_account{id,username,profile_picture_url}}';
-    const bizRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/me/businesses?fields=${encodeURIComponent(bizFields)}&limit=25&access_token=${encodeURIComponent(userToken)}`);
-    const businesses = Array.isArray(bizRes.data?.data) ? bizRes.data.data : [];
-    let addedBiz = 0;
-    for (const biz of businesses) {
-      for (const p of [...(biz.owned_pages?.data || []), ...(biz.client_pages?.data || [])]) {
-        addRawPage(p);
-        addedBiz += 1;
-      }
-    }
-    if (addedBiz > 0) resolvedVia.push('me_businesses');
   }
 
   // Completar datos de Instagram con token de Página si faltó instagram_business_account
@@ -364,6 +392,8 @@ async function exchangeMetaCode({ code, redirectUri, cfg, includeInstagram = fal
     return {
       id: String(p.id),
       name: String(p.name || 'Página sin nombre'),
+      portfolioId: String(p._portfolioId || p.business?.id || ''),
+      portfolioName: String(p._portfolioName || p.business?.name || ''),
       tasks,
       accessToken: p.access_token || '',
       igAccountId: igObj?.id ? String(igObj.id) : null,

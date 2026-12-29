@@ -230,6 +230,8 @@ function classifyMetaPage(p = {}) {
   return {
     id: String(p.id || ''),
     name: String(p.name || 'Página sin nombre'),
+    portfolioId: String(p.portfolioId || ''),
+    portfolioName: String(p.portfolioName || ''),
     hasInstagram,
     igUsername,
     canCreateContent: hasPerm,
@@ -244,12 +246,14 @@ function selectMetaOAuthPage(brandId, pageId) {
   const cur = vault[brandId];
   const oFb = cur?.oauth?.facebook;
   if (!oFb || !Array.isArray(oFb.pages)) throw new Error('No hay páginas de Facebook conectadas.');
-  const chosen = oFb.pages.find((p) => p.id === pageId);
+  const chosen = oFb.pages.find((p) => String(p.id) === String(pageId));
   if (!chosen) throw new Error('Página de Facebook no encontrada en la sesión OAuth.');
 
   const info = classifyMetaPage(chosen);
   oFb.pageId = chosen.id;
   oFb.pageName = chosen.name;
+  oFb.portfolioId = chosen.portfolioId || '';
+  oFb.portfolioName = chosen.portfolioName || '';
   oFb.pageAccessToken = info.canCreateContent ? (chosen.accessToken || '') : '';
   oFb.updatedAt = new Date().toISOString();
 
@@ -270,6 +274,48 @@ function selectMetaOAuthPage(brandId, pageId) {
   }
   writeVaultRaw(vault);
   return getBrandCredentialSummary(brandId, { includeOwnerHandles: true });
+}
+
+/**
+ * Vincula un espacio de página específico (`targetBrandId`) a UNA Página de Facebook concreta
+ * manteniendo el catálogo completo de páginas/portafolios detectados en la sesión Meta,
+ * sin sobrescribir ni tocar nunca el vault del espacio origen.
+ */
+function bindBrandToMetaPage(targetBrandId, { sourceOAuthFb, chosenPage, allPages }) {
+  if (!targetBrandId || !sourceOAuthFb || !chosenPage) {
+    throw new Error('Datos insuficientes para vincular la página de Facebook.');
+  }
+  const info = classifyMetaPage(chosenPage);
+  const fullPages = Array.isArray(allPages) && allPages.length ? allPages : [chosenPage];
+
+  saveBrandOAuth(targetBrandId, 'facebook', {
+    userId: sourceOAuthFb.userId || '',
+    userName: sourceOAuthFb.userName || '',
+    userAccessToken: sourceOAuthFb.userAccessToken || '',
+    pageId: String(chosenPage.id),
+    pageName: String(chosenPage.name || 'Página'),
+    portfolioId: String(chosenPage.portfolioId || ''),
+    portfolioName: String(chosenPage.portfolioName || ''),
+    pageAccessToken: info.canCreateContent ? (chosenPage.accessToken || '') : '',
+    pages: fullPages,
+    expiresAt: sourceOAuthFb.expiresAt || null
+  });
+
+  if (info.canCreateContent && chosenPage.igAccountId) {
+    saveBrandOAuth(targetBrandId, 'instagram', {
+      mode: 'facebook_graph',
+      accessToken: chosenPage.accessToken || sourceOAuthFb.userAccessToken || '',
+      igUserId: String(chosenPage.igAccountId),
+      username: chosenPage.igUsername || '',
+      pageId: String(chosenPage.id),
+      pageName: String(chosenPage.name || 'Página'),
+      expiresAt: sourceOAuthFb.expiresAt || null
+    });
+  } else {
+    saveBrandOAuth(targetBrandId, 'instagram', null);
+  }
+
+  return getBrandCredentialSummary(targetBrandId, { includeOwnerHandles: true });
 }
 
 /**
@@ -390,6 +436,7 @@ function getBrandCredentialSummary(brandId, opts = {}) {
       oauthUserName: oFb.userName || '',
       oauthPageId: oFb.pageId || '',
       oauthPageName: oFb.pageName || '',
+      oauthPortfolioName: oFb.portfolioName || '',
       oauthPages: classifiedPages,
       oauthDiagnostics: oFb.diagnostics || null,
       hasPassword: fbHasPass,
@@ -464,6 +511,7 @@ module.exports = {
   saveBrandOAuth,
   clearBrandOAuth,
   selectMetaOAuthPage,
+  bindBrandToMetaPage,
   getBrandCredentialSummary,
   getDecryptedBrandCredentials,
   redactSecrets

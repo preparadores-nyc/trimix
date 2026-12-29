@@ -1352,8 +1352,13 @@ async function switchActiveBrand(newBrandId) {
   stopEtaCountdown();
   currentJobId = null;
   activeBrandId = newBrandId;
+  activeTplCategory = 'all';
   localStorage.setItem('trimix_active_brand_id', newBrandId);
   clearTransientPageFeedback();
+  // Limpiar campos transitorios de la página anterior para evitar mezclas visuales
+  ['customTopicInput', 'contentCustomPrompt', 'reelCustomPrompt', 'mName', 'mWeb', 'mWa', 'anSource', 'anWa'].forEach((id) => {
+    if ($(id)) $(id).value = '';
+  });
   await refreshSessionAndBrands();
 }
 
@@ -1399,6 +1404,11 @@ async function refreshSessionAndBrands() {
   ]);
   authConfig = cfgRes || {};
   if (cfgRes?.aiEngine) aiEngineStatus = cfgRes.aiEngine;
+  if (cfgRes?.androidAppVersion) {
+    const verClean = String(cfgRes.androidAppVersion).split('+')[0];
+    if ($('androidVersionBadge')) $('androidVersionBadge').textContent = `v${verClean} · App Nativa Android`;
+    if ($('btnDlAndroid')) $('btnDlAndroid').href = `/descargar-android?src=web&v=${encodeURIComponent(cfgRes.androidAppVersion)}`;
+  }
   plansList = plansRes.plans || [];
   currentUser = me.user;
   currentPlan = me.plan;
@@ -1548,11 +1558,14 @@ async function refreshSessionAndBrands() {
                 : p.statusCode === 'fb_only'
                   ? '<span class="badge warn">Solo Facebook</span>'
                   : '<span class="badge err">Sin permiso</span>';
+              const subParts = [];
+              if (p.portfolioName) subParts.push(`Portafolio: ${p.portfolioName}`);
+              subParts.push(p.igUsername ? p.igUsername : 'Sin Instagram vinculado');
               return `
                 <button type="button" class="meta-page-btn ${selected ? 'selected' : ''}" data-page-id="${escHtml(p.id)}">
                   <div>
                     <strong style="font-size:13.5px;color:var(--ink);">${escHtml(p.name)}</strong>
-                    <div class="muted-sub" style="font-size:12px;">${p.igUsername ? escHtml(p.igUsername) : 'Sin Instagram vinculado'}</div>
+                    <div class="muted-sub" style="font-size:12px;">${escHtml(subParts.join(' · '))}</div>
                   </div>
                   ${badge}
                 </button>
@@ -1562,10 +1575,24 @@ async function refreshSessionAndBrands() {
               btn.addEventListener('click', async () => {
                 const pageId = btn.dataset.pageId;
                 if (!pageId || !activeBrandId) return;
-                if ($('credsMsg')) $('credsMsg').textContent = 'Cambiando página activa y leyendo su información real...';
-                await api(`/api/brands/${activeBrandId}/oauth/select-page`, { method: 'POST', body: JSON.stringify({ pageId }) }).catch(() => {});
-                await refreshSessionAndBrands();
-                setTimeout(() => { refreshSessionAndBrands().catch(() => {}); }, 4500);
+                if ($('credsMsg')) $('credsMsg').textContent = 'Cambiando al espacio independiente de esta página y sincronizando su información...';
+                try {
+                  const res = await api(`/api/brands/${activeBrandId}/oauth/select-page`, { method: 'POST', body: JSON.stringify({ pageId }) });
+                  const nextId = res?.switchedBrandId || res?.brand?.id || activeBrandId;
+                  if (nextId && nextId !== activeBrandId) {
+                    await switchActiveBrand(nextId);
+                  } else {
+                    await refreshSessionAndBrands();
+                  }
+                  if ($('credsMsg')) {
+                    $('credsMsg').textContent = res?.createdWorkspace
+                      ? `Espacio independiente creado para "${res.brand?.name || 'tu página'}". Su configuración no se mezcla con tus otras páginas.`
+                      : `Trabajando ahora en "${res.brand?.name || 'tu página'}" con su propia configuración separada.`;
+                  }
+                  setTimeout(() => { refreshSessionAndBrands().catch(() => {}); }, 4500);
+                } catch (err) {
+                  if ($('credsMsg')) $('credsMsg').textContent = err.message;
+                }
               });
             });
           }

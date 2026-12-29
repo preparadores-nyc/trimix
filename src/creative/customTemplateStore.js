@@ -49,8 +49,8 @@ function listCustomTemplates(ownerId = 'guest', brandId = null) {
   return readAllCustomTemplates().filter((t) => {
     if ((t.ownerId || 'guest') !== ownerId) return false;
     if (brandId) {
-      // Mostrar templates de ESTA página (y legacy sin brandId para no perder los anteriores)
-      return !t.brandId || t.brandId === brandId;
+      // Aislamiento estricto: cada página solo ve las plantillas personalizadas creadas para ELLA
+      return Boolean(t.brandId) && t.brandId === brandId;
     }
     return true;
   });

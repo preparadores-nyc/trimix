@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 require('dotenv').config();
 
@@ -13,6 +13,7 @@ const {
   saveBrandOAuth,
   clearBrandOAuth,
   selectMetaOAuthPage,
+  bindBrandToMetaPage,
   getBrandCredentialSummary,
   getDecryptedBrandCredentials,
   clearSessionCookies
@@ -87,6 +88,19 @@ const APPLE_BUNDLE_ID = String(process.env.APPLE_BUNDLE_ID || 'cl.trimix.app').t
 const PUBLIC_BASE_URL = String(process.env.PUBLIC_BASE_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : `http://localhost:${PORT}`)).replace(/\/+$/, '');
 const APPLE_REDIRECT_URI = String(process.env.APPLE_REDIRECT_URI || `${PUBLIC_BASE_URL}/api/auth/apple/callback`).trim();
 const ANDROID_APK_DOWNLOAD_URL = String(process.env.TRIMIX_ANDROID_APK_URL || 'https://github.com/preparadores-nyc/trimix/releases/latest/download/Trimix-Android.apk').trim();
+
+function readMobileAppVersion() {
+  try {
+    const pubspecPath = path.join(__dirname, '..', 'mobile_flutter', 'pubspec.yaml');
+    if (fs.existsSync(pubspecPath)) {
+      const txt = fs.readFileSync(pubspecPath, 'utf8');
+      const m = txt.match(/^version:\s*([0-9]+\.[0-9]+\.[0-9]+(?:\+[0-9]+)?)/m);
+      if (m) return m[1].trim();
+    }
+  } catch {}
+  return '3.2.0';
+}
+const MOBILE_APP_VERSION = readMobileAppVersion();
 
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -185,9 +199,11 @@ app.get('/health', (_req, res) => {
   });
 });
 
-// Descarga directa App Android (.apk) como en Zarate
+// Descarga directa App Android (.apk) siempre actualizada sin caché obsoleta
 function handleAndroidApkDownload(_req, res) {
-  return res.redirect(302, ANDROID_APK_DOWNLOAD_URL);
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  const sep = ANDROID_APK_DOWNLOAD_URL.includes('?') ? '&' : '?';
+  return res.redirect(302, `${ANDROID_APK_DOWNLOAD_URL}${sep}v=${encodeURIComponent(MOBILE_APP_VERSION)}`);
 }
 app.get('/descargar-android', handleAndroidApkDownload);
 
@@ -254,6 +270,7 @@ app.get('/api/auth/config', (_req, res) => {
     appleRedirectUri: APPLE_REDIRECT_URI,
     mercadoPagoEnabled: Boolean(MP_ACCESS_TOKEN),
     androidDownloadUrl: '/descargar-android',
+    androidAppVersion: MOBILE_APP_VERSION,
     aiEngine: {
       provider: 'html_playwright_free',
       enabled: true,
@@ -737,17 +754,25 @@ function syncBrandIdentityFromMetaOAuth(brandId, ownerId, { forceRename = false,
   if (!brand) return null;
   const resolvedOwner = brand.ownerId || ownerId || 'guest';
   const summary = getBrandCredentialSummary(brand.id, { includeOwnerHandles: true });
+  const fbPageId = String(summary?.facebook?.oauthPageId || '').trim();
   const fbName = String(summary?.facebook?.oauthPageName || '').trim();
+  const fbPortfolio = String(summary?.facebook?.oauthPortfolioName || '').trim();
   const igUser = String(summary?.instagram?.oauthUsername || '').trim();
-  const isDefaultName = !brand.name || ['Tu Marca AquÃ­', 'Mi Marca'].includes(String(brand.name).trim());
+  const isDefaultName = !brand.name || ['Tu Marca Aquí', 'Tu Marca AquÃ­', 'Mi Marca', 'Mi Página'].includes(String(brand.name).trim());
   const nextName = (forceRename || isDefaultName) && (fbName || igUser)
     ? (fbName || igUser.replace(/^@/, ''))
     : brand.name;
 
-  const changedPage = Boolean(forceRename && fbName && brand.deepProfile?.facebookName && brand.deepProfile.facebookName !== fbName);
+  const changedPage = Boolean(
+    forceRename &&
+    ((fbPageId && brand.metaPageId && brand.metaPageId !== fbPageId) ||
+     (fbName && brand.deepProfile?.facebookName && brand.deepProfile.facebookName !== fbName))
+  );
   const patch = {
     id: brand.id,
-    name: nextName
+    name: nextName,
+    ...(fbPageId ? { metaPageId: fbPageId } : {}),
+    ...(fbPortfolio ? { metaPortfolioName: fbPortfolio } : {})
   };
   if (changedPage) {
     // Al cambiar de PÃ¡gina de Facebook dentro del mismo espacio, limpiar productos detectados de la pÃ¡gina anterior (mantener PDFs/manuales)
@@ -863,53 +888,44 @@ app.post('/api/brands/:brandId/oauth/sync-pages', (req, res) => {
     const existingBrands = listBrands(actor.ownerId);
 
     for (const p of pages) {
+      const pid = String(p.id);
       const existingMatch = existingBrands.find((b) => {
+        if (b.metaPageId && String(b.metaPageId) === pid) return true;
         const c = getBrandCredentialSummary(b.id, { includeOwnerHandles: true });
-        return c?.facebook?.oauthPageId === String(p.id);
+        return c?.facebook?.oauthPageId === pid;
       });
 
       const targetBrand = existingMatch
-        ? upsertBrand({ id: existingMatch.id, name: p.name }, actor.ownerId)
-        : upsertBrand({ name: p.name, topics: buildBrandGroundedTopics({ name: p.name }) }, actor.ownerId);
+        ? upsertBrand({
+            id: existingMatch.id,
+            name: existingMatch.name || p.name,
+            metaPageId: pid,
+            ...(p.portfolioName ? { metaPortfolioName: p.portfolioName } : {})
+          }, actor.ownerId)
+        : upsertBrand({
+            name: p.name,
+            metaPageId: pid,
+            metaPortfolioName: p.portfolioName || '',
+            topics: buildBrandGroundedTopics({ name: p.name })
+          }, actor.ownerId);
 
-      saveBrandOAuth(targetBrand.id, 'facebook', {
-        userId: oFb.userId,
-        userName: oFb.userName,
-        userAccessToken: oFb.userAccessToken,
-        pageId: String(p.id),
-        pageName: p.name,
-        pageAccessToken: p.canCreateContent !== false ? (p.accessToken || '') : '',
-        pages: [p],
-        expiresAt: oFb.expiresAt || null
+      bindBrandToMetaPage(targetBrand.id, {
+        sourceOAuthFb: oFb,
+        chosenPage: p,
+        allPages: pages
       });
-
-      if (p.canCreateContent !== false && p.igAccountId) {
-        saveBrandOAuth(targetBrand.id, 'instagram', {
-          mode: 'facebook_graph',
-          accessToken: p.accessToken || oFb.userAccessToken,
-          igUserId: String(p.igAccountId),
-          username: p.igUsername || '',
-          pageId: String(p.id),
-          pageName: p.name,
-          expiresAt: oFb.expiresAt || null
-        });
-      } else {
-        saveBrandOAuth(targetBrand.id, 'instagram', null);
-      }
 
       createdOrUpdated.push({
         id: targetBrand.id,
         name: targetBrand.name,
-        pageId: String(p.id),
+        pageId: pid,
+        portfolioName: p.portfolioName || '',
         igUsername: p.igUsername || ''
       });
       syncBrandIdentityFromMetaOAuth(targetBrand.id, actor.ownerId, { forceRename: false, triggerAutoAnalyze: true });
     }
 
-    const refreshed = listBrands(actor.ownerId).map((b) => ({
-      ...b,
-      credentials: getBrandCredentialSummary(b.id, { includeOwnerHandles: !actor.isGuest })
-    }));
+    const refreshed = listBrands(actor.ownerId).map((b) => sanitizeBrandForClient(b, !actor.isGuest));
     res.json({ ok: true, synced: createdOrUpdated, brands: refreshed });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
@@ -1494,6 +1510,17 @@ app.get('/api/oauth/:platform/callback', async (req, res) => {
       publicBaseUrl: PUBLIC_BASE_URL
     });
     if (out?.brandId) {
+      // Si este espacio ya estaba vinculado a un metaPageId concreto que sigue presente en la cuenta,
+      // mantenerlo fijado a esa misma página para no mezclar configuraciones al reconectar OAuth.
+      const existingBrand = getBrand(out.brandId, null);
+      const dec = getDecryptedBrandCredentials(out.brandId);
+      const oFb = dec?.oauth?.facebook;
+      if (existingBrand?.metaPageId && Array.isArray(oFb?.pages)) {
+        const pinned = oFb.pages.find((p) => String(p.id) === String(existingBrand.metaPageId));
+        if (pinned && String(oFb.pageId) !== String(pinned.id)) {
+          selectMetaOAuthPage(out.brandId, String(pinned.id));
+        }
+      }
       syncBrandIdentityFromMetaOAuth(out.brandId, null, { forceRename: false, triggerAutoAnalyze: true });
     }
     const safePayload = JSON.stringify({
@@ -1568,10 +1595,106 @@ app.post('/api/oauth/meta/data-deletion', express.urlencoded({ extended: false }
 app.post('/api/brands/:brandId/oauth/select-page', (req, res) => {
   try {
     const actor = resolveActor(req);
-    if (!getBrand(req.params.brandId, actor.ownerId)) return res.status(404).json({ ok: false, error: 'Marca no encontrada' });
-    const summary = selectMetaOAuthPage(req.params.brandId, String(req.body?.pageId || ''));
-    const updatedBrand = syncBrandIdentityFromMetaOAuth(req.params.brandId, actor.ownerId, { forceRename: true, triggerAutoAnalyze: true });
-    res.json({ ok: true, summary, brand: updatedBrand });
+    const srcBrand = getBrand(req.params.brandId, actor.ownerId);
+    if (!srcBrand) return res.status(404).json({ ok: false, error: 'Marca no encontrada' });
+
+    const pageId = String(req.body?.pageId || '').trim();
+    if (!pageId) return res.status(400).json({ ok: false, error: 'Debes indicar la página a seleccionar.' });
+
+    const dec = getDecryptedBrandCredentials(srcBrand.id);
+    const oFb = dec?.oauth?.facebook;
+    const allPages = Array.isArray(oFb?.pages) ? oFb.pages : [];
+    const chosen = allPages.find((p) => String(p.id) === pageId);
+    if (!chosen) return res.status(400).json({ ok: false, error: 'Página de Facebook no encontrada en la sesión OAuth.' });
+
+    const allMine = listBrands(actor.ownerId);
+    const curBoundPageId = String(srcBrand.metaPageId || oFb?.pageId || '').trim();
+
+    // 1) Si el usuario ya tiene un espacio independiente dedicado a ESTA página, cambiar a él SIN tocar el espacio anterior
+    const existingForPage = allMine.find((b) => {
+      if (b.id === srcBrand.id) return false;
+      if (b.metaPageId && String(b.metaPageId) === pageId) return true;
+      const c = getBrandCredentialSummary(b.id, { includeOwnerHandles: true });
+      return String(c?.facebook?.oauthPageId || '') === pageId;
+    });
+
+    if (existingForPage) {
+      const summary = bindBrandToMetaPage(existingForPage.id, {
+        sourceOAuthFb: oFb,
+        chosenPage: chosen,
+        allPages
+      });
+      const updatedExisting = syncBrandIdentityFromMetaOAuth(existingForPage.id, actor.ownerId, {
+        forceRename: false,
+        triggerAutoAnalyze: true
+      });
+      const refreshedBrands = listBrands(actor.ownerId).map((b) => sanitizeBrandForClient(b, !actor.isGuest));
+      return res.json({
+        ok: true,
+        switchedBrandId: updatedExisting.id,
+        createdWorkspace: false,
+        summary,
+        brand: sanitizeBrandForClient(updatedExisting, !actor.isGuest),
+        brands: refreshedBrands
+      });
+    }
+
+    // 2) Si este espacio ya pertenece a OTRA página distinta y el plan permite múltiples páginas,
+    // crear un espacio limpio 100% aislado para la nueva página (jamás sobrescribir ni mezclar el espacio anterior)
+    const userPlan = getPlan(actor.user?.planId || 'trial', actor.user);
+    const canCreateIsolated = Boolean(actor.ownerId === 'guest' || userPlan.isUnlimited || allMine.length < userPlan.maxBrands);
+    const srcAlreadyConfiguredForOtherPage = Boolean(
+      curBoundPageId &&
+      curBoundPageId !== pageId &&
+      (srcBrand.metaPageId === curBoundPageId ||
+        srcBrand.logoCustom ||
+        (Array.isArray(srcBrand.businessDocs) && srcBrand.businessDocs.length > 0) ||
+        srcBrand.schedule?.enabled)
+    );
+
+    if (srcAlreadyConfiguredForOtherPage && canCreateIsolated) {
+      const newBrand = upsertBrand({
+        name: chosen.name,
+        metaPageId: String(chosen.id),
+        metaPortfolioName: String(chosen.portfolioName || ''),
+        topics: buildBrandGroundedTopics({ name: chosen.name })
+      }, actor.ownerId);
+
+      const summary = bindBrandToMetaPage(newBrand.id, {
+        sourceOAuthFb: oFb,
+        chosenPage: chosen,
+        allPages
+      });
+      const updatedNew = syncBrandIdentityFromMetaOAuth(newBrand.id, actor.ownerId, {
+        forceRename: false,
+        triggerAutoAnalyze: true
+      });
+      const refreshedBrands = listBrands(actor.ownerId).map((b) => sanitizeBrandForClient(b, !actor.isGuest));
+      return res.json({
+        ok: true,
+        switchedBrandId: updatedNew.id,
+        createdWorkspace: true,
+        summary,
+        brand: sanitizeBrandForClient(updatedNew, !actor.isGuest),
+        brands: refreshedBrands
+      });
+    }
+
+    // 3) Espacio nuevo sin página previa o plan de 1 página: vincular limpio sobre este espacio
+    const summary = selectMetaOAuthPage(srcBrand.id, pageId);
+    const updatedBrand = syncBrandIdentityFromMetaOAuth(srcBrand.id, actor.ownerId, {
+      forceRename: true,
+      triggerAutoAnalyze: true
+    });
+    const refreshedBrands = listBrands(actor.ownerId).map((b) => sanitizeBrandForClient(b, !actor.isGuest));
+    return res.json({
+      ok: true,
+      switchedBrandId: updatedBrand.id,
+      createdWorkspace: false,
+      summary,
+      brand: sanitizeBrandForClient(updatedBrand, !actor.isGuest),
+      brands: refreshedBrands
+    });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
   }

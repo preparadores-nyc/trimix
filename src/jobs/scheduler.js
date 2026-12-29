@@ -181,6 +181,8 @@ function normalizeBrandRecord(b) {
   const inferredCustomScope = String(b.customScope || '').toLowerCase() === 'per_day' ? 'per_day' : 'all_days';
   return {
     ...b,
+    metaPageId: String(b.metaPageId || '').trim(),
+    metaPortfolioName: String(b.metaPortfolioName || '').trim(),
     website: cleanWeb,
     whatsapp: cleanWa,
     logoUrl: logoUrl || '/assets/trimix-symbol.png',
@@ -232,7 +234,15 @@ function upsertBrand(payload, ownerId = 'guest') {
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/^-+|-+$/g, '') || `marca-${Date.now()}`;
 
-  const id = payload.id ? rawId : `${ownerId.slice(-4)}-${rawId}`;
+  const baseId = payload.id ? rawId : `${ownerId.slice(-4)}-${rawId}`;
+  let id = baseId;
+  // Si es creación nueva (sin payload.id) y el slug ya existe para otra página distinta, evitar sobrescribirla
+  if (!payload.id && state.brands.some((b) => b.id === id && (b.ownerId || 'guest') === ownerId)) {
+    const suffix = payload.metaPageId
+      ? String(payload.metaPageId).slice(-6)
+      : crypto.randomBytes(2).toString('hex');
+    id = `${baseId}-${suffix}`;
+  }
   const idx = state.brands.findIndex((b) => b.id === id && (b.ownerId || 'guest') === ownerId);
 
   if (idx < 0 && ownerId !== 'guest') {

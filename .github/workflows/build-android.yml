@@ -1,8 +1,8 @@
-﻿name: Build Trimix Android App (.apk & .aab)
+name: Build Trimix Android App (.apk & .aab)
 
 on:
   push:
-    branches: [ main, feat/ios-android-live-sync-v2 ]
+    branches: [ main ]
     paths:
       - 'mobile_flutter/**'
       - '.github/workflows/build-android.yml'
@@ -79,8 +79,10 @@ jobs:
         with:
           tag_name: latest
           name: Trimix Android App (Latest)
+          body: "Última versión nativa de Trimix para Android generada automáticamente desde main (${{ github.sha }})."
           draft: false
           prerelease: false
+          make_latest: true
           files: mobile_flutter/Trimix-Android.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

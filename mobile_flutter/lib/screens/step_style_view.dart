@@ -61,6 +61,9 @@ class _StepStyleViewState extends State<StepStyleView> {
   void _sync(Map<String, dynamic>? b) {
     if (b == null) return;
     _loadedBrandId = (b['id'] ?? '').toString();
+    _activeCat = 'all';
+    _msg = '';
+    _customTplNameCtrl.clear();
     final rc = (b['reelConfig'] as Map<String, dynamic>?) ?? {};
     _reelStyle = (rc['style'] ?? 'flyer_sync').toString();
     _reelPace = (rc['pace'] ?? 'balanced').toString();

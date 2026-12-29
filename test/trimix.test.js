@@ -1551,3 +1551,126 @@ test('Deep multi-PDF thematic organizer interleaves categories across calendar d
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('Strict Meta portfolio & per-page isolation: select-page isolates workspaces (logo, templates, Reel config, schedule) + live Android APK version', async () => {
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const baseApi = `http://127.0.0.1:${port}`;
+  const reg = registerUser({ name: 'Portfolio Isolation Owner', email: `portiso_${Date.now()}@trimix.cl`, password: 'Password123!' });
+  activatePlanForUser(reg.user.id, 'agency', { paymentRef: `REF-ISO-${Date.now()}`, billingType: 'subscription', autoRenew: true, amountClp: 59990 });
+  const authHeaders = { Authorization: `Bearer ${reg.token}`, 'Content-Type': 'application/json' };
+
+  try {
+    // 1) /api/auth/config expone androidAppVersion y /descargar-android responde sin caché con ?v=
+    const cfg = await fetch(`${baseApi}/api/auth/config`).then((r) => r.json());
+    assert.match(String(cfg.androidAppVersion || ''), /^3\.\d+\.\d+/);
+    const dl = await fetch(`${baseApi}/descargar-android`, { redirect: 'manual' });
+    assert.equal(dl.status, 302);
+    assert.match(String(dl.headers.get('cache-control') || ''), /no-store/i);
+    assert.match(String(dl.headers.get('location') || ''), /Trimix-Android\.apk\?v=3\./);
+
+    // 2) Configurar Página A (con logo propio, estilo Reel cinema_3d, horario 09:00, plantilla custom exclusiva)
+    const bA = await fetch(`${baseApi}/api/brands`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({
+        name: 'Página Portfolio A',
+        metaPageId: 'pg_port_A',
+        metaPortfolioName: 'Portafolio Alfa',
+        storyTemplateId: 'gold-stage-3d',
+        feedTemplateId: 'gold-stage-3d',
+        reelConfig: { style: 'cinema_3d', prompt: 'Prompt exclusivo de A', pace: 'cinematic', audioMode: 'music_sfx', showCaptions: true },
+        schedule: { enabled: true, time: '09:00', timezone: 'America/Santiago', targets: ['instagram', 'facebook'] }
+      })
+    }).then((r) => r.json());
+    assert.equal(bA.ok, true);
+
+    // Subir logo y plantilla custom EXCLUSIVOS de Página A
+    const samplePng = path.join(__dirname, '..', 'docs', 'assets', 'trimix-symbol.png');
+    const logoFd = new FormData();
+    logoFd.append('logo', new Blob([fs.readFileSync(samplePng)], { type: 'image/png' }), 'logo-port-a.png');
+    const logoRes = await fetch(`${baseApi}/api/brands/${bA.brand.id}/logo`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${reg.token}` },
+      body: logoFd
+    }).then((r) => r.json());
+    assert.equal(logoRes.ok, true);
+
+    const tplFd = new FormData();
+    tplFd.append('name', 'Template Solo A');
+    tplFd.append('brandId', bA.brand.id);
+    tplFd.append('image', new Blob([fs.readFileSync(samplePng)], { type: 'image/png' }), 'tpl-a.png');
+    const tplRes = await fetch(`${baseApi}/api/templates/custom`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${reg.token}` },
+      body: tplFd
+    }).then((r) => r.json());
+    assert.equal(tplRes.ok, true);
+
+    // Conectar OAuth con 2 páginas de 2 Portafolios distintos
+    saveBrandOAuth(bA.brand.id, 'facebook', {
+      userId: 'fb_multi_port',
+      userName: 'Multi Portfolio User',
+      userAccessToken: 'EAAG_USER_MULTI',
+      pageId: 'pg_port_A',
+      pageName: 'Página Portfolio A',
+      portfolioName: 'Portafolio Alfa',
+      pageAccessToken: 'EAAG_PG_A',
+      pages: [
+        { id: 'pg_port_A', name: 'Página Portfolio A', portfolioId: 'biz_1', portfolioName: 'Portafolio Alfa', accessToken: 'EAAG_PG_A', igAccountId: 'ig_A', igUsername: '@pag_a' },
+        { id: 'pg_port_B', name: 'Página Portfolio B', portfolioId: 'biz_2', portfolioName: 'Portafolio Beta', accessToken: 'EAAG_PG_B', igAccountId: 'ig_B', igUsername: '@pag_b' }
+      ]
+    });
+
+    // 3) Seleccionar Página B desde select-page -> DEBE crear espacio separado SIN sobrescribir Página A
+    const selB = await fetch(`${baseApi}/api/brands/${bA.brand.id}/oauth/select-page`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ pageId: 'pg_port_B' })
+    }).then((r) => r.json());
+    assert.equal(selB.ok, true);
+    assert.equal(selB.createdWorkspace, true);
+    assert.notEqual(selB.switchedBrandId, bA.brand.id, 'Selecting a different Meta page must isolate it in its own workspace');
+    assert.equal(selB.brand.name, 'Página Portfolio B');
+    assert.equal(selB.brand.metaPageId, 'pg_port_B');
+    assert.equal(selB.brand.metaPortfolioName, 'Portafolio Beta');
+    assert.equal(selB.brand.logoCustom, false, 'Page B must NOT inherit Page A custom logo');
+    assert.equal(selB.brand.reelConfig.style, 'flyer_sync', 'Page B must NOT inherit Page A Reel config');
+    assert.equal(selB.brand.schedule.enabled, false, 'Page B must NOT inherit Page A active schedule');
+
+    // 4) Verificar que Página A quedó 100% INTACTA
+    const listAfter = await fetch(`${baseApi}/api/brands`, { headers: authHeaders }).then((r) => r.json());
+    const freshA = listAfter.brands.find((x) => x.id === bA.brand.id);
+    assert.equal(freshA.name, 'Página Portfolio A');
+    assert.equal(freshA.logoCustom, true);
+    assert.equal(freshA.reelConfig.style, 'cinema_3d');
+    assert.equal(freshA.reelConfig.prompt, 'Prompt exclusivo de A');
+    assert.equal(freshA.schedule.time, '09:00');
+    assert.equal(freshA.schedule.enabled, true);
+
+    // 5) Verificar aislamiento estricto de "Mis Templates": Template Solo A NO aparece en Página B
+    const tplsA = await fetch(`${baseApi}/api/templates?brandId=${encodeURIComponent(bA.brand.id)}`, { headers: authHeaders }).then((r) => r.json());
+    const tplsB = await fetch(`${baseApi}/api/templates?brandId=${encodeURIComponent(selB.switchedBrandId)}`, { headers: authHeaders }).then((r) => r.json());
+    assert.equal(tplsA.templates.some((t) => t.id === tplRes.template.id), true);
+    assert.equal(tplsB.templates.some((t) => t.id === tplRes.template.id), false, 'Page A custom template must NEVER leak to Page B');
+
+    // 6) Volver a elegir Página A desde Página B -> vuelve al MISMO espacio existente sin duplicar
+    const backToA = await fetch(`${baseApi}/api/brands/${selB.switchedBrandId}/oauth/select-page`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ pageId: 'pg_port_A' })
+    }).then((r) => r.json());
+    assert.equal(backToA.ok, true);
+    assert.equal(backToA.switchedBrandId, bA.brand.id);
+    assert.equal(backToA.createdWorkspace, false);
+
+    // Limpiar plantilla custom creada en test
+    await fetch(`${baseApi}/api/templates/custom/${tplRes.template.id}`, { method: 'DELETE', headers: authHeaders });
+    clearBrandOAuth(bA.brand.id, 'all');
+    clearBrandOAuth(selB.switchedBrandId, 'all');
+  } finally {
+    deleteUserAccount(reg.user.id);
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

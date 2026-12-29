@@ -64,12 +64,40 @@ class _StepConnectViewState extends State<StepConnectView> {
     if (b == null) return;
     setState(() {
       _busy = true;
-      _feedback = 'Vinculando página seleccionada...';
+      _feedback = 'Abriendo espacio independiente de esta página...';
     });
     try {
-      await widget.api.selectMetaPage(b['id'].toString(), pageId);
+      final res = await widget.api.selectMetaPage(b['id'].toString(), pageId);
+      final switchedId = (res['switchedBrandId'] ?? res['brand']?['id'] ?? '').toString();
+      if (switchedId.isNotEmpty && switchedId != b['id'].toString()) {
+        widget.onSelectBrand(switchedId);
+      } else {
+        await widget.onRefresh();
+      }
+      setState(() {
+        _feedback = res['createdWorkspace'] == true
+            ? 'Espacio independiente creado para esta página (sus ajustes quedan 100% separados).'
+            : 'Página activa cambiada con su propia configuración separada.';
+      });
+    } catch (e) {
+      setState(() => _feedback = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _syncAllPages() async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    setState(() {
+      _busy = true;
+      _feedback = 'Separando todas tus páginas y portafolios en espacios independientes...';
+    });
+    try {
+      final res = await widget.api.syncAllMetaPages(b['id'].toString());
       await widget.onRefresh();
-      setState(() => _feedback = 'Página vinculada correctamente.');
+      final count = (res['synced'] as List?)?.length ?? 0;
+      setState(() => _feedback = '$count páginas organizadas en espacios 100% independientes.');
     } catch (e) {
       setState(() => _feedback = e.toString());
     } finally {
@@ -290,12 +318,24 @@ class _StepConnectViewState extends State<StepConnectView> {
           ),
         ),
 
-        // Páginas detectadas por Meta OAuth (Sirve / No sirve)
+        // Páginas detectadas por Meta OAuth (Sirve / No sirve + Portafolio)
         if (pages.isNotEmpty) ...[
           const SizedBox(height: 18),
-          const Text(
-            'Páginas detectadas en tu cuenta Meta',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Páginas y portafolios Meta',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+                ),
+              ),
+              if (pages.length > 1)
+                TextButton.icon(
+                  onPressed: _busy ? null : _syncAllPages,
+                  icon: const Icon(CupertinoIcons.layers_alt, size: 15),
+                  label: const Text('Separar todas', style: TextStyle(fontSize: 12.5)),
+                ),
+            ],
           ),
           const SizedBox(height: 8),
           ...pages.map((raw) {
@@ -304,6 +344,11 @@ class _StepConnectViewState extends State<StepConnectView> {
             final isCur = pgId == (fb['oauthPageId'] ?? '').toString();
             final statusCode = (pg['statusCode'] ?? '').toString();
             final canUse = statusCode != 'no_permission';
+            final portfolio = (pg['portfolioName'] ?? '').toString().trim();
+            final igPart = pg['igUsername'] != null && pg['igUsername'].toString().isNotEmpty
+                ? 'Instagram ${pg['igUsername']} · ${canUse ? "Compatible" : "Sin permisos"}'
+                : (canUse ? 'Solo Facebook (sin IG vinculado)' : 'No sirve (sin permisos de publicación)');
+            final subText = portfolio.isNotEmpty ? 'Portafolio: $portfolio · $igPart' : igPart;
             return Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: ListTile(
@@ -317,16 +362,14 @@ class _StepConnectViewState extends State<StepConnectView> {
                   style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 14),
                 ),
                 subtitle: Text(
-                  pg['igUsername'] != null && pg['igUsername'].toString().isNotEmpty
-                      ? 'Instagram ${pg['igUsername']} · ${canUse ? "Compatible" : "Sin permisos"}'
-                      : (canUse ? 'Solo Facebook (sin IG vinculado)' : 'No sirve (sin permisos de publicación)'),
+                  subText,
                   style: const TextStyle(fontSize: 12),
                 ),
                 trailing: isCur
                     ? const TrimixStatusChip(label: 'Activa', color: TrimixColors.ok)
                     : TextButton(
                         onPressed: (!canUse || _busy) ? null : () => _selectMetaPage(pgId),
-                        child: Text(canUse ? 'Elegir' : 'No sirve'),
+                        child: Text(canUse ? 'Trabajar aquí' : 'No sirve'),
                       ),
               ),
             );
