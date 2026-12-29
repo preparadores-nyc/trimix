@@ -570,40 +570,10 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                   ],
                 ),
 
-      // Barra de navegación inferior 100% nativa (iPhone & Android)
-      bottomNavigationBar: NavigationBar(
+      // Barra de navegación inferior 100% nativa, compacta y pegada al borde inferior (iPhone & Android)
+      bottomNavigationBar: _TrimixCompactBottomBar(
         selectedIndex: _tabIndex < 5 ? _tabIndex : 0,
-        backgroundColor: TrimixColors.surface,
-        indicatorColor: TrimixColors.pink.withValues(alpha: 0.14),
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(CupertinoIcons.link),
-            selectedIcon: Icon(CupertinoIcons.link, color: TrimixColors.pinkDeep),
-            label: 'Conectar',
-          ),
-          NavigationDestination(
-            icon: Icon(CupertinoIcons.doc_text_search),
-            selectedIcon: Icon(CupertinoIcons.doc_text_search, color: TrimixColors.pinkDeep),
-            label: 'Negocio',
-          ),
-          NavigationDestination(
-            icon: Icon(CupertinoIcons.calendar),
-            selectedIcon: Icon(CupertinoIcons.calendar, color: TrimixColors.pinkDeep),
-            label: 'Temas',
-          ),
-          NavigationDestination(
-            icon: Icon(CupertinoIcons.square_grid_2x2),
-            selectedIcon: Icon(CupertinoIcons.square_grid_2x2_fill, color: TrimixColors.pinkDeep),
-            label: 'Diseño',
-          ),
-          NavigationDestination(
-            icon: Icon(CupertinoIcons.paperplane),
-            selectedIcon: Icon(CupertinoIcons.paperplane_fill, color: TrimixColors.pinkDeep),
-            label: 'Publicar',
-          ),
-        ],
+        onSelect: (idx) => setState(() => _tabIndex = idx),
       ),
     ),
         if (_showSplash)
@@ -651,6 +621,84 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
         Navigator.pop(context);
         setState(() => _tabIndex = idx);
       },
+    );
+  }
+}
+
+class _TrimixCompactBottomBar extends StatelessWidget {
+  final int selectedIndex;
+  final ValueChanged<int> onSelect;
+
+  const _TrimixCompactBottomBar({
+    required this.selectedIndex,
+    required this.onSelect,
+  });
+
+  static const List<({IconData icon, IconData activeIcon, String label})> _items = [
+    (icon: CupertinoIcons.link, activeIcon: CupertinoIcons.link, label: 'Conectar'),
+    (icon: CupertinoIcons.doc_text_search, activeIcon: CupertinoIcons.doc_text_search, label: 'Negocio'),
+    (icon: CupertinoIcons.calendar, activeIcon: CupertinoIcons.calendar, label: 'Temas'),
+    (icon: CupertinoIcons.square_grid_2x2, activeIcon: CupertinoIcons.square_grid_2x2_fill, label: 'Diseño'),
+    (icon: CupertinoIcons.paperplane, activeIcon: CupertinoIcons.paperplane_fill, label: 'Publicar'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final sysBottom = MediaQuery.paddingOf(context).bottom;
+    // Pegada al borde inferior sin aire excesivo (mantiene un margen mínimo solo si hay home indicator)
+    final compactBottom = sysBottom > 0 ? (sysBottom * 0.35).clamp(4.0, 12.0) : 2.0;
+
+    return Container(
+      decoration: const BoxDecoration(
+        color: TrimixColors.surface,
+        border: Border(top: BorderSide(color: TrimixColors.border, width: 0.8)),
+      ),
+      padding: EdgeInsets.only(top: 4, bottom: compactBottom, left: 4, right: 4),
+      child: SizedBox(
+        height: 48,
+        child: Row(
+          children: List.generate(_items.length, (i) {
+            final item = _items[i];
+            final active = selectedIndex == i;
+            return Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => onSelect(i),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: active ? TrimixColors.pink.withValues(alpha: 0.14) : Colors.transparent,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Icon(
+                        active ? item.activeIcon : item.icon,
+                        size: 19,
+                        color: active ? TrimixColors.pinkDeep : TrimixColors.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      item.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        height: 1.1,
+                        fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                        color: active ? TrimixColors.pinkDeep : TrimixColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+        ),
+      ),
     );
   }
 }

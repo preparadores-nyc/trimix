@@ -1462,14 +1462,15 @@ function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
   if ($('flyerFontScaleVal')) $('flyerFontScaleVal').textContent = `${Math.round((Number(fsc.fontScale) || 1.0) * 100)}%`;
   renderDynamicTextSlotsForActiveTemplate(activeTplId, ts);
   const cv = fsc.colorVariation || { mode: 'original', frequency: 'per_piece', fillMode: 'gradient', applyToReel: true, gradientColors: [] };
+  const safeFlyerFill = cv.fillMode === 'solid' ? 'solid' : (cv.fillMode === 'gradient_transparent' ? 'gradient_transparent' : 'gradient');
   if ($('colorVariationModeSelect')) $('colorVariationModeSelect').value = cv.mode === 'random' ? 'random' : 'original';
-  if ($('colorVariationFillSelect')) $('colorVariationFillSelect').value = cv.fillMode === 'solid' ? 'solid' : 'gradient';
+  if ($('colorVariationFillSelect')) $('colorVariationFillSelect').value = safeFlyerFill;
   if ($('colorVariationFreqSelect')) $('colorVariationFreqSelect').value = cv.frequency === 'daily' ? 'daily' : 'per_piece';
   if ($('chkColorApplyReel')) $('chkColorApplyReel').checked = cv.applyToReel !== false;
   const gCols = Array.isArray(cv.gradientColors) ? cv.gradientColors.filter(Boolean) : [];
-  if ($('flyerGradientColorsWrap')) $('flyerGradientColorsWrap').style.display = cv.fillMode === 'solid' ? 'none' : 'block';
+  if ($('flyerGradientColorsWrap')) $('flyerGradientColorsWrap').style.display = safeFlyerFill === 'gradient' ? 'block' : 'none';
   if ($('chkFlyerCustomGrad')) $('chkFlyerCustomGrad').checked = gCols.length >= 2;
-  if ($('flyerGradPickersRow')) $('flyerGradPickersRow').style.display = (cv.fillMode !== 'solid' && gCols.length >= 2) ? 'flex' : 'none';
+  if ($('flyerGradPickersRow')) $('flyerGradPickersRow').style.display = (safeFlyerFill === 'gradient' && gCols.length >= 2) ? 'flex' : 'none';
   if (gCols[0] && $('flyerGradColor1')) $('flyerGradColor1').value = gCols[0];
   if (gCols[1] && $('flyerGradColor2')) $('flyerGradColor2').value = gCols[1];
   if ($('chkFlyerGrad3')) $('chkFlyerGrad3').checked = gCols.length >= 3;
@@ -1478,7 +1479,7 @@ function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
     if (gCols[2]) $('flyerGradColor3').value = gCols[2];
   }
   const isRandColor = cv.mode === 'random';
-  const fillLbl = cv.fillMode === 'solid' ? 'Color fijo' : 'Degradado 2+';
+  const fillLbl = safeFlyerFill === 'solid' ? 'Color fijo' : (safeFlyerFill === 'gradient_transparent' ? 'Color → transparente' : 'Color → color');
   if ($('colorVariationFreqWrap')) $('colorVariationFreqWrap').style.display = isRandColor ? 'grid' : 'none';
   if ($('colorVariationExtraWrap')) $('colorVariationExtraWrap').style.display = isRandColor ? 'block' : 'none';
   if ($('btnShuffleLivePalette')) $('btnShuffleLivePalette').style.display = isRandColor ? 'inline-flex' : 'none';
@@ -1621,7 +1622,8 @@ function collectReelConfigFromDom(overrideStyle = null, overrideRotation = null)
   };
   const durVal = Number($('reelDurationSelect')?.value || b?.reelConfig?.durationSec || 12);
   const reelColorMode = $('reelColorModeSelect')?.value === 'random' ? 'random' : 'original';
-  const reelColorFill = $('reelColorFillSelect')?.value === 'solid' ? 'solid' : 'gradient';
+  const rawReelFill = $('reelColorFillSelect')?.value || 'gradient';
+  const reelColorFill = rawReelFill === 'solid' ? 'solid' : (rawReelFill === 'gradient_transparent' ? 'gradient_transparent' : 'gradient');
   const reelColorFreq = $('reelColorFreqSelect')?.value === 'daily' ? 'daily' : 'per_piece';
   let reelGradColors = [];
   if (reelColorFill === 'gradient' && $('chkReelCustomGrad')?.checked) {
@@ -1728,15 +1730,16 @@ function renderReelCustomizer(b) {
   if ($('chkReelCaptions')) $('chkReelCaptions').checked = rc.showCaptions !== false;
   const rcv = rc.colorVariation || { mode: 'original', frequency: 'per_piece', fillMode: 'gradient', gradientColors: [] };
   const rRand = rcv.mode === 'random';
-  const rFillLbl = rcv.fillMode === 'solid' ? 'Color fijo' : 'Degradado 2+';
+  const safeReelFill = rcv.fillMode === 'solid' ? 'solid' : (rcv.fillMode === 'gradient_transparent' ? 'gradient_transparent' : 'gradient');
+  const rFillLbl = safeReelFill === 'solid' ? 'Color fijo' : (safeReelFill === 'gradient_transparent' ? 'Color → transparente' : 'Color → color');
   const rGrad = Array.isArray(rcv.gradientColors) ? rcv.gradientColors.filter(Boolean) : [];
   if ($('reelColorModeSelect')) $('reelColorModeSelect').value = rRand ? 'random' : 'original';
-  if ($('reelColorFillSelect')) $('reelColorFillSelect').value = rcv.fillMode === 'solid' ? 'solid' : 'gradient';
+  if ($('reelColorFillSelect')) $('reelColorFillSelect').value = safeReelFill;
   if ($('reelColorFreqSelect')) $('reelColorFreqSelect').value = rcv.frequency === 'daily' ? 'daily' : 'per_piece';
   if ($('reelColorFreqWrap')) $('reelColorFreqWrap').style.display = rRand ? 'flex' : 'none';
-  if ($('reelGradientColorsWrap')) $('reelGradientColorsWrap').style.display = rcv.fillMode === 'solid' ? 'none' : 'block';
+  if ($('reelGradientColorsWrap')) $('reelGradientColorsWrap').style.display = safeReelFill === 'gradient' ? 'block' : 'none';
   if ($('chkReelCustomGrad')) $('chkReelCustomGrad').checked = rGrad.length >= 2;
-  if ($('reelGradPickersRow')) $('reelGradPickersRow').style.display = (rcv.fillMode !== 'solid' && rGrad.length >= 2) ? 'flex' : 'none';
+  if ($('reelGradPickersRow')) $('reelGradPickersRow').style.display = (safeReelFill === 'gradient' && rGrad.length >= 2) ? 'flex' : 'none';
   if (rGrad[0] && $('reelGradColor1')) $('reelGradColor1').value = rGrad[0];
   if (rGrad[1] && $('reelGradColor2')) $('reelGradColor2').value = rGrad[1];
   if ($('chkReelGrad3')) $('chkReelGrad3').checked = rGrad.length >= 3;
@@ -1969,7 +1972,8 @@ function collectFlyerStyleConfigFromDom() {
     if (slotId) textSizes[slotId] = Number(inp.value || 100) / 100;
   });
   let flyerGradColors = [];
-  const flyerFill = $('colorVariationFillSelect')?.value === 'solid' ? 'solid' : 'gradient';
+  const rawFlyerFill = $('colorVariationFillSelect')?.value || 'gradient';
+  const flyerFill = rawFlyerFill === 'solid' ? 'solid' : (rawFlyerFill === 'gradient_transparent' ? 'gradient_transparent' : 'gradient');
   if (flyerFill === 'gradient' && $('chkFlyerCustomGrad')?.checked) {
     const c1 = $('flyerGradColor1')?.value || '#1e1b4b';
     let c2 = $('flyerGradColor2')?.value || '#ec4899';
@@ -2149,12 +2153,14 @@ function persistFlyerStyleConfig(reloadPreview = true) {
   if (!activeBrandId) return Promise.resolve();
   const cfg = collectFlyerStyleConfigFromDom();
   const isRandColor = cfg.colorVariation.mode === 'random';
-  const fillLbl = cfg.colorVariation.fillMode === 'solid' ? 'Color fijo' : 'Degradado 2+';
+  const fillLbl = cfg.colorVariation.fillMode === 'solid'
+    ? 'Color fijo'
+    : (cfg.colorVariation.fillMode === 'gradient_transparent' ? 'Color → transparente' : 'Color → color');
   if ($('colorVariationFreqWrap')) $('colorVariationFreqWrap').style.display = isRandColor ? 'grid' : 'none';
   if ($('colorVariationExtraWrap')) $('colorVariationExtraWrap').style.display = isRandColor ? 'block' : 'none';
   if ($('btnShuffleLivePalette')) $('btnShuffleLivePalette').style.display = isRandColor ? 'inline-flex' : 'none';
-  if ($('flyerGradientColorsWrap')) $('flyerGradientColorsWrap').style.display = cfg.colorVariation.fillMode === 'solid' ? 'none' : 'block';
-  if ($('flyerGradPickersRow')) $('flyerGradPickersRow').style.display = (cfg.colorVariation.fillMode !== 'solid' && $('chkFlyerCustomGrad')?.checked) ? 'flex' : 'none';
+  if ($('flyerGradientColorsWrap')) $('flyerGradientColorsWrap').style.display = cfg.colorVariation.fillMode === 'gradient' ? 'block' : 'none';
+  if ($('flyerGradPickersRow')) $('flyerGradPickersRow').style.display = (cfg.colorVariation.fillMode === 'gradient' && $('chkFlyerCustomGrad')?.checked) ? 'flex' : 'none';
   if ($('flyerGradColor3')) $('flyerGradColor3').disabled = !$('chkFlyerGrad3')?.checked;
   if ($('colorVariationBadge')) {
     $('colorVariationBadge').textContent = !isRandColor

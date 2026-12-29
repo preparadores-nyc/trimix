@@ -1,7 +1,7 @@
 name: trimix_app
 description: "Trimix — App Nativa iPhone y Android de Estudio Creativo IA para Redes Sociales."
 publish_to: 'none'
-version: 3.9.1+19
+version: 3.9.2+20
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -35,6 +35,6 @@ flutter_launcher_icons:
   ios: true
   remove_alpha_ios: true
   background_color_ios: "#FFFFFF"
-  image_path: "assets/logo_trimix.png"
-  adaptive_icon_background: "#FFF0F7"
-  adaptive_icon_foreground: "assets/logo_trimix.png"
+  image_path: "assets/app_icon_trimix.png"
+  adaptive_icon_background: "assets/app_icon_trimix_bg.png"
+  adaptive_icon_foreground: "assets/app_icon_trimix_fg.png"

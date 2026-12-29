@@ -178,7 +178,10 @@ class _StepStyleViewState extends State<StepStyleView> {
     final cv = (fsc['colorVariation'] as Map<String, dynamic>?) ?? {};
     _colorVarMode = (cv['mode'] == 'random') ? 'random' : 'original';
     _colorVarFreq = (cv['frequency'] == 'daily') ? 'daily' : 'per_piece';
-    _colorVarFill = (cv['fillMode'] == 'solid') ? 'solid' : 'gradient';
+    final rawFlyerFill = (cv['fillMode'] ?? 'gradient').toString();
+    _colorVarFill = rawFlyerFill == 'solid'
+        ? 'solid'
+        : (rawFlyerFill == 'gradient_transparent' ? 'gradient_transparent' : 'gradient');
     _colorApplyReel = cv['applyToReel'] != false;
     final fg = ((cv['gradientColors'] as List<dynamic>?) ?? []).map((e) => e.toString()).where((s) => s.startsWith('#')).toList();
     _flyerUseCustomGrad = fg.length >= 2;
@@ -213,7 +216,10 @@ class _StepStyleViewState extends State<StepStyleView> {
     final rcv = (rc['colorVariation'] as Map<String, dynamic>?) ?? {};
     _reelColorMode = (rcv['mode'] == 'random') ? 'random' : 'original';
     _reelColorFreq = (rcv['frequency'] == 'daily') ? 'daily' : 'per_piece';
-    _reelColorFill = (rcv['fillMode'] == 'solid') ? 'solid' : 'gradient';
+    final rawReelFill = (rcv['fillMode'] ?? 'gradient').toString();
+    _reelColorFill = rawReelFill == 'solid'
+        ? 'solid'
+        : (rawReelFill == 'gradient_transparent' ? 'gradient_transparent' : 'gradient');
     final rg = ((rcv['gradientColors'] as List<dynamic>?) ?? []).map((e) => e.toString()).where((s) => s.startsWith('#')).toList();
     _reelUseCustomGrad = rg.length >= 2;
     if (rg.isNotEmpty) _reelGrad1 = rg[0];
@@ -864,11 +870,15 @@ class _StepStyleViewState extends State<StepStyleView> {
       ...widget.templateCategories,
     ];
     final slots = _activeTemplateTextSlots;
-    final flyerFillLabel = _colorVarFill == 'solid' ? 'Color fijo' : 'Degradado';
+    final flyerFillLabel = _colorVarFill == 'solid'
+        ? 'Color fijo'
+        : (_colorVarFill == 'gradient_transparent' ? 'Color → transparente' : 'Color → color');
     final flyerColorBadge = _colorVarMode == 'random'
         ? '48 paletas (${_colorVarFreq == 'daily' ? '1/día' : 'c/pieza'}) · $flyerFillLabel'
         : 'Original · $flyerFillLabel';
-    final reelFillLabel = _reelColorFill == 'solid' ? 'Color fijo' : 'Degradado';
+    final reelFillLabel = _reelColorFill == 'solid'
+        ? 'Color fijo'
+        : (_reelColorFill == 'gradient_transparent' ? 'Color → transparente' : 'Color → color');
     final reelColorBadge = _reelColorMode == 'random'
         ? '48 paletas (${_reelColorFreq == 'daily' ? '1/día' : 'c/Reel'}) · $reelFillLabel'
         : 'Original · $reelFillLabel';
@@ -1187,7 +1197,8 @@ class _StepStyleViewState extends State<StepStyleView> {
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Acabado de color'),
                 items: const [
-                  DropdownMenuItem(value: 'gradient', child: Text('Degradado profesional (mínimo 2 colores)')),
+                  DropdownMenuItem(value: 'gradient', child: Text('Degradado: color a otro color (aleatorio)')),
+                  DropdownMenuItem(value: 'gradient_transparent', child: Text('Degradado: color a transparente (aleatorio)')),
                   DropdownMenuItem(value: 'solid', child: Text('Color fijo uniforme (fondo sólido)')),
                 ],
                 onChanged: (v) {
@@ -1707,7 +1718,8 @@ class _StepStyleViewState extends State<StepStyleView> {
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Acabado de fondo del Reel'),
                 items: const [
-                  DropdownMenuItem(value: 'gradient', child: Text('Degradado profesional (mínimo 2 colores)')),
+                  DropdownMenuItem(value: 'gradient', child: Text('Degradado: color a otro color (aleatorio)')),
+                  DropdownMenuItem(value: 'gradient_transparent', child: Text('Degradado: color a transparente (aleatorio)')),
                   DropdownMenuItem(value: 'solid', child: Text('Color fijo uniforme (fondo sólido)')),
                 ],
                 onChanged: (v) {

@@ -974,17 +974,20 @@ function buildColorPaletteRemapRuntimeScript(variation) {
   if (!variation) return '';
   const isRandom = variation.mode === 'random';
   const isCustomGradient = variation.mode === 'custom_gradient';
-  const fillMode = variation.fillMode === 'solid' ? 'solid' : 'gradient';
+  const fillMode = variation.fillMode === 'solid'
+    ? 'solid'
+    : (variation.fillMode === 'gradient_transparent' ? 'gradient_transparent' : 'gradient');
   const enforceMinTwo = fillMode === 'gradient' && (variation.enforceMinTwoColors !== false);
   const gradColors = Array.isArray(variation.gradientColors) ? variation.gradientColors.filter(Boolean) : [];
-  if (!isRandom && !isCustomGradient && fillMode !== 'solid' && !enforceMinTwo) return '';
+  if (!isRandom && !isCustomGradient && fillMode !== 'solid' && fillMode !== 'gradient_transparent' && !enforceMinTwo) return '';
   const payload = {
-    id: variation.id || (fillMode === 'solid' ? 'original-solid' : 'original-gradient'),
-    name: variation.name || (fillMode === 'solid' ? 'Color fijo' : 'Degradado 2+ colores'),
+    id: variation.id || (fillMode === 'solid' ? 'original-solid' : (fillMode === 'gradient_transparent' ? 'original-gradient-transparent' : 'original-gradient')),
+    name: variation.name || (fillMode === 'solid' ? 'Color fijo' : (fillMode === 'gradient_transparent' ? 'Degradado color a transparente' : 'Degradado color a color')),
     mode: isRandom ? 'random' : (isCustomGradient ? 'custom_gradient' : 'original'),
     fillMode,
     enforceMinTwo,
     gradientColors: gradColors,
+    accent: variation.accent || '',
     h1: Number(variation.h1 || 218),
     s1: Number(variation.s1 || 0.84),
     h2: Number(variation.h2 || 188),
@@ -1162,8 +1165,23 @@ function buildColorPaletteRemapRuntimeScript(variation) {
         if (st) el.style.stroke = st;
       }
     }
-    // Garantizar que en modo degradado el fondo principal tenga SIEMPRE al menos 2 colores distintos
-    if (PAL_VAR.fillMode === 'gradient' && PAL_VAR.enforceMinTwo) {
+    function hexToRgbTriplet(hex) {
+      var h = String(hex || '').replace('#', '').trim();
+      if (h.length === 3) h = h[0]+h[0]+h[1]+h[1]+h[2]+h[2];
+      if (h.length !== 6) return null;
+      return [parseInt(h.slice(0,2),16), parseInt(h.slice(2,4),16), parseInt(h.slice(4,6),16)];
+    }
+    // Modo degradado: color a transparente (fade suave del color principal hacia transparente)
+    if (PAL_VAR.fillMode === 'gradient_transparent') {
+      var ctCs = window.getComputedStyle(canvas);
+      var origRgb = extractFirstOpaqueColor(ctCs.backgroundImage, ctCs.backgroundColor);
+      var isDarkCanvas = origRgb ? (rgbToHsl(origRgb[0], origRgb[1], origRgb[2])[2] < 0.52) : true;
+      var fadeHex = (Array.isArray(PAL_VAR.gradientColors) && PAL_VAR.gradientColors[0]) || PAL_VAR.accent || '';
+      var fadeRgb = hexToRgbTriplet(fadeHex) || (PAL_VAR.mode === 'random' ? hslToRgb(PAL_VAR.h1, Math.max(0.55, PAL_VAR.s1), isDarkCanvas ? 0.36 : 0.62) : (origRgb || [236, 72, 153]));
+      canvas.style.backgroundColor = isDarkCanvas ? '#0b0f1a' : '#ffffff';
+      canvas.style.backgroundImage = 'linear-gradient(155deg, rgba(' + fadeRgb[0] + ',' + fadeRgb[1] + ',' + fadeRgb[2] + ',0.92) 0%, rgba(' + fadeRgb[0] + ',' + fadeRgb[1] + ',' + fadeRgb[2] + ',0.38) 54%, rgba(' + fadeRgb[0] + ',' + fadeRgb[1] + ',' + fadeRgb[2] + ',0) 100%)';
+    } else if (PAL_VAR.fillMode === 'gradient' && PAL_VAR.enforceMinTwo) {
+      // Garantizar que en modo degradado color a otro color el fondo principal tenga SIEMPRE al menos 2 colores distintos
       var cCs = window.getComputedStyle(canvas);
       var hasCustomCols = Array.isArray(PAL_VAR.gradientColors) && PAL_VAR.gradientColors.length >= 2;
       if (PAL_VAR.mode === 'custom_gradient' && hasCustomCols) {

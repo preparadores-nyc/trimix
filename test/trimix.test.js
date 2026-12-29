@@ -2219,7 +2219,10 @@ test('v3.7.0: 48+ palettes (gradient & solid) for Flyers+Reels, 05:00-18:00 sche
   const { sanitizeScheduleTime, ALLOWED_SCHEDULE_HOURS } = require('../src/jobs/scheduler');
 
   assert.ok(CURATED_RANDOM_PALETTES.length >= 48, `Expected >=48 palettes, got ${CURATED_RANDOM_PALETTES.length}`);
-  assert.equal(COLOR_FILL_MODES.length, 2);
+  assert.equal(COLOR_FILL_MODES.length, 3);
+  assert.ok(COLOR_FILL_MODES.some((m) => m.id === 'gradient'));
+  assert.ok(COLOR_FILL_MODES.some((m) => m.id === 'gradient_transparent'));
+  assert.ok(COLOR_FILL_MODES.some((m) => m.id === 'solid'));
   assert.equal(ALLOWED_SCHEDULE_HOURS[0], '05:00');
   assert.equal(ALLOWED_SCHEDULE_HOURS[ALLOWED_SCHEDULE_HOURS.length - 1], '18:00');
   assert.equal(sanitizeScheduleTime('03:30'), '05:00');
@@ -2260,7 +2263,7 @@ test('v3.7.0: 48+ palettes (gradient & solid) for Flyers+Reels, 05:00-18:00 sche
     const opts = await fetch(`${base}/api/flyer-customization-options`).then((r) => r.json());
     assert.equal(opts.ok, true);
     assert.ok(opts.colorPalettesCount >= 48);
-    assert.equal(opts.colorFillModes.length, 2);
+    assert.equal(opts.colorFillModes.length, 3);
     assert.equal(opts.scheduleHours[0], '05:00');
     assert.equal(opts.scheduleHours[opts.scheduleHours.length - 1], '18:00');
     assert.ok(opts.allTextSlots.length >= 10);
@@ -2531,6 +2534,26 @@ test('v3.9.0: manual product photo positioning + auto reflow + framed/feathered/
   });
   assert.equal(customGradVar.gradientColors.length, 2);
   assert.notEqual(customGradVar.gradientColors[0], customGradVar.gradientColors[1]);
+
+  // 2b) Color-to-transparent random gradient mode (Flyers + Reels)
+  const { buildReelPaletteFromVariation } = require('../src/creative/colorPaletteEngine');
+  const fadeVar = resolveColorPaletteForSlot({
+    brand: { id: 'fade-test', flyerStyleConfig: { colorVariation: { mode: 'random', frequency: 'per_piece', fillMode: 'gradient_transparent' } } },
+    slotKind: 'story'
+  });
+  assert.equal(fadeVar.mode, 'random');
+  assert.equal(fadeVar.fillMode, 'gradient_transparent');
+  const htmlFade = buildHtmlFlyer({
+    brand: { id: 'fade-test', name: 'Fade Studio' },
+    topic: { headline: 'Aurora Fade', accent: '$15.990' },
+    template: TEMPLATES[0],
+    format: 'story',
+    colorPaletteVariation: fadeVar
+  });
+  assert.ok(htmlFade.includes('"fillMode":"gradient_transparent"'));
+  const reelFade = buildReelPaletteFromVariation(fadeVar, 'kinetic_neon');
+  assert.equal(reelFade.fillMode, 'gradient_transparent');
+  assert.equal(reelFade.fadeToTransparent, true);
 
   // 3) Flyer HTML supports manual posX/posY/sizePct, framed(borderWidth)/feathered/none + adaptLayoutToProductPhoto reflow
   const sampleImg = 'data:image/png;base64,PRODUCT_V39';

@@ -26,7 +26,8 @@ const COLOR_VARIATION_FREQUENCIES = [
 ];
 
 const COLOR_FILL_MODES = [
-  { id: 'gradient', label: 'Degradado profesional (mínimo 2 colores)' },
+  { id: 'gradient', label: 'Degradado: color a otro color (aleatorio 2+ colores)' },
+  { id: 'gradient_transparent', label: 'Degradado: color a transparente (aleatorio)' },
   { id: 'solid', label: 'Color fijo uniforme (fondo sólido limpio)' }
 ];
 
@@ -162,13 +163,18 @@ function sanitizeColorVariationConfig(raw = {}) {
   const src = (raw && typeof raw === 'object') ? raw : {};
   const mode = String(src.mode || '').toLowerCase() === 'random' ? 'random' : 'original';
   const frequency = String(src.frequency || '').toLowerCase() === 'daily' ? 'daily' : 'per_piece';
-  const fillMode = String(src.fillMode || '').toLowerCase() === 'solid' ? 'solid' : 'gradient';
+  const rawFill = String(src.fillMode || '').toLowerCase();
+  const fillMode = rawFill === 'solid'
+    ? 'solid'
+    : (rawFill === 'gradient_transparent' ? 'gradient_transparent' : 'gradient');
   const applyToReel = src.applyToReel !== false;
   const rawGrad = Array.isArray(src.gradientColors)
     ? src.gradientColors.map(sanitizeHexColor).filter(Boolean)
     : [];
-  const hasCustomGradient = fillMode === 'gradient' && rawGrad.length > 0;
-  const gradientColors = hasCustomGradient ? ensureAtLeastTwoGradientColors(rawGrad) : [];
+  const hasCustomGradient = (fillMode === 'gradient' || fillMode === 'gradient_transparent') && rawGrad.length > 0;
+  const gradientColors = hasCustomGradient
+    ? (fillMode === 'gradient_transparent' ? [rawGrad[0]] : ensureAtLeastTwoGradientColors(rawGrad))
+    : [];
   return { mode, frequency, fillMode, applyToReel, gradientColors };
 }
 
@@ -237,6 +243,21 @@ function resolveColorPaletteForSlot({
         fillMode: 'solid'
       };
     }
+    if (cfg.fillMode === 'gradient_transparent') {
+      const baseCol = cfg.gradientColors && cfg.gradientColors.length ? cfg.gradientColors[0] : '';
+      const [h1, s1] = baseCol ? hexToHsl(baseCol) : [322, 0.86];
+      return {
+        id: baseCol ? 'custom-gradient-transparent' : 'original-gradient-transparent',
+        name: 'Degradado color a transparente',
+        mode: baseCol ? 'custom_gradient' : 'original',
+        frequency: cfg.frequency,
+        fillMode: 'gradient_transparent',
+        enforceMinTwoColors: false,
+        gradientColors: baseCol ? [baseCol] : [],
+        h1, s1, h2: h1, s2: s1, h3: h1, s3: s1,
+        accent: baseCol || undefined
+      };
+    }
     const gradCols = cfg.gradientColors && cfg.gradientColors.length
       ? ensureAtLeastTwoGradientColors(cfg.gradientColors)
       : [];
@@ -245,7 +266,7 @@ function resolveColorPaletteForSlot({
     const [h3, s3] = gradCols.length >= 3 ? hexToHsl(gradCols[2]) : [h2, s2];
     return {
       id: gradCols.length ? 'custom-gradient' : 'original-gradient',
-      name: gradCols.length ? 'Degradado personalizado (2+ colores)' : 'Degradado de la plantilla (2+ colores)',
+      name: gradCols.length ? 'Degradado color a color (2+ colores)' : 'Degradado de la plantilla (color a color)',
       mode: gradCols.length ? 'custom_gradient' : 'original',
       frequency: cfg.frequency,
       fillMode: 'gradient',
@@ -270,7 +291,7 @@ function resolveColorPaletteForSlot({
     const chosen = CURATED_RANDOM_PALETTES[((dayBase % total) + total) % total];
     const gradCols = cfg.fillMode === 'gradient'
       ? ensureAtLeastTwoGradientColors(cfg.gradientColors.length ? cfg.gradientColors : [chosen.bgDarkA, chosen.bgDarkB, chosen.accent])
-      : [];
+      : (cfg.fillMode === 'gradient_transparent' ? [cfg.gradientColors[0] || chosen.accent] : []);
     return { ...chosen, frequency: 'daily', mode: 'random', fillMode: cfg.fillMode, enforceMinTwoColors: cfg.fillMode === 'gradient', gradientColors: gradCols };
   }
 
@@ -282,18 +303,43 @@ function resolveColorPaletteForSlot({
   const chosen = CURATED_RANDOM_PALETTES[idx];
   const gradCols = cfg.fillMode === 'gradient'
     ? ensureAtLeastTwoGradientColors(cfg.gradientColors.length ? cfg.gradientColors : [chosen.bgDarkA, chosen.bgDarkB, chosen.accent])
-    : [];
+    : (cfg.fillMode === 'gradient_transparent' ? [cfg.gradientColors[0] || chosen.accent] : []);
   return { ...chosen, frequency: 'per_piece', mode: 'random', fillMode: cfg.fillMode, enforceMinTwoColors: cfg.fillMode === 'gradient', gradientColors: gradCols };
 }
 
 /**
  * Adapta una paleta curada para `reelDirector.js` y `reelStudioEngine.js`, respetando:
  * - Estilos claros (`paper_cut`, `stick_story`, `organic_lifestyle`) vs oscuros.
- * - Estilo de relleno `gradient` (degradado multi-color de mínimo 2 colores) vs `solid` (color fijo uniforme).
+ * - `gradient` (degradado color a otro color, mínimo 2 colores),
+ *   `gradient_transparent` (degradado color a transparente) y `solid` (color fijo uniforme).
  */
 function buildReelPaletteFromVariation(variation, reelStyle = 'flyer_sync') {
   if (!variation) return null;
-  const fillMode = variation.fillMode === 'solid' ? 'solid' : 'gradient';
+  const fillMode = variation.fillMode === 'solid'
+    ? 'solid'
+    : (variation.fillMode === 'gradient_transparent' ? 'gradient_transparent' : 'gradient');
+  const isLightReel = ['paper_cut', 'stick_story', 'organic_lifestyle'].includes(String(reelStyle || ''));
+
+  if (fillMode === 'gradient_transparent') {
+    const fadeCol = (Array.isArray(variation.gradientColors) && variation.gradientColors[0])
+      || variation.accent
+      || (isLightReel ? '#ec4899' : '#6366f1');
+    const transparentBase = isLightReel ? '#ffffff' : '#0b0f1a';
+    return {
+      bgA: fadeCol,
+      bgB: transparentBase,
+      accent: fadeCol,
+      accent2: transparentBase,
+      ink: isLightReel ? '#18181b' : '#ffffff',
+      soft: isLightReel ? '#3f3f46' : 'rgba(241,245,249,0.92)',
+      fillMode: 'gradient_transparent',
+      fadeToTransparent: true,
+      gradientColors: [fadeCol],
+      paletteId: variation.id || 'gradient-transparent',
+      paletteName: variation.name || 'Degradado color a transparente'
+    };
+  }
+
   if (variation.mode === 'custom_gradient' && Array.isArray(variation.gradientColors) && variation.gradientColors.length >= 2) {
     const cols = ensureAtLeastTwoGradientColors(variation.gradientColors);
     return {
@@ -310,10 +356,8 @@ function buildReelPaletteFromVariation(variation, reelStyle = 'flyer_sync') {
     };
   }
   if (variation.mode !== 'random') {
-    // Mantener colores por defecto del estilo, señalizando fillMode ('solid' o 'gradient' de 2+ colores)
     return { fillMode, preserveBaseColors: true, enforceMinTwoColors: fillMode === 'gradient' };
   }
-  const isLightReel = ['paper_cut', 'stick_story', 'organic_lifestyle'].includes(String(reelStyle || ''));
   if (isLightReel) {
     const bgA = fillMode === 'solid' ? (variation.solidLight || variation.bgLightA || '#faf5ef') : (variation.bgLightA || '#faf5ef');
     const [gA, gB] = fillMode === 'gradient'
