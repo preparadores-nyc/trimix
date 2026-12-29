@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { DATA_DIR } = require('../vault/cryptoVault');
+const { DATA_DIR, getBrandCredentialSummary, mergeBrandVaultEntry } = require('../vault/cryptoVault');
 const { generateTrimixBatch } = require('../creative/trimixRenderer');
 const { publishToMetaSuiteHeadless, publishToTikTokHeadless, testBrandConnectionsHeadless } = require('../rpa/socialPublisher');
 const { getPlan, assertPlanAllowsAction } = require('../plans/planCatalog');
@@ -562,7 +562,205 @@ function normalizeBrandRecord(b) {
   };
 }
 
+function brandRichnessScore(b, credSummary) {
+  let score = 0;
+  if (!b) return -1;
+  if (b.logoCustom || b.logoLightCustom) score += 50;
+  if (b.logoDarkCustom) score += 15;
+  score += Math.min(120, (Array.isArray(b.businessDocs) ? b.businessDocs.length : 0) * 30);
+  score += Math.min(80, (Array.isArray(b.products) ? b.products.length : 0) * 4);
+  if (b.schedule?.enabled) score += 25;
+  if (b.deepProfile?.analyzedAt) score += 15;
+  if (b.metaPortfolioName || credSummary?.facebook?.oauthPortfolioName) score += 8;
+  if (credSummary?.facebook?.oauthConnected) score += 20;
+  if (credSummary?.instagram?.oauthConnected) score += 12;
+  if (String(b.customTopic || '').trim() || String(b.contentCustomPrompt || '').trim() || String(b.productPostDescription || '').trim()) score += 10;
+  if (b.factoryDefaults) score += 6;
+  return score;
+}
+
+function isBlankPlaceholderBrand(b, credSummary) {
+  if (!b) return false;
+  const nm = String(b.name || '').trim().toLowerCase();
+  const isDefaultName = !nm || ['tu marca aquí', 'tu marca aqui', 'mi marca', 'mi página', 'mi pagina'].includes(nm);
+  const hasOAuth = Boolean(credSummary?.facebook?.oauthConnected || credSummary?.facebook?.oauthUserConnected || credSummary?.instagram?.oauthConnected);
+  const hasMetaPage = Boolean(String(b.metaPageId || credSummary?.facebook?.oauthPageId || '').trim());
+  const hasData = Boolean(
+    b.logoCustom ||
+    b.logoLightCustom ||
+    (Array.isArray(b.businessDocs) && b.businessDocs.length > 0) ||
+    (Array.isArray(b.products) && b.products.length > 0) ||
+    b.schedule?.enabled ||
+    String(b.website || '').trim()
+  );
+  return isDefaultName && !hasOAuth && !hasMetaPage && !hasData;
+}
+
+function normalizeBrandNameKey(name) {
+  return String(name || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function deduplicateOwnerBrands(ownerId = 'guest') {
+  const state = readState();
+  const ownerIndexes = [];
+  for (let i = 0; i < state.brands.length; i++) {
+    if ((state.brands[i]?.ownerId || 'guest') === ownerId) ownerIndexes.push(i);
+  }
+  if (ownerIndexes.length <= 1) {
+    return { removedIds: [], keptCount: ownerIndexes.length };
+  }
+
+  const removedIds = new Set();
+  const summaries = new Map();
+  const getSummary = (id) => {
+    if (!summaries.has(id)) {
+      summaries.set(id, getBrandCredentialSummary(id, { includeOwnerHandles: true }));
+    }
+    return summaries.get(id);
+  };
+
+  let mutated = false;
+
+  // 1) Hidratar metaPageId y metaPortfolioName desde vault si faltaban en el registro
+  for (const idx of ownerIndexes) {
+    const b = state.brands[idx];
+    const sum = getSummary(b.id);
+    const vaultPageId = String(sum?.facebook?.oauthPageId || '').trim();
+    const vaultPortfolio = String(sum?.facebook?.oauthPortfolioName || '').trim();
+    if (!b.metaPageId && vaultPageId) {
+      b.metaPageId = vaultPageId;
+      mutated = true;
+    }
+    if (!b.metaPortfolioName && vaultPortfolio) {
+      b.metaPortfolioName = vaultPortfolio;
+      mutated = true;
+    }
+  }
+
+  // 2) Agrupar duplicados por metaPageId (dos espacios apuntando a la misma Página de Facebook)
+  const byPageId = new Map();
+  for (const idx of ownerIndexes) {
+    const b = state.brands[idx];
+    const pid = String(b.metaPageId || '').trim();
+    if (!pid) continue;
+    if (!byPageId.has(pid)) byPageId.set(pid, []);
+    byPageId.get(pid).push(idx);
+  }
+
+  const mergeLoserIntoWinner = (winner, loser) => {
+    if (!winner.metaPortfolioName && loser.metaPortfolioName) winner.metaPortfolioName = loser.metaPortfolioName;
+    if (!winner.website && loser.website) winner.website = loser.website;
+    if (!winner.whatsapp && loser.whatsapp) winner.whatsapp = loser.whatsapp;
+    if (!winner.logoCustom && loser.logoCustom && loser.logoUrl) {
+      winner.logoUrl = loser.logoUrl;
+      winner.logoCustom = true;
+      if (loser.logoLightUrl) {
+        winner.logoLightUrl = loser.logoLightUrl;
+        winner.logoLightCustom = Boolean(loser.logoLightCustom);
+      }
+    }
+    if (!winner.logoDarkCustom && loser.logoDarkCustom && loser.logoDarkUrl) {
+      winner.logoDarkUrl = loser.logoDarkUrl;
+      winner.logoDarkCustom = true;
+    }
+    if ((!Array.isArray(winner.businessDocs) || !winner.businessDocs.length) && Array.isArray(loser.businessDocs) && loser.businessDocs.length) {
+      winner.businessDocs = loser.businessDocs;
+    }
+    if ((!Array.isArray(winner.products) || !winner.products.length) && Array.isArray(loser.products) && loser.products.length) {
+      winner.products = loser.products;
+    }
+    if (!winner.deepProfile && loser.deepProfile) winner.deepProfile = loser.deepProfile;
+    if (!winner.factoryDefaults && loser.factoryDefaults) winner.factoryDefaults = loser.factoryDefaults;
+    try {
+      mergeBrandVaultEntry(winner.id, loser.id);
+    } catch {}
+  };
+
+  for (const groupIdxs of byPageId.values()) {
+    if (groupIdxs.length < 2) continue;
+    const sorted = [...groupIdxs].sort((ia, ib) => {
+      const ba = state.brands[ia];
+      const bb = state.brands[ib];
+      return brandRichnessScore(bb, getSummary(bb.id)) - brandRichnessScore(ba, getSummary(ba.id));
+    });
+    const winner = state.brands[sorted[0]];
+    for (let k = 1; k < sorted.length; k++) {
+      const loser = state.brands[sorted[k]];
+      mergeLoserIntoWinner(winner, loser);
+      removedIds.add(loser.id);
+      mutated = true;
+    }
+  }
+
+  // 3) Si hay un espacio con nombre normalizado idéntico donde uno es una copia sin metaPageId (ej. creada manualmente antes de sincronizar Meta)
+  const remainingIndexes = ownerIndexes.filter((idx) => !removedIds.has(state.brands[idx].id));
+  const byName = new Map();
+  for (const idx of remainingIndexes) {
+    const b = state.brands[idx];
+    const key = normalizeBrandNameKey(b.name);
+    if (!key) continue;
+    if (!byName.has(key)) byName.set(key, []);
+    byName.get(key).push(idx);
+  }
+  for (const groupIdxs of byName.values()) {
+    if (groupIdxs.length < 2) continue;
+    // Solo consolidar duplicados de nombre cuando al menos uno NO tiene metaPageId distinto
+    const distinctPageIds = new Set(
+      groupIdxs.map((i) => String(state.brands[i].metaPageId || '').trim()).filter(Boolean)
+    );
+    if (distinctPageIds.size > 1) continue;
+    const sorted = [...groupIdxs].sort((ia, ib) => {
+      const ba = state.brands[ia];
+      const bb = state.brands[ib];
+      const hasMetaDiff = (bb.metaPageId ? 1 : 0) - (ba.metaPageId ? 1 : 0);
+      if (hasMetaDiff !== 0) return hasMetaDiff;
+      return brandRichnessScore(bb, getSummary(bb.id)) - brandRichnessScore(ba, getSummary(ba.id));
+    });
+    const winner = state.brands[sorted[0]];
+    for (let k = 1; k < sorted.length; k++) {
+      const loser = state.brands[sorted[k]];
+      if (!loser.metaPageId || loser.metaPageId === winner.metaPageId) {
+        mergeLoserIntoWinner(winner, loser);
+        removedIds.add(loser.id);
+        mutated = true;
+      }
+    }
+  }
+
+  // 4) Si el dueño ya tiene al menos una página real conectada y además quedó un "Tu Marca Aquí" totalmente vacío, retirarlo
+  const afterName = ownerIndexes.filter((idx) => !removedIds.has(state.brands[idx].id));
+  if (afterName.length > 1) {
+    const hasConnectedReal = afterName.some((idx) => {
+      const b = state.brands[idx];
+      return Boolean(b.metaPageId || getSummary(b.id)?.facebook?.oauthConnected);
+    });
+    if (hasConnectedReal) {
+      for (const idx of afterName) {
+        const b = state.brands[idx];
+        if (isBlankPlaceholderBrand(b, getSummary(b.id))) {
+          removedIds.add(b.id);
+          mutated = true;
+        }
+      }
+    }
+  }
+
+  if (mutated) {
+    if (removedIds.size > 0) {
+      state.brands = state.brands.filter((b) => !removedIds.has(b.id));
+    }
+    writeState(state);
+  }
+  return { removedIds: Array.from(removedIds), keptCount: ownerIndexes.length - removedIds.size };
+}
+
 function listBrands(ownerId = 'guest') {
+  deduplicateOwnerBrands(ownerId);
   const state = readState();
   const mine = state.brands.filter((b) => (b.ownerId || 'guest') === ownerId);
   if (!mine.length && ownerId !== 'guest') {
@@ -592,8 +790,18 @@ function upsertBrand(payload, ownerId = 'guest') {
 
   const baseId = payload.id ? rawId : `${ownerId.slice(-4)}-${rawId}`;
   let id = baseId;
+  // Evitar duplicados por metaPageId al crear sin payload.id: si ya existe un espacio para esta Página Meta, reutilizarlo
+  if (!payload.id && payload.metaPageId) {
+    const pid = String(payload.metaPageId).trim();
+    const existingByMeta = state.brands.find(
+      (b) => (b.ownerId || 'guest') === ownerId && String(b.metaPageId || '').trim() === pid
+    );
+    if (existingByMeta) {
+      id = existingByMeta.id;
+    }
+  }
   // Si es creación nueva (sin payload.id) y el slug ya existe para otra página distinta, evitar sobrescribirla
-  if (!payload.id && state.brands.some((b) => b.id === id && (b.ownerId || 'guest') === ownerId)) {
+  if (!payload.id && id === baseId && state.brands.some((b) => b.id === id && (b.ownerId || 'guest') === ownerId)) {
     const suffix = payload.metaPageId
       ? String(payload.metaPageId).slice(-6)
       : crypto.randomBytes(2).toString('hex');
@@ -1149,6 +1357,7 @@ module.exports = {
   buildFactoryDefaultsSnapshot,
   buildResetPatchForTab,
   listBrands,
+  deduplicateOwnerBrands,
   getBrand,
   upsertBrand,
   deleteBrand,

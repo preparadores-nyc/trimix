@@ -4156,3 +4156,410 @@ input:focus, select:focus, textarea:focus {
   flex-direction: column;
   gap: 8px;
 }
+
+/* ========================================================================= */
+/* TRIMIX v3.13 — ORGANIGRAMA CORPORATIVO SUTIL POR PORTAFOLIO COMERCIAL     */
+/* ========================================================================= */
+.org-portfolio-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.org-portfolio-branch {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.org-portfolio-root {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  align-self: flex-start;
+  padding: 8px 14px 8px 11px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, rgba(250, 245, 248, 0.96) 0%, rgba(245, 243, 255, 0.72) 100%);
+  border: 1px solid rgba(236, 72, 153, 0.14);
+  position: relative;
+}
+.org-portfolio-root.is-standalone {
+  background: var(--surface-tint);
+  border-color: var(--hairline);
+}
+.org-portfolio-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.12) 0%, rgba(139, 92, 246, 0.12) 100%);
+  color: var(--pink-deep);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.org-portfolio-root.is-standalone .org-portfolio-icon {
+  background: rgba(32, 33, 36, 0.06);
+  color: var(--muted);
+}
+.org-portfolio-heading {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.org-portfolio-kicker {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  line-height: 1.1;
+}
+.org-portfolio-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+.org-portfolio-count {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--pink-deep);
+  background: rgba(236, 72, 153, 0.09);
+  padding: 2px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.org-portfolio-root.is-standalone .org-portfolio-count {
+  color: var(--muted);
+  background: rgba(32, 33, 36, 0.06);
+}
+.org-portfolio-trunk {
+  position: relative;
+  margin-left: 24px;
+  padding-left: 22px;
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.org-portfolio-trunk::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 24px;
+  width: 1.5px;
+  background: linear-gradient(180deg, rgba(236, 72, 153, 0.34) 0%, rgba(139, 92, 246, 0.22) 65%, rgba(32, 33, 36, 0.12) 100%);
+  border-radius: 999px;
+}
+.org-portfolio-leaf {
+  position: relative;
+}
+.org-portfolio-leaf::before {
+  content: "";
+  position: absolute;
+  left: -22px;
+  top: 50%;
+  width: 20px;
+  height: 1.5px;
+  background: linear-gradient(90deg, rgba(236, 72, 153, 0.30) 0%, rgba(139, 92, 246, 0.16) 100%);
+  transform: translateY(-50%);
+}
+.org-portfolio-leaf::after {
+  content: "";
+  position: absolute;
+  left: -5px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1.5px solid rgba(236, 72, 153, 0.52);
+  transform: translateY(-50%);
+  box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.08);
+}
+.org-portfolio-leaf.is-active::after {
+  background: var(--pink);
+  border-color: var(--pink);
+  box-shadow: 0 0 0 3px rgba(236, 72, 153, 0.18);
+}
+@media (max-width: 640px) {
+  .org-portfolio-trunk {
+    margin-left: 14px;
+    padding-left: 16px;
+  }
+  .org-portfolio-leaf::before {
+    left: -16px;
+    width: 14px;
+  }
+}
+
+/* ========================================================================= */
+/* TRIMIX v3.13 — CELEBRACIÓN 3D ANIMOSA AL CONECTAR UNA PÁGINA              */
+/* ========================================================================= */
+.trimix-celebration-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 99998;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: radial-gradient(circle at 32% 24%, rgba(58, 12, 66, 0.96) 0%, rgba(15, 11, 28, 0.96) 52%, rgba(7, 7, 15, 0.98) 100%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: scale(1.04);
+  transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1), transform 0.4s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.35s;
+  overflow: hidden;
+}
+.trimix-celebration-overlay.show {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: scale(1);
+}
+.tc-aurora {
+  position: absolute;
+  width: 760px;
+  height: 760px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, #ec4899, #8b5cf6, #06b6d4, #f59e0b, #10b981, #ec4899);
+  filter: blur(115px);
+  opacity: 0.34;
+  animation: trimixSpinSlow 6.5s linear infinite;
+}
+.tc-ring {
+  position: absolute;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  border: 2px solid rgba(236, 72, 153, 0.55);
+  box-shadow: 0 0 70px rgba(236, 72, 153, 0.42), inset 0 0 42px rgba(6, 182, 212, 0.25);
+  opacity: 0;
+  pointer-events: none;
+}
+.trimix-celebration-overlay.show .tc-ring-1 {
+  animation: tcRingExpand 1.35s cubic-bezier(0.16, 1, 0.3, 1) 0.08s forwards;
+}
+.trimix-celebration-overlay.show .tc-ring-2 {
+  border-color: rgba(6, 182, 212, 0.55);
+  animation: tcRingExpand 1.6s cubic-bezier(0.16, 1, 0.3, 1) 0.32s forwards;
+}
+.tc-confetti-stage {
+  position: absolute;
+  inset: 0;
+  perspective: 900px;
+  pointer-events: none;
+  overflow: hidden;
+}
+.tc-particle {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: var(--sz, 11px);
+  height: var(--sh, 11px);
+  border-radius: var(--rad, 4px);
+  background: var(--col, #ec4899);
+  box-shadow: 0 0 18px var(--col, #ec4899);
+  opacity: 0;
+  transform-style: preserve-3d;
+  animation: tcParticleBurst var(--dur, 2.2s) cubic-bezier(0.16, 1, 0.3, 1) var(--del, 0s) forwards;
+}
+.tc-core {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 480px;
+  width: 100%;
+  gap: 12px;
+}
+.tc-emblem-scene {
+  perspective: 950px;
+  width: 126px;
+  height: 126px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+.tc-emblem-3d {
+  position: relative;
+  width: 108px;
+  height: 108px;
+  border-radius: 30px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.24) 0%, rgba(236, 72, 153, 0.16) 52%, rgba(139, 92, 246, 0.22) 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.38);
+  box-shadow: 0 28px 72px rgba(236, 72, 153, 0.52), 0 0 0 1px rgba(6, 182, 212, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-style: preserve-3d;
+  overflow: visible;
+}
+.trimix-celebration-overlay.show .tc-emblem-3d {
+  animation: tcEmblem3DSpin 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards, tcEmblemFloat 3.4s ease-in-out 1.25s infinite;
+}
+.tc-emblem-glow {
+  position: absolute;
+  inset: -14px;
+  border-radius: 38px;
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.42), rgba(6, 182, 212, 0.34), rgba(245, 158, 11, 0.34));
+  filter: blur(22px);
+  z-index: -1;
+}
+.tc-emblem-logo {
+  width: 66px;
+  height: 66px;
+  object-fit: contain;
+  transform: translateZ(26px);
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.35));
+}
+.tc-emblem-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: 30px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.tc-emblem-sweep::after {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(120deg, transparent 32%, rgba(255, 255, 255, 0.58) 50%, transparent 68%);
+  transform: translateX(-130%);
+}
+.trimix-celebration-overlay.show .tc-emblem-sweep::after {
+  animation: trimixSweep 1.05s ease 0.28s forwards;
+}
+.tc-emblem-check {
+  position: absolute;
+  right: -10px;
+  bottom: -10px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #10b981 0%, #06b6d4 100%);
+  color: #ffffff;
+  font-size: 20px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 3px solid #120d22;
+  box-shadow: 0 10px 26px rgba(16, 185, 129, 0.55);
+  transform: translateZ(38px);
+}
+.tc-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: #f472b6;
+  animation: trimixFadeRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.16s both;
+}
+.tc-title {
+  font-family: var(--font-display);
+  font-size: clamp(24px, 4vw, 32px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+  line-height: 1.15;
+  text-shadow: 0 6px 26px rgba(236, 72, 153, 0.35);
+  animation: trimixFadeRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.24s both;
+}
+.tc-subtitle {
+  font-size: 14.5px;
+  color: rgba(255, 255, 255, 0.8);
+  line-height: 1.5;
+  max-width: 400px;
+  animation: trimixFadeRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.32s both;
+}
+.tc-meta-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 2px;
+  animation: trimixFadeRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.38s both;
+}
+.tc-meta-pill {
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(8px);
+}
+.tc-progress-bar {
+  width: 170px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+  margin-top: 4px;
+}
+.tc-progress-bar span {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ec4899, #8b5cf6, #06b6d4, #10b981);
+}
+.trimix-celebration-overlay.show .tc-progress-bar span {
+  animation: trimixSplashFill 3.6s linear forwards;
+}
+.tc-continue-btn {
+  margin-top: 6px;
+  padding: 11px 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  background: linear-gradient(115deg, #f43f5e 0%, #ec4899 52%, #8b5cf6 100%);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+  box-shadow: 0 14px 36px rgba(236, 72, 153, 0.45);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+.tc-continue-btn:hover {
+  transform: translateY(-1px) scale(1.02);
+  box-shadow: 0 18px 42px rgba(236, 72, 153, 0.58);
+}
+
+@keyframes tcRingExpand {
+  0% { transform: scale(0.35); opacity: 0.92; }
+  100% { transform: scale(2.65); opacity: 0; }
+}
+@keyframes tcEmblem3DSpin {
+  0% { transform: scale(0.35) rotateY(-220deg) rotateX(28deg); opacity: 0; }
+  62% { transform: scale(1.08) rotateY(16deg) rotateX(-8deg); opacity: 1; }
+  100% { transform: scale(1) rotateY(0deg) rotateX(0deg); opacity: 1; }
+}
+@keyframes tcEmblemFloat {
+  0%, 100% { transform: translateY(0px) rotateY(-6deg) rotateX(4deg); }
+  50% { transform: translateY(-7px) rotateY(8deg) rotateX(-4deg); }
+}
+@keyframes tcParticleBurst {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, -40px) scale(0.25) rotateX(0deg) rotateY(0deg) rotateZ(0deg);
+  }
+  16% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--tx, 140px), var(--ty, -120px), var(--tz, 90px)) scale(1.05) rotateX(var(--rx, 360deg)) rotateY(var(--ry, 420deg)) rotateZ(var(--rz, 180deg));
+  }
+}

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -1603,4 +1604,520 @@ class _TrimixMediaLibrarySheetBodyState extends State<_TrimixMediaLibrarySheetBo
       ),
     );
   }
+}
+
+/// Muestra una gráfica 3D animosa tipo celebración por encima de toda la pantalla
+/// cuando el usuario conecta exitosamente una página de Facebook / Instagram.
+Future<void> showTrimixPageConnectedCelebration(
+  BuildContext context, {
+  required String pageName,
+  String portfolioName = '',
+  String igUsername = '',
+}) async {
+  if (!context.mounted) return;
+  await showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: 'Página conectada exitosamente',
+    barrierColor: Colors.transparent,
+    transitionDuration: const Duration(milliseconds: 280),
+    pageBuilder: (dialogCtx, _, __) {
+      return TrimixPageConnectedCelebrationOverlay(
+        pageName: pageName,
+        portfolioName: portfolioName,
+        igUsername: igUsername,
+        onDismiss: () {
+          if (Navigator.of(dialogCtx).canPop()) {
+            Navigator.of(dialogCtx).pop();
+          }
+        },
+      );
+    },
+    transitionBuilder: (_, anim, __, child) {
+      return FadeTransition(
+        opacity: CurvedAnimation(parent: anim, curve: Curves.easeOutCubic),
+        child: child,
+      );
+    },
+  );
+}
+
+class TrimixPageConnectedCelebrationOverlay extends StatefulWidget {
+  final String pageName;
+  final String portfolioName;
+  final String igUsername;
+  final VoidCallback onDismiss;
+
+  const TrimixPageConnectedCelebrationOverlay({
+    super.key,
+    required this.pageName,
+    this.portfolioName = '',
+    this.igUsername = '',
+    required this.onDismiss,
+  });
+
+  @override
+  State<TrimixPageConnectedCelebrationOverlay> createState() =>
+      _TrimixPageConnectedCelebrationOverlayState();
+}
+
+class _TrimixPageConnectedCelebrationOverlayState
+    extends State<TrimixPageConnectedCelebrationOverlay>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  bool _dismissed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 3800),
+    );
+    _ctrl.addStatusListener((st) {
+      if (st == AnimationStatus.completed) {
+        _close();
+      }
+    });
+    _ctrl.forward();
+  }
+
+  void _close() {
+    if (_dismissed || !mounted) return;
+    _dismissed = true;
+    widget.onDismiss();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cleanPage = widget.pageName.trim();
+    final cleanPortfolio = widget.portfolioName.trim();
+    final rawIg = widget.igUsername.trim();
+    final cleanIg = rawIg.isEmpty ? '' : (rawIg.startsWith('@') ? rawIg : '@$rawIg');
+
+    return Material(
+      color: Colors.transparent,
+      child: GestureDetector(
+        onTap: _close,
+        child: AnimatedBuilder(
+          animation: _ctrl,
+          builder: (_, __) {
+            final t = _ctrl.value;
+            final fadeOut = t > 0.88 ? (1.0 - ((t - 0.88) / 0.12)).clamp(0.0, 1.0) : 1.0;
+            final entry = Curves.easeOutBack.transform((t / 0.24).clamp(0.0, 1.0));
+            final textFade = Curves.easeOut.transform(((t - 0.08) / 0.18).clamp(0.0, 1.0));
+            final ring1Scale = 0.45 + Curves.easeOutCubic.transform((t / 0.42).clamp(0.0, 1.0)) * 2.15;
+            final ring1Alpha = (1.0 - (t / 0.44)).clamp(0.0, 0.78);
+            final ring2T = ((t - 0.09) / 0.48).clamp(0.0, 1.0);
+            final ring2Scale = 0.4 + Curves.easeOutCubic.transform(ring2T) * 2.4;
+            final ring2Alpha = (1.0 - ring2T).clamp(0.0, 0.65);
+
+            // Giro 3D de entrada seguido de flotación suave con perspectiva real
+            final spinPhase = (t / 0.30).clamp(0.0, 1.0);
+            final spinEase = Curves.easeOutCubic.transform(spinPhase);
+            final rotY = spinPhase < 1.0
+                ? (1.0 - spinEase) * (-math.pi * 1.15)
+                : math.sin((t - 0.30) * math.pi * 3.0) * 0.14;
+            final rotX = spinPhase < 1.0
+                ? (1.0 - spinEase) * 0.38
+                : math.cos((t - 0.30) * math.pi * 2.6) * 0.08;
+            final floatY = spinPhase < 1.0
+                ? 0.0
+                : math.sin((t - 0.30) * math.pi * 3.2) * -6.0;
+
+            final matrix3D = Matrix4.identity()
+              ..setEntry(3, 2, 0.0016)
+              ..rotateY(rotY)
+              ..rotateX(rotX);
+
+            return Opacity(
+              opacity: fadeOut,
+              child: Container(
+                width: double.infinity,
+                height: double.infinity,
+                decoration: const BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment(-0.22, -0.32),
+                    radius: 1.25,
+                    colors: [
+                      Color(0xF53B0C45),
+                      Color(0xF50F0B1E),
+                      Color(0xFA06060D),
+                    ],
+                  ),
+                ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    // Aura prismática rotatoria estilo apertura Trimix
+                    Transform.rotate(
+                      angle: t * math.pi * 2.2,
+                      child: Container(
+                        width: 310,
+                        height: 310,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: SweepGradient(
+                            colors: [
+                              TrimixColors.pink.withValues(alpha: 0.30),
+                              TrimixColors.violet.withValues(alpha: 0.28),
+                              const Color(0xFF06B6D4).withValues(alpha: 0.26),
+                              const Color(0xFFF59E0B).withValues(alpha: 0.22),
+                              const Color(0xFF10B981).withValues(alpha: 0.24),
+                              TrimixColors.pink.withValues(alpha: 0.30),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    // Halo expansivo 1 (Pink)
+                    if (ring1Alpha > 0.01)
+                      Transform.scale(
+                        scale: ring1Scale,
+                        child: Container(
+                          width: 190,
+                          height: 190,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: TrimixColors.pink.withValues(alpha: ring1Alpha),
+                              width: 2.2,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: TrimixColors.violet.withValues(alpha: ring1Alpha * 0.55),
+                                blurRadius: 42,
+                                spreadRadius: 6,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    // Halo expansivo 2 (Cyan)
+                    if (ring2Alpha > 0.01 && t > 0.09)
+                      Transform.scale(
+                        scale: ring2Scale,
+                        child: Container(
+                          width: 190,
+                          height: 190,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: const Color(0xFF06B6D4).withValues(alpha: ring2Alpha),
+                              width: 1.8,
+                            ),
+                          ),
+                        ),
+                      ),
+                    // Partículas 3D de celebración
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: CustomPaint(
+                          painter: _Celebration3DConfettiPainter(progress: t),
+                        ),
+                      ),
+                    ),
+                    // Núcleo central
+                    SafeArea(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 28),
+                        child: GestureDetector(
+                          onTap: () {},
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Transform.translate(
+                                offset: Offset(0, floatY),
+                                child: Transform.scale(
+                                  scale: 0.5 + 0.5 * entry,
+                                  child: Transform(
+                                    alignment: Alignment.center,
+                                    transform: matrix3D,
+                                    child: Stack(
+                                      clipBehavior: Clip.none,
+                                      children: [
+                                        Container(
+                                          width: 108,
+                                          height: 108,
+                                          padding: const EdgeInsets.all(16),
+                                          decoration: BoxDecoration(
+                                            gradient: const LinearGradient(
+                                              begin: Alignment.topLeft,
+                                              end: Alignment.bottomRight,
+                                              colors: [Color(0xFFFFFFFF), Color(0xFFFDF2F8)],
+                                            ),
+                                            borderRadius: BorderRadius.circular(30),
+                                            border: Border.all(
+                                              color: Colors.white.withValues(alpha: 0.72),
+                                              width: 1.5,
+                                            ),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: TrimixColors.pink.withValues(alpha: 0.52),
+                                                blurRadius: 38,
+                                                offset: const Offset(0, 14),
+                                              ),
+                                              BoxShadow(
+                                                color: const Color(0xFF06B6D4).withValues(alpha: 0.28),
+                                                blurRadius: 24,
+                                                spreadRadius: 2,
+                                              ),
+                                            ],
+                                          ),
+                                          child: Image.asset('assets/logo_trimix.png', fit: BoxFit.contain),
+                                        ),
+                                        Positioned(
+                                          right: -8,
+                                          bottom: -8,
+                                          child: Container(
+                                            width: 38,
+                                            height: 38,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              gradient: const LinearGradient(
+                                                colors: [Color(0xFF10B981), Color(0xFF06B6D4)],
+                                              ),
+                                              border: Border.all(color: const Color(0xFF120C22), width: 3),
+                                              boxShadow: [
+                                                BoxShadow(
+                                                  color: const Color(0xFF10B981).withValues(alpha: 0.55),
+                                                  blurRadius: 16,
+                                                ),
+                                              ],
+                                            ),
+                                            child: const Icon(
+                                              CupertinoIcons.checkmark_alt,
+                                              color: Colors.white,
+                                              size: 20,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 24),
+                              Opacity(
+                                opacity: textFade,
+                                child: Column(
+                                  children: [
+                                    const Text(
+                                      'CONEXIÓN OFICIAL VERIFICADA',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 2.2,
+                                        color: Color(0xFFF472B6),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    const Text(
+                                      '¡Página conectada exitosamente!',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 25,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white,
+                                        letterSpacing: -0.4,
+                                        height: 1.15,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      cleanPage.isNotEmpty
+                                          ? '"$cleanPage" quedó vinculada oficialmente en Trimix y lista para operar.'
+                                          : 'Tu página quedó vinculada oficialmente en Trimix y lista para operar.',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        color: Colors.white.withValues(alpha: 0.82),
+                                        height: 1.42,
+                                      ),
+                                    ),
+                                    if (cleanPage.isNotEmpty || cleanPortfolio.isNotEmpty || cleanIg.isNotEmpty) ...[
+                                      const SizedBox(height: 14),
+                                      Wrap(
+                                        alignment: WrapAlignment.center,
+                                        spacing: 8,
+                                        runSpacing: 8,
+                                        children: [
+                                          if (cleanPage.isNotEmpty) _metaPill('Página: $cleanPage'),
+                                          if (cleanPortfolio.isNotEmpty) _metaPill('Portafolio: $cleanPortfolio'),
+                                          if (cleanIg.isNotEmpty) _metaPill('Instagram: $cleanIg'),
+                                        ],
+                                      ),
+                                    ],
+                                    const SizedBox(height: 18),
+                                    Container(
+                                      width: 164,
+                                      height: 4,
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(alpha: 0.16),
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: FractionallySizedBox(
+                                          widthFactor: t.clamp(0.0, 1.0),
+                                          child: Container(
+                                            decoration: BoxDecoration(
+                                              borderRadius: BorderRadius.circular(999),
+                                              gradient: const LinearGradient(
+                                                colors: [
+                                                  Color(0xFFEC4899),
+                                                  Color(0xFF8B5CF6),
+                                                  Color(0xFF06B6D4),
+                                                  Color(0xFF10B981),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 18),
+                                    GestureDetector(
+                                      onTap: _close,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
+                                        decoration: BoxDecoration(
+                                          gradient: const LinearGradient(
+                                            colors: [
+                                              Color(0xFFF43F5E),
+                                              Color(0xFFEC4899),
+                                              Color(0xFF8B5CF6),
+                                            ],
+                                          ),
+                                          borderRadius: BorderRadius.circular(999),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: TrimixColors.pink.withValues(alpha: 0.45),
+                                              blurRadius: 22,
+                                              offset: const Offset(0, 8),
+                                            ),
+                                          ],
+                                        ),
+                                        child: const Text(
+                                          'Continuar',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 14.5,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _metaPill(String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.13),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.24)),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+class _Celebration3DConfettiPainter extends CustomPainter {
+  final double progress;
+
+  const _Celebration3DConfettiPainter({required this.progress});
+
+  static const _palette = <Color>[
+    Color(0xFFEC4899),
+    Color(0xFF8B5CF6),
+    Color(0xFF06B6D4),
+    Color(0xFFF59E0B),
+    Color(0xFF10B981),
+    Color(0xFFF43F5E),
+    Color(0xFF38BDF8),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width * 0.5, size.height * 0.44);
+    final maxR = math.min(size.width, size.height) * 0.46;
+
+    for (int i = 0; i < 28; i++) {
+      final delay = (i % 7) * 0.028;
+      final localT = ((progress - delay) / 0.72).clamp(0.0, 1.0);
+      if (localT <= 0.0 || localT >= 1.0) continue;
+
+      final ease = Curves.easeOutCubic.transform(localT);
+      final angle = (math.pi * 2 * i) / 28 + (i % 3) * 0.13;
+      final dist = maxR * (0.42 + (i % 5) * 0.16) * ease;
+      final gravity = localT * localT * 36.0;
+      final dx = center.dx + math.cos(angle) * dist;
+      final dy = center.dy + math.sin(angle) * dist * 0.88 + gravity - 16.0;
+
+      // Escala de profundidad 3D simulada y rotación de cinta
+      final zSpin = math.cos(localT * math.pi * (2.6 + (i % 3)));
+      final alpha = localT < 0.18
+          ? (localT / 0.18)
+          : (localT > 0.72 ? (1.0 - (localT - 0.72) / 0.28) : 1.0);
+
+      final color = _palette[i % _palette.length].withValues(alpha: alpha.clamp(0.0, 0.95));
+      final paint = Paint()
+        ..color = color
+        ..style = PaintingStyle.fill;
+
+      canvas.save();
+      canvas.translate(dx, dy);
+      canvas.rotate(angle + localT * (i.isEven ? 4.2 : -3.8));
+      canvas.scale(1.0, (0.35 + 0.65 * zSpin.abs()));
+
+      final w = 6.5 + (i % 4) * 2.6;
+      final h = i % 3 == 0 ? w * 1.9 : w;
+      if (i % 2 == 0) {
+        canvas.drawCircle(Offset.zero, w * 0.48, paint);
+      } else {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromCenter(center: Offset.zero, width: w, height: h),
+            const Radius.circular(2.5),
+          ),
+          paint,
+        );
+      }
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _Celebration3DConfettiPainter oldDelegate) =>
+      oldDelegate.progress != progress;
 }

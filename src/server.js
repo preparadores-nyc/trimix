@@ -16,6 +16,7 @@ const {
   bindBrandToMetaPage,
   getBrandCredentialSummary,
   getDecryptedBrandCredentials,
+  dedupeMetaPages,
   clearSessionCookies
 } = require('./vault/cryptoVault');
 const socialOAuth = require('./oauth/socialOAuth');
@@ -26,6 +27,7 @@ const {
   buildFactoryDefaultsSnapshot,
   buildResetPatchForTab,
   listBrands,
+  deduplicateOwnerBrands,
   getBrand,
   upsertBrand,
   deleteBrand,
@@ -157,7 +159,7 @@ function readMobileAppVersion() {
       if (m) return m[1].trim();
     }
   } catch {}
-  return '3.12.0';
+  return '3.13.0';
 }
 const MOBILE_APP_VERSION = readMobileAppVersion();
 
@@ -1167,11 +1169,16 @@ function sanitizeBrandForClient(b, includeOwnerHandles = false) {
   const docs = Array.isArray(b.businessDocs)
     ? b.businessDocs.map(({ storedPath, ...rest }) => rest)
     : [];
+  const credentials = getBrandCredentialSummary(b.id, { includeOwnerHandles });
+  const hydratedMetaPageId = String(b.metaPageId || credentials?.facebook?.oauthPageId || '').trim();
+  const hydratedPortfolio = String(b.metaPortfolioName || credentials?.facebook?.oauthPortfolioName || '').trim();
   return {
     ...b,
+    metaPageId: hydratedMetaPageId,
+    metaPortfolioName: hydratedPortfolio,
     businessDocs: docs,
     calendar: buildProductCalendar(b, 30),
-    credentials: getBrandCredentialSummary(b.id, { includeOwnerHandles })
+    credentials
   };
 }
 
@@ -1338,16 +1345,19 @@ app.post('/api/brands/:brandId/oauth/sync-pages', (req, res) => {
     if (!srcBrand) return res.status(404).json({ ok: false, error: 'Marca origen no encontrada' });
     const decrypted = getDecryptedBrandCredentials(srcBrand.id);
     const oFb = decrypted?.oauth?.facebook;
-    const pages = Array.isArray(oFb?.pages) ? oFb.pages : [];
+    const pages = dedupeMetaPages(Array.isArray(oFb?.pages) ? oFb.pages : []);
     if (!pages.length) {
       return res.status(400).json({ ok: false, error: 'No hay pÃ¡ginas de Facebook detectadas para importar.' });
     }
 
     const createdOrUpdated = [];
-    const existingBrands = listBrands(actor.ownerId);
+    const seenPageIds = new Set();
 
     for (const p of pages) {
-      const pid = String(p.id);
+      const pid = String(p.id).trim();
+      if (!pid || seenPageIds.has(pid)) continue;
+      seenPageIds.add(pid);
+      const existingBrands = listBrands(actor.ownerId);
       const existingMatch = existingBrands.find((b) => {
         if (b.metaPageId && String(b.metaPageId) === pid) return true;
         const c = getBrandCredentialSummary(b.id, { includeOwnerHandles: true });
@@ -1384,6 +1394,7 @@ app.post('/api/brands/:brandId/oauth/sync-pages', (req, res) => {
       syncBrandIdentityFromMetaOAuth(targetBrand.id, actor.ownerId, { forceRename: false, triggerAutoAnalyze: true });
     }
 
+    deduplicateOwnerBrands(actor.ownerId);
     const refreshed = listBrands(actor.ownerId).map((b) => sanitizeBrandForClient(b, !actor.isGuest));
     res.json({ ok: true, synced: createdOrUpdated, brands: refreshed });
   } catch (err) {
@@ -2392,16 +2403,26 @@ app.get('/api/oauth/:platform/callback', async (req, res) => {
         }
       }
       syncBrandIdentityFromMetaOAuth(out.brandId, null, { forceRename: false, triggerAutoAnalyze: true });
+      if (existingBrand?.ownerId) {
+        deduplicateOwnerBrands(existingBrand.ownerId);
+      }
     }
+    const postSummary = out?.brandId ? getBrandCredentialSummary(out.brandId, { includeOwnerHandles: true }) : out.summary;
+    const connectedPageName = String(postSummary?.facebook?.oauthPageName || out.accountLabel || out.platform || '').trim();
+    const connectedPortfolioName = String(postSummary?.facebook?.oauthPortfolioName || '').trim();
+    const connectedIgUsername = String(postSummary?.instagram?.oauthUsername || '').trim();
     const safePayload = JSON.stringify({
       type: 'trimix_oauth_done',
       ok: true,
       platform: out.platform,
       brandId: out.brandId,
-      accountLabel: out.accountLabel,
-      summary: out.summary
+      accountLabel: connectedPageName || out.accountLabel,
+      pageName: connectedPageName,
+      portfolioName: connectedPortfolioName,
+      igUsername: connectedIgUsername,
+      summary: postSummary || out.summary
     }).replace(/</g, '\\u003c');
-    const deepLink = `trimix://oauth?ok=1&platform=${encodeURIComponent(out.platform)}&label=${encodeURIComponent(out.accountLabel || '')}`;
+    const deepLink = `trimix://oauth?ok=1&platform=${encodeURIComponent(out.platform)}&label=${encodeURIComponent(connectedPageName || out.accountLabel || '')}&portfolio=${encodeURIComponent(connectedPortfolioName)}`;
     const safeLabel = String(out.accountLabel || out.platform).replace(/</g, '&lt;');
     return res.send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Trimix Conectado</title>

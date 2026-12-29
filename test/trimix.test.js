@@ -2842,3 +2842,86 @@ test('v3.12.0: Tema y calendario (7/14/30-day views), day-preview multimedia end
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('v3.13.0: Portfolio org-chart, 3D celebration overlay, and strict deduplication of connected pages/accounts', async () => {
+  const { dedupeMetaPages, saveBrandOAuth, getBrandCredentialSummary, clearBrandOAuth } = require('../src/vault/cryptoVault');
+  const { upsertBrand, listBrands, deduplicateOwnerBrands, deleteBrand } = require('../src/jobs/scheduler');
+
+  // 1) dedupeMetaPages merges duplicate Meta page IDs keeping richest portfolio & IG metadata
+  const deduped = dedupeMetaPages([
+    { id: '998877', name: 'Tienda Norte', accessToken: 'tok_a', tasks: ['CREATE_CONTENT'] },
+    { id: '998877', name: 'Tienda Norte', portfolioId: 'biz_1', portfolioName: 'Grupo Tsunami SpA', igAccountId: 'ig_1', igUsername: '@tiendanorte', tasks: ['MANAGE'] },
+    { id: '112233', name: 'Café Sur', portfolioId: 'biz_1', portfolioName: 'Grupo Tsunami SpA', accessToken: 'tok_b', tasks: ['CREATE_CONTENT'] }
+  ]);
+  assert.equal(deduped.length, 2, 'Duplicate Meta page IDs must be deduplicated');
+  const merged = deduped.find((p) => p.id === '998877');
+  assert.equal(merged.portfolioName, 'Grupo Tsunami SpA');
+  assert.equal(merged.igUsername, '@tiendanorte');
+  assert.equal(merged.accessToken, 'tok_a');
+
+  // 2) Owner with duplicate workspaces sharing same metaPageId gets automatically deduplicated preserving richest config
+  const reg = registerUser({ name: 'V313 Tester', email: `v313_${Date.now()}@trimix.cl`, password: 'Password123!' });
+  const ownerId = reg.user.id;
+  activatePlanForUser(ownerId, 'pro', { paymentRef: `REF-V313-${Date.now()}`, billingType: 'subscription', autoRenew: true, amountClp: 34990 });
+  try {
+    const b1 = upsertBrand({
+      id: `v313-rich-${Date.now()}`,
+      name: 'Marca Tsunami',
+      metaPageId: 'pg_dup_313',
+      metaPortfolioName: 'Tsunami SpA',
+      logoCustom: true,
+      logoUrl: '/api/logos/custom-313.png',
+      products: [{ id: 'p1', name: 'Servicio Pro', price: '$19.990' }]
+    }, ownerId);
+    const b2 = upsertBrand({
+      id: `v313-dup-${Date.now()}`,
+      name: 'Marca Tsunami',
+      metaPageId: 'pg_dup_313'
+    }, ownerId);
+
+    saveBrandOAuth(b2.id, 'facebook', {
+      userId: 'u_313',
+      userName: 'Admin 313',
+      userAccessToken: 'utok_313',
+      pageId: 'pg_dup_313',
+      pageName: 'Marca Tsunami',
+      portfolioId: 'biz_tsunami',
+      portfolioName: 'Tsunami SpA',
+      pageAccessToken: 'ptok_313',
+      pages: [
+        { id: 'pg_dup_313', name: 'Marca Tsunami', portfolioName: 'Tsunami SpA', accessToken: 'ptok_313', tasks: ['MANAGE'] },
+        { id: 'pg_dup_313', name: 'Marca Tsunami', portfolioName: 'Tsunami SpA', igAccountId: 'ig_313', igUsername: '@marcatsunami', tasks: ['CREATE_CONTENT'] }
+      ]
+    });
+
+    const dedupeRes = deduplicateOwnerBrands(ownerId);
+    assert.ok(dedupeRes.removedIds.includes(b2.id), 'Duplicate lower-richness workspace must be removed');
+    const mine = listBrands(ownerId);
+    assert.equal(mine.filter((b) => b.metaPageId === 'pg_dup_313').length, 1, 'Only 1 workspace per metaPageId may remain');
+    assert.equal(mine.some((b) => b.name === 'Tu Marca Aquí'), false, 'Blank placeholder brand must be cleaned once a real Meta page is connected');
+    const kept = mine.find((b) => b.id === b1.id);
+    assert.ok(kept, 'Richer workspace must be preserved');
+    assert.equal(kept.logoCustom, true);
+    const keptCreds = getBrandCredentialSummary(kept.id, { includeOwnerHandles: true });
+    assert.equal(keptCreds.facebook.oauthConnected, true, 'OAuth credentials from duplicate must be transferred to preserved workspace');
+    assert.equal(keptCreds.facebook.oauthPages.length, 1, 'Vault oauthPages must be deduplicated');
+    assert.equal(keptCreds.facebook.oauthPages[0].portfolioName, 'Tsunami SpA');
+    clearBrandOAuth(kept.id, 'all');
+  } finally {
+    deleteUserAccount(ownerId);
+  }
+
+  // 3) Website & Flutter UI checks for org-chart by Business Portfolio and 3D celebration overlay
+  const html = fs.readFileSync(path.join(__dirname, '..', 'docs', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'docs', 'styles.css'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '..', 'docs', 'app.js'), 'utf8');
+  const connectDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'screens', 'step_connect_view.dart'), 'utf8');
+  const uiDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'widgets', 'trimix_ui.dart'), 'utf8');
+
+  assert.ok(html.includes('id="connectCelebrationOverlay"'), 'Web must include 3D page connected celebration overlay');
+  assert.ok(html.includes('¡Página conectada exitosamente!'), 'Web celebration must state page connected successfully');
+  assert.ok(css.includes('.org-portfolio-trunk') && css.includes('.trimix-celebration-overlay'), 'CSS must style corporate org-chart and 3D celebration');
+  assert.ok(js.includes('groupByBusinessPortfolio') && js.includes('showPageConnectedCelebration'), 'Web JS must group by portfolio and trigger 3D celebration');
+  assert.ok(connectDart.includes('_buildPortfolioOrgTree') && connectDart.includes('showTrimixPageConnectedCelebration'), 'Flutter StepConnectView must render portfolio org-chart and trigger 3D celebration');
+  assert.ok(uiDart.includes('TrimixPageConnectedCelebrationOverlay') && uiDart.includes('¡Página conectada exitosamente!'), 'Flutter UI must include 3D celebration overlay');
+});

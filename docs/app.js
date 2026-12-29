@@ -520,6 +520,115 @@ function sourceLabelSpanish(src) {
   return 'Auto';
 }
 
+function resolvePortfolioGroupName(rawName) {
+  const clean = String(rawName || '').trim();
+  return clean || 'Páginas independientes';
+}
+
+function groupByBusinessPortfolio(items = [], getPortfolio) {
+  const map = new Map();
+  for (const item of items) {
+    const raw = String(getPortfolio(item) || '').trim();
+    const isStandalone = !raw;
+    const key = isStandalone ? '__standalone__' : raw.toLowerCase();
+    if (!map.has(key)) {
+      map.set(key, {
+        name: resolvePortfolioGroupName(raw),
+        isStandalone,
+        items: []
+      });
+    }
+    map.get(key).items.push(item);
+  }
+  return Array.from(map.values()).sort((a, b) => {
+    if (a.isStandalone !== b.isStandalone) return a.isStandalone ? 1 : -1;
+    return a.name.localeCompare(b.name, 'es');
+  });
+}
+
+const PORTFOLIO_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M3 12h18"/></svg>';
+const STANDALONE_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>';
+
+let celebrationTimerId = null;
+let lastCelebrationKey = '';
+let lastCelebrationAt = 0;
+
+function hidePageConnectedCelebration() {
+  const overlay = $('connectCelebrationOverlay');
+  if (!overlay) return;
+  overlay.classList.remove('show');
+  overlay.setAttribute('aria-hidden', 'true');
+  if (celebrationTimerId) {
+    clearTimeout(celebrationTimerId);
+    celebrationTimerId = null;
+  }
+}
+
+function showPageConnectedCelebration({ pageName = '', portfolioName = '', igUsername = '' } = {}) {
+  const overlay = $('connectCelebrationOverlay');
+  if (!overlay) return;
+  const dedupeKey = `${String(pageName || '').trim().toLowerCase()}|${String(portfolioName || '').trim().toLowerCase()}`;
+  const now = Date.now();
+  if (dedupeKey && dedupeKey === lastCelebrationKey && now - lastCelebrationAt < 1800) {
+    return;
+  }
+  lastCelebrationKey = dedupeKey;
+  lastCelebrationAt = now;
+
+  if ($('tcTitle')) {
+    $('tcTitle').textContent = '¡Página conectada exitosamente!';
+  }
+  if ($('tcSubtitle')) {
+    $('tcSubtitle').textContent = pageName
+      ? `"${pageName}" quedó vinculada oficialmente en Trimix y lista para operar.`
+      : 'Tu página quedó vinculada oficialmente en Trimix y lista para operar.';
+  }
+  if ($('tcMetaPills')) {
+    const pills = [];
+    if (pageName) pills.push(`<span class="tc-meta-pill">Página: ${escHtml(pageName)}</span>`);
+    if (portfolioName) pills.push(`<span class="tc-meta-pill">Portafolio: ${escHtml(portfolioName)}</span>`);
+    if (igUsername) pills.push(`<span class="tc-meta-pill">Instagram: ${escHtml(igUsername.startsWith('@') ? igUsername : `@${igUsername}`)}</span>`);
+    $('tcMetaPills').innerHTML = pills.join('');
+  }
+
+  const stage = $('tcConfettiStage');
+  if (stage) {
+    const colors = ['#ec4899', '#8b5cf6', '#06b6d4', '#f59e0b', '#10b981', '#f43f5e', '#38bdf8'];
+    const particles = [];
+    for (let i = 0; i < 24; i++) {
+      const angle = (Math.PI * 2 * i) / 24 + (i % 3) * 0.14;
+      const dist = 135 + (i % 4) * 58;
+      const tx = Math.round(Math.cos(angle) * dist);
+      const ty = Math.round(Math.sin(angle) * dist * 0.85 - 24);
+      const tz = Math.round((i % 2 === 0 ? 1 : -1) * (60 + (i % 3) * 45));
+      const sz = 7 + (i % 4) * 3;
+      const sh = i % 3 === 0 ? sz * 1.9 : sz;
+      const rad = i % 2 === 0 ? '999px' : '3px';
+      const col = colors[i % colors.length];
+      const del = `${((i % 6) * 0.055).toFixed(3)}s`;
+      const dur = `${(1.75 + (i % 4) * 0.32).toFixed(2)}s`;
+      particles.push(
+        `<span class="tc-particle" style="--tx:${tx}px;--ty:${ty}px;--tz:${tz}px;--sz:${sz}px;--sh:${sh}px;--rad:${rad};--col:${col};--del:${del};--dur:${dur};--rx:${240 + i * 25}deg;--ry:${300 + i * 22}deg;--rz:${120 + i * 18}deg;"></span>`
+      );
+    }
+    stage.innerHTML = particles.join('');
+  }
+
+  // Reiniciar animaciones si ya estaba visible
+  overlay.classList.remove('show');
+  void overlay.offsetWidth;
+  overlay.classList.add('show');
+  overlay.setAttribute('aria-hidden', 'false');
+
+  if (celebrationTimerId) clearTimeout(celebrationTimerId);
+  celebrationTimerId = setTimeout(hidePageConnectedCelebration, 3900);
+}
+
+$('btnCloseCelebration')?.addEventListener('click', hidePageConnectedCelebration);
+$('connectCelebrationOverlay')?.addEventListener('click', (evt) => {
+  if (evt.target === $('connectCelebrationOverlay')) hidePageConnectedCelebration();
+});
+
 // =========================================================================
 // RENDERERS POR PASO
 // =========================================================================
@@ -532,40 +641,75 @@ function renderMultiPagesPanel() {
     $('btnSyncAllMetaPages').style.display = oauthPagesCount > 1 ? 'inline-flex' : 'none';
   }
 
-  list.innerHTML = brands.map((b) => {
-    const isAct = b.id === activeBrandId;
-    const c = b.credentials || {};
-    const fbName = c.facebook?.oauthPageName || b.name || 'Sin nombre';
-    const igHandle = c.instagram?.oauthUsername || '';
-    const statusBadge = c.facebook?.oauthConnected && c.instagram?.oauthConnected
-      ? '<span class="badge ok">Facebook + Instagram</span>'
-      : c.facebook?.oauthConnected
-        ? '<span class="badge warn">Solo Facebook</span>'
-        : '<span class="badge">Pendiente de conexión</span>';
-    const prodsCount = Array.isArray(b.products) ? b.products.length : 0;
-    const docsCount = Array.isArray(b.businessDocs) ? b.businessDocs.length : 0;
-    const schedTxt = b.schedule?.enabled ? `Auto ${b.schedule.time || '11:00'}` : 'Manual';
-    const logoSrc = resolveLogoSrc(b);
+  // Defensa extra contra duplicados por id o metaPageId en la vista
+  const seenKeys = new Set();
+  const uniqueBrands = [];
+  for (const b of brands) {
+    const pid = String(b.metaPageId || b.credentials?.facebook?.oauthPageId || '').trim();
+    const k = pid ? `meta:${pid}` : `id:${b.id}`;
+    if (seenKeys.has(k)) continue;
+    seenKeys.add(k);
+    uniqueBrands.push(b);
+  }
 
-    return `
-      <div class="page-row ${isAct ? 'active' : ''}">
-        <div class="page-row-brand-wrap">
-          <img src="${escHtml(logoSrc)}" alt="${escHtml(fbName)}" class="page-row-logo" />
-          <div class="page-row-info">
-            <strong>${escHtml(fbName)}</strong>
-            <span>${igHandle ? `${escHtml(igHandle)} · ` : ''}${prodsCount} productos${docsCount ? ` · ${docsCount} PDF` : ''} · ${escHtml(schedTxt)}</span>
+  const portfolioGroups = groupByBusinessPortfolio(
+    uniqueBrands,
+    (b) => b.metaPortfolioName || b.credentials?.facebook?.oauthPortfolioName || ''
+  );
+
+  list.innerHTML = `<div class="org-portfolio-stack">${portfolioGroups.map((grp) => {
+    const countLabel = grp.items.length === 1 ? '1 página' : `${grp.items.length} páginas`;
+    const childrenHtml = grp.items.map((b) => {
+      const isAct = b.id === activeBrandId;
+      const c = b.credentials || {};
+      const fbName = c.facebook?.oauthPageName || b.name || 'Sin nombre';
+      const igHandle = c.instagram?.oauthUsername || '';
+      const statusBadge = c.facebook?.oauthConnected && c.instagram?.oauthConnected
+        ? '<span class="badge ok">Facebook + Instagram</span>'
+        : c.facebook?.oauthConnected
+          ? '<span class="badge warn">Solo Facebook</span>'
+          : '<span class="badge">Pendiente de conexión</span>';
+      const prodsCount = Array.isArray(b.products) ? b.products.length : 0;
+      const docsCount = Array.isArray(b.businessDocs) ? b.businessDocs.length : 0;
+      const schedTxt = b.schedule?.enabled ? `Auto ${b.schedule.time || '11:00'}` : 'Manual';
+      const logoSrc = resolveLogoSrc(b);
+
+      return `
+        <div class="org-portfolio-leaf ${isAct ? 'is-active' : ''}">
+          <div class="page-row ${isAct ? 'active' : ''}">
+            <div class="page-row-brand-wrap">
+              <img src="${escHtml(logoSrc)}" alt="${escHtml(fbName)}" class="page-row-logo" />
+              <div class="page-row-info">
+                <strong>${escHtml(fbName)}</strong>
+                <span>${igHandle ? `${escHtml(igHandle)} · ` : ''}${prodsCount} productos${docsCount ? ` · ${docsCount} PDF` : ''} · ${escHtml(schedTxt)}</span>
+              </div>
+            </div>
+            <div class="inline-actions">
+              ${statusBadge}
+              <button type="button" class="${isAct ? 'btn-primary' : 'btn-subtle'} btn-sm" data-mp-select="${escHtml(b.id)}">
+                ${isAct ? 'Trabajando aquí' : 'Abrir página'}
+              </button>
+              ${uniqueBrands.length > 1 ? `<button type="button" class="text-btn danger" data-mp-delete="${escHtml(b.id)}" title="Eliminar esta página">✕</button>` : ''}
+            </div>
           </div>
         </div>
-        <div class="inline-actions">
-          ${statusBadge}
-          <button type="button" class="${isAct ? 'btn-primary' : 'btn-subtle'} btn-sm" data-mp-select="${escHtml(b.id)}">
-            ${isAct ? 'Trabajando aquí' : 'Abrir página'}
-          </button>
-          ${brands.length > 1 ? `<button type="button" class="text-btn danger" data-mp-delete="${escHtml(b.id)}" title="Eliminar esta página">✕</button>` : ''}
+      `;
+    }).join('');
+
+    return `
+      <div class="org-portfolio-branch">
+        <div class="org-portfolio-root ${grp.isStandalone ? 'is-standalone' : ''}">
+          <span class="org-portfolio-icon">${grp.isStandalone ? STANDALONE_ICON_SVG : PORTFOLIO_ICON_SVG}</span>
+          <div class="org-portfolio-heading">
+            <span class="org-portfolio-kicker">${grp.isStandalone ? 'Espacio independiente' : 'Portafolio comercial'}</span>
+            <strong class="org-portfolio-name">${escHtml(grp.name)}</strong>
+          </div>
+          <span class="org-portfolio-count">${escHtml(countLabel)}</span>
         </div>
+        <div class="org-portfolio-trunk">${childrenHtml}</div>
       </div>
     `;
-  }).join('');
+  }).join('')}</div>`;
 
   list.querySelectorAll('[data-mp-select]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2930,32 +3074,59 @@ async function refreshSessionAndBrands() {
             : `Cuenta Facebook conectada (${c.facebook?.oauthUserName || 'Usuario'}) · 0 páginas`;
         }
         if ($('metaPagesList')) {
-          if (!pages.length) {
+          const seenPg = new Set();
+          const uniquePages = pages.filter((p) => {
+            const pid = String(p?.id || '').trim();
+            if (!pid || seenPg.has(pid)) return false;
+            seenPg.add(pid);
+            return true;
+          });
+          if (!uniquePages.length) {
             $('metaPagesList').innerHTML = '<p class="muted-sub">Esta cuenta no administra una Página de Facebook. Crea una Página de negocio para habilitar la publicación.</p>';
           } else {
-            $('metaPagesList').innerHTML = pages.map((p) => {
-              const selected = p.id === c.facebook?.oauthPageId;
-              const badge = p.statusCode === 'ready_both'
-                ? '<span class="badge ok">Facebook + Instagram</span>'
-                : p.statusCode === 'fb_only'
-                  ? '<span class="badge warn">Solo Facebook</span>'
-                  : '<span class="badge err">Sin permiso</span>';
-              const subParts = [];
-              if (p.portfolioName) subParts.push(`Portafolio: ${p.portfolioName}`);
-              subParts.push(p.igUsername ? p.igUsername : 'Sin Instagram vinculado');
-              return `
-                <button type="button" class="meta-page-btn ${selected ? 'selected' : ''}" data-page-id="${escHtml(p.id)}">
-                  <div>
-                    <strong style="font-size:13.5px;color:var(--ink);">${escHtml(p.name)}</strong>
-                    <div class="muted-sub" style="font-size:12px;">${escHtml(subParts.join(' · '))}</div>
+            const metaGroups = groupByBusinessPortfolio(uniquePages, (p) => p.portfolioName || '');
+            $('metaPagesList').innerHTML = `<div class="org-portfolio-stack">${metaGroups.map((grp) => {
+              const countLabel = grp.items.length === 1 ? '1 página' : `${grp.items.length} páginas`;
+              const leavesHtml = grp.items.map((p) => {
+                const selected = p.id === c.facebook?.oauthPageId;
+                const badge = p.statusCode === 'ready_both'
+                  ? '<span class="badge ok">Facebook + Instagram</span>'
+                  : p.statusCode === 'fb_only'
+                    ? '<span class="badge warn">Solo Facebook</span>'
+                    : '<span class="badge err">Sin permiso</span>';
+                const igLabel = p.igUsername ? p.igUsername : 'Sin Instagram vinculado';
+                return `
+                  <div class="org-portfolio-leaf ${selected ? 'is-active' : ''}">
+                    <button type="button" class="meta-page-btn ${selected ? 'selected' : ''}" data-page-id="${escHtml(p.id)}" data-page-name="${escHtml(p.name || '')}" data-portfolio-name="${escHtml(p.portfolioName || '')}" data-ig-username="${escHtml(p.igUsername || '')}">
+                      <div>
+                        <strong style="font-size:13.5px;color:var(--ink);">${escHtml(p.name)}</strong>
+                        <div class="muted-sub" style="font-size:12px;">${escHtml(igLabel)}</div>
+                      </div>
+                      ${badge}
+                    </button>
                   </div>
-                  ${badge}
-                </button>
+                `;
+              }).join('');
+              return `
+                <div class="org-portfolio-branch">
+                  <div class="org-portfolio-root ${grp.isStandalone ? 'is-standalone' : ''}">
+                    <span class="org-portfolio-icon">${grp.isStandalone ? STANDALONE_ICON_SVG : PORTFOLIO_ICON_SVG}</span>
+                    <div class="org-portfolio-heading">
+                      <span class="org-portfolio-kicker">${grp.isStandalone ? 'Sin portafolio asignado' : 'Portafolio comercial'}</span>
+                      <strong class="org-portfolio-name">${escHtml(grp.name)}</strong>
+                    </div>
+                    <span class="org-portfolio-count">${escHtml(countLabel)}</span>
+                  </div>
+                  <div class="org-portfolio-trunk">${leavesHtml}</div>
+                </div>
               `;
-            }).join('');
+            }).join('')}</div>`;
             $('metaPagesList').querySelectorAll('.meta-page-btn').forEach((btn) => {
               btn.addEventListener('click', async () => {
                 const pageId = btn.dataset.pageId;
+                const pageName = btn.dataset.pageName || '';
+                const portfolioName = btn.dataset.portfolioName || '';
+                const igUsername = btn.dataset.igUsername || '';
                 if (!pageId || !activeBrandId) return;
                 if ($('credsMsg')) $('credsMsg').textContent = 'Cambiando al espacio independiente de esta página y sincronizando su información...';
                 try {
@@ -2966,10 +3137,18 @@ async function refreshSessionAndBrands() {
                   } else {
                     await refreshSessionAndBrands();
                   }
+                  const connectedName = res?.brand?.credentials?.facebook?.oauthPageName || res?.brand?.name || pageName;
+                  const connectedPortfolio = res?.brand?.metaPortfolioName || res?.brand?.credentials?.facebook?.oauthPortfolioName || portfolioName;
+                  const connectedIg = res?.brand?.credentials?.instagram?.oauthUsername || igUsername;
+                  showPageConnectedCelebration({
+                    pageName: connectedName,
+                    portfolioName: connectedPortfolio,
+                    igUsername: connectedIg
+                  });
                   if ($('credsMsg')) {
                     $('credsMsg').textContent = res?.createdWorkspace
-                      ? `Espacio independiente creado para "${res.brand?.name || 'tu página'}". Su configuración no se mezcla con tus otras páginas.`
-                      : `Trabajando ahora en "${res.brand?.name || 'tu página'}" con su propia configuración separada.`;
+                      ? `Espacio independiente creado para "${connectedName || 'tu página'}". Su configuración no se mezcla con tus otras páginas.`
+                      : `Trabajando ahora en "${connectedName || 'tu página'}" con su propia configuración separada.`;
                   }
                   setTimeout(() => { refreshSessionAndBrands().catch(() => {}); }, 4500);
                 } catch (err) {
@@ -3520,7 +3699,15 @@ function startOfficialOAuthPopup(platform) {
 async function handleOAuthDonePayload(data) {
   if (!data || data.type !== 'trimix_oauth_done') return;
   if (data.ok) {
-    $('credsMsg').textContent = `${data.accountLabel || data.platform} conectado. Leyendo perfil y productos de tu página...`;
+    const label = data.pageName || data.accountLabel || data.platform || 'Tu página';
+    const portfolio = data.portfolioName || data.summary?.facebook?.oauthPortfolioName || '';
+    const igUser = data.igUsername || data.summary?.instagram?.oauthUsername || '';
+    $('credsMsg').textContent = `${label} conectado. Leyendo perfil y productos de tu página...`;
+    showPageConnectedCelebration({
+      pageName: label,
+      portfolioName: portfolio,
+      igUsername: igUser
+    });
     await refreshSessionAndBrands();
     setTimeout(() => { refreshSessionAndBrands().catch(() => {}); }, 4500);
   } else {

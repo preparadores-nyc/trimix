@@ -174,6 +174,39 @@ function saveBrandCredentials(brandId, patch = {}) {
   return getBrandCredentialSummary(brandId);
 }
 
+function dedupeMetaPages(rawPages = []) {
+  if (!Array.isArray(rawPages)) return [];
+  const byId = new Map();
+  for (const raw of rawPages) {
+    if (!raw || typeof raw !== 'object') continue;
+    const id = String(raw.id || '').trim();
+    if (!id) continue;
+    const prev = byId.get(id);
+    if (!prev) {
+      byId.set(id, { ...raw, id });
+    } else {
+      const mergedTasks = Array.from(new Set([
+        ...(Array.isArray(prev.tasks) ? prev.tasks : []),
+        ...(Array.isArray(raw.tasks) ? raw.tasks : [])
+      ]));
+      byId.set(id, {
+        ...prev,
+        ...raw,
+        id,
+        name: String(raw.name || prev.name || 'Página sin nombre'),
+        portfolioId: String(raw.portfolioId || prev.portfolioId || ''),
+        portfolioName: String(raw.portfolioName || prev.portfolioName || ''),
+        accessToken: String(raw.accessToken || prev.accessToken || ''),
+        igAccountId: String(raw.igAccountId || prev.igAccountId || ''),
+        igUsername: String(raw.igUsername || prev.igUsername || ''),
+        tasks: mergedTasks,
+        canCreateContent: Boolean(prev.canCreateContent || raw.canCreateContent || raw.accessToken || prev.accessToken)
+      });
+    }
+  }
+  return Array.from(byId.values());
+}
+
 /**
  * Guarda o actualiza tokens OAuth oficiales cifrados con AES-256-GCM.
  */
@@ -188,15 +221,53 @@ function saveBrandOAuth(brandId, platform, oauthData = {}) {
   if (oauthData === null) {
     delete cur.oauth[cleanPlat];
   } else {
-    cur.oauth[cleanPlat] = {
+    const nextData = {
       ...(cur.oauth[cleanPlat] || {}),
       ...oauthData,
       updatedAt: new Date().toISOString()
     };
+    if (cleanPlat === 'facebook' && Array.isArray(nextData.pages)) {
+      nextData.pages = dedupeMetaPages(nextData.pages);
+    }
+    cur.oauth[cleanPlat] = nextData;
   }
   vault[brandId] = cur;
   writeVaultRaw(vault);
   return getBrandCredentialSummary(brandId, { includeOwnerHandles: true });
+}
+
+function mergeBrandVaultEntry(targetBrandId, sourceBrandId) {
+  if (!targetBrandId || !sourceBrandId || targetBrandId === sourceBrandId) return;
+  const vault = readVaultRaw();
+  const src = vault[sourceBrandId];
+  if (!src) return;
+  const dst = vault[targetBrandId] || { facebook: {}, instagram: {}, tiktok: {}, oauth: {} };
+  dst.oauth = dst.oauth || {};
+  const srcOAuth = src.oauth || {};
+  if (!dst.oauth.facebook?.pageAccessToken && srcOAuth.facebook?.pageAccessToken) {
+    dst.oauth.facebook = {
+      ...srcOAuth.facebook,
+      pages: dedupeMetaPages([
+        ...(Array.isArray(dst.oauth.facebook?.pages) ? dst.oauth.facebook.pages : []),
+        ...(Array.isArray(srcOAuth.facebook?.pages) ? srcOAuth.facebook.pages : [])
+      ])
+    };
+  } else if (dst.oauth.facebook && Array.isArray(srcOAuth.facebook?.pages) && srcOAuth.facebook.pages.length) {
+    dst.oauth.facebook.pages = dedupeMetaPages([
+      ...(Array.isArray(dst.oauth.facebook.pages) ? dst.oauth.facebook.pages : []),
+      ...srcOAuth.facebook.pages
+    ]);
+    if (!dst.oauth.facebook.portfolioName && srcOAuth.facebook.portfolioName) {
+      dst.oauth.facebook.portfolioName = srcOAuth.facebook.portfolioName;
+      dst.oauth.facebook.portfolioId = srcOAuth.facebook.portfolioId || '';
+    }
+  }
+  if (!dst.oauth.instagram?.accessToken && srcOAuth.instagram?.accessToken) {
+    dst.oauth.instagram = { ...srcOAuth.instagram };
+  }
+  vault[targetBrandId] = dst;
+  delete vault[sourceBrandId];
+  writeVaultRaw(vault);
 }
 
 function clearBrandOAuth(brandId, platform = 'all') {
@@ -288,7 +359,7 @@ function bindBrandToMetaPage(targetBrandId, { sourceOAuthFb, chosenPage, allPage
     throw new Error('Datos insuficientes para vincular la página de Facebook.');
   }
   const info = classifyMetaPage(chosenPage);
-  const fullPages = Array.isArray(allPages) && allPages.length ? allPages : [chosenPage];
+  const fullPages = dedupeMetaPages(Array.isArray(allPages) && allPages.length ? [...allPages, chosenPage] : [chosenPage]);
 
   saveBrandOAuth(targetBrandId, 'facebook', {
     userId: sourceOAuthFb.userId || '',
@@ -330,7 +401,7 @@ function evaluateMetaCompatibility(cur, brandId) {
   const oFb = cur?.oauth?.facebook || {};
   const oIg = cur?.oauth?.instagram || {};
 
-  const classifiedPages = Array.isArray(oFb.pages) ? oFb.pages.map(classifyMetaPage) : [];
+  const classifiedPages = dedupeMetaPages(oFb.pages).map(classifyMetaPage);
   const selectedPage = classifiedPages.find((p) => p.id === oFb.pageId) || null;
   const fbUserConnected = Boolean(oFb.userAccessToken || oFb.pageAccessToken || oFb.accessToken);
   const fbNoPages = Boolean(oFb.userAccessToken) && classifiedPages.length === 0;
@@ -424,7 +495,7 @@ function getBrandCredentialSummary(brandId, opts = {}) {
   const igHasOwnPass = Boolean(ig.password);
   const tkHasPass = Boolean(tk.password);
 
-  const classifiedPages = Array.isArray(oFb.pages) ? oFb.pages.map(classifyMetaPage) : [];
+  const classifiedPages = dedupeMetaPages(oFb.pages).map(classifyMetaPage);
   const fbUserConnected = Boolean(oFb.userAccessToken || oFb.pageAccessToken || oFb.accessToken);
   const fbOAuthOn = Boolean(oFb.pageAccessToken || (fbUserConnected && classifiedPages.length > 0 && oFb.pageId));
   const igOAuthOn = Boolean(oIg.accessToken && oIg.igUserId);
@@ -511,6 +582,8 @@ module.exports = {
   clearSessionCookies,
   saveBrandCredentials,
   saveBrandOAuth,
+  dedupeMetaPages,
+  mergeBrandVaultEntry,
   clearBrandOAuth,
   selectMetaOAuthPage,
   bindBrandToMetaPage,
