@@ -1527,6 +1527,38 @@ class _StepPublishViewState extends State<StepPublishView> {
         if (_schedMsg.isNotEmpty)
           Text(_schedMsg, style: const TextStyle(fontSize: 12.5, color: TrimixColors.pinkDeep, fontWeight: FontWeight.w500)),
 
+        const SizedBox(height: 12),
+        TrimixPresetTemplateCard(
+          api: widget.api,
+          activeBrand: widget.activeBrand,
+          section: 'schedule',
+          title: 'Plantillas guardadas de Horario y Canales',
+          subtitle: 'Reutiliza tus horarios (05:00–18:00) y canales en cualquier página.',
+          onApplied: widget.onRefresh,
+        ),
+
+        const SizedBox(height: 8),
+        TrimixPresetTemplateCard(
+          api: widget.api,
+          activeBrand: widget.activeBrand,
+          section: 'full_page',
+          title: 'Plantilla completa de página (toda la configuración)',
+          subtitle: 'Guarda todos los ajustes actuales de esta página (Temas, Flyer, Paletas, Reel y Horario) para invocarlos desde cualquier otra página de tu cuenta.',
+          prominent: true,
+          copyProvider: () => _copyDraft,
+          onAppliedWithCopy: (appliedCopy) async {
+            if (appliedCopy != null && mounted) {
+              setState(() {
+                _copyDraft = _deepCloneMap(appliedCopy);
+                _copyDirty = true;
+                _copyRevision += 1;
+              });
+            }
+            await widget.onRefresh();
+          },
+          onApplied: widget.onRefresh,
+        ),
+
         TrimixStepNavBar(onBack: widget.onBack),
       ],
     );

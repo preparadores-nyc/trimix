@@ -1,4 +1,6 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../services/trimix_api.dart';
 
 /// Paleta y tipografía inspirada en Gmail (limpia, legible, pesos contenidos y alto contraste).
 class TrimixColors {
@@ -784,6 +786,310 @@ class _TrimixLaunchSplashState extends State<TrimixLaunchSplash>
           ),
         );
       },
+    );
+  }
+}
+
+/// Tarjeta reutilizable de Plantillas Guardables por Sección o Plantilla Completa de Página (a nivel cuenta).
+class TrimixPresetTemplateCard extends StatefulWidget {
+  final TrimixApiClient api;
+  final Map<String, dynamic>? activeBrand;
+  final String section; // topics | flyer_design | reel_design | schedule | full_page
+  final String title;
+  final String subtitle;
+  final bool prominent;
+  final Future<void> Function()? onBeforeSave;
+  final Future<void> Function() onApplied;
+  final Map<String, dynamic>? Function()? copyProvider;
+  final Future<void> Function(Map<String, dynamic>? appliedCopy)? onAppliedWithCopy;
+
+  const TrimixPresetTemplateCard({
+    super.key,
+    required this.api,
+    required this.activeBrand,
+    required this.section,
+    required this.title,
+    required this.subtitle,
+    this.prominent = false,
+    this.onBeforeSave,
+    required this.onApplied,
+    this.copyProvider,
+    this.onAppliedWithCopy,
+  });
+
+  @override
+  State<TrimixPresetTemplateCard> createState() => _TrimixPresetTemplateCardState();
+}
+
+class _TrimixPresetTemplateCardState extends State<TrimixPresetTemplateCard> {
+  List<Map<String, dynamic>> _presets = [];
+  String _selectedId = '';
+  bool _busy = false;
+  String _status = '';
+  String _lastBrandId = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _lastBrandId = (widget.activeBrand?['id'] ?? '').toString();
+    _loadPresets();
+  }
+
+  @override
+  void didUpdateWidget(covariant TrimixPresetTemplateCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextId = (widget.activeBrand?['id'] ?? '').toString();
+    if (nextId != _lastBrandId) {
+      _lastBrandId = nextId;
+      _loadPresets();
+    }
+  }
+
+  Future<void> _loadPresets() async {
+    final bid = (widget.activeBrand?['id'] ?? '').toString();
+    if (bid.isEmpty || bid == 'demo-page') return;
+    try {
+      final res = await widget.api.listPresetTemplates(section: widget.section);
+      final list = ((res['presets'] as List<dynamic>?) ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      if (!mounted) return;
+      setState(() {
+        _presets = list;
+        if (!_presets.any((p) => p['id'].toString() == _selectedId)) {
+          _selectedId = '';
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveCurrent() async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    final ctrl = TextEditingController(
+      text: '${(b['name'] ?? 'Mi Página').toString()} · ${widget.section == 'full_page' ? 'Completa' : widget.title.split(' ').last}',
+    );
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(widget.section == 'full_page' ? 'Guardar plantilla completa' : 'Guardar plantilla de sección'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Quedará visible e invocable desde cualquier página de tu cuenta.',
+              style: TextStyle(fontSize: 12.5, color: TrimixColors.muted),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctrl,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Nombre de la plantilla'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
+        ],
+      ),
+    );
+    if (ok != true || ctrl.text.trim().isEmpty) return;
+
+    setState(() {
+      _busy = true;
+      _status = 'Guardando plantilla en tu cuenta...';
+    });
+    try {
+      if (widget.onBeforeSave != null) {
+        await widget.onBeforeSave!();
+      }
+      final res = await widget.api.savePresetTemplate(
+        section: widget.section,
+        name: ctrl.text.trim(),
+        brandId: b['id'].toString(),
+        sourceBrandName: (b['name'] ?? '').toString(),
+        copy: widget.copyProvider?.call(),
+      );
+      await _loadPresets();
+      final savedId = (res['preset']?['id'] ?? '').toString();
+      if (mounted) {
+        setState(() {
+          if (savedId.isNotEmpty) _selectedId = savedId;
+          _status = 'Plantilla "${ctrl.text.trim()}" guardada a nivel cuenta (visible desde cualquier página).';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _status = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _applySelected() async {
+    final b = widget.activeBrand;
+    if (b == null || _selectedId.isEmpty) return;
+    setState(() {
+      _busy = true;
+      _status = 'Aplicando plantilla a esta página...';
+    });
+    try {
+      final res = await widget.api.applyPresetTemplate(_selectedId, b['id'].toString());
+      final appliedCopy = res['copy'] is Map ? Map<String, dynamic>.from(res['copy'] as Map) : null;
+      if (widget.onAppliedWithCopy != null) {
+        await widget.onAppliedWithCopy!(appliedCopy);
+      } else {
+        await widget.onApplied();
+      }
+      if (mounted) {
+        setState(() => _status = 'Plantilla "${res['presetName'] ?? ''}" aplicada a esta página.');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _status = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _deleteSelected() async {
+    if (_selectedId.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.deletePresetTemplate(_selectedId);
+      await _loadPresets();
+      if (mounted) setState(() => _status = 'Plantilla eliminada de tu cuenta.');
+    } catch (e) {
+      if (mounted) setState(() => _status = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _buildBody() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 8),
+        Text(
+          widget.subtitle,
+          style: const TextStyle(fontSize: 12, color: TrimixColors.muted, height: 1.38),
+        ),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<String>(
+          initialValue: _selectedId,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            isDense: true,
+            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          ),
+          items: [
+            DropdownMenuItem(
+              value: '',
+              child: Text(
+                _presets.isEmpty ? 'Aún no hay plantillas guardadas aquí' : 'Elegir plantilla de tu cuenta (${_presets.length})...',
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13),
+              ),
+            ),
+            for (final p in _presets)
+              DropdownMenuItem(
+                value: p['id'].toString(),
+                child: Text(
+                  '${p['name']}${(p['sourceBrandName'] ?? '').toString().isNotEmpty ? ' · (${p['sourceBrandName']})' : ''}',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ),
+          ],
+          onChanged: _busy ? null : (v) => setState(() => _selectedId = v ?? ''),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.tonal(
+              onPressed: (_busy || _selectedId.isEmpty) ? null : _applySelected,
+              child: const Text('Aplicar', style: TextStyle(fontSize: 12.5)),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: widget.prominent ? TrimixColors.pink : TrimixColors.ink,
+              ),
+              onPressed: _busy ? null : _saveCurrent,
+              child: Text(
+                widget.section == 'full_page' ? 'Guardar plantilla completa' : 'Guardar plantilla',
+                style: const TextStyle(fontSize: 12.5),
+              ),
+            ),
+            if (_selectedId.isNotEmpty)
+              TextButton(
+                onPressed: _busy ? null : _deleteSelected,
+                child: const Text('Eliminar', style: TextStyle(fontSize: 12, color: TrimixColors.danger)),
+              ),
+          ],
+        ),
+        if (_status.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            _status,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: TrimixColors.pinkDeep),
+          ),
+        ],
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final badgeText = _presets.isEmpty
+        ? 'Nivel cuenta · Opcional'
+        : '${_presets.length} guardada${_presets.length == 1 ? '' : 's'} · Nivel cuenta';
+
+    if (widget.prominent) {
+      return Container(
+        margin: const EdgeInsets.only(top: 10, bottom: 10),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              TrimixColors.pink.withValues(alpha: 0.08),
+              TrimixColors.violet.withValues(alpha: 0.08),
+            ],
+          ),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: TrimixColors.pink.withValues(alpha: 0.30)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(CupertinoIcons.layers_alt_fill, size: 18, color: TrimixColors.pinkDeep),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    widget.title,
+                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: TrimixColors.ink),
+                  ),
+                ),
+                TrimixStatusChip(label: _presets.isEmpty ? 'Cuenta' : '${_presets.length}', color: TrimixColors.pinkDeep),
+              ],
+            ),
+            _buildBody(),
+          ],
+        ),
+      );
+    }
+
+    return TrimixCollapsibleCard(
+      title: widget.title,
+      badge: badgeText,
+      badgeColor: _presets.isNotEmpty ? TrimixColors.ok : TrimixColors.muted,
+      icon: CupertinoIcons.bookmark_fill,
+      child: _buildBody(),
     );
   }
 }

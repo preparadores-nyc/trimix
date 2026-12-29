@@ -78,6 +78,16 @@ const {
   deleteCopyTemplate
 } = require('./creative/copyTemplateStore');
 const {
+  PRESET_SECTIONS,
+  extractSectionSnapshotFromBrand,
+  buildBrandPatchFromPreset,
+  listPresetTemplates,
+  getPresetTemplateById,
+  savePresetTemplate,
+  renamePresetTemplate,
+  deletePresetTemplate
+} = require('./creative/presetTemplateStore');
+const {
   COPY_TONE_OPTIONS,
   applyToneToDraft
 } = require('./creative/copyTonePrefill');
@@ -131,7 +141,7 @@ function readMobileAppVersion() {
       if (m) return m[1].trim();
     }
   } catch {}
-  return '3.6.0';
+  return '3.8.0';
 }
 const MOBILE_APP_VERSION = readMobileAppVersion();
 
@@ -613,7 +623,13 @@ app.post('/api/auth/delete-account', requireUser, handleDeleteAccount);
 
 // Planes y Suscripciones Mercado Pago Chile
 app.get('/api/plans', (_req, res) => {
-  res.json({ ok: true, plans: listPlans(), mercadoPagoEnabled: Boolean(MP_ACCESS_TOKEN) });
+  res.json({
+    ok: true,
+    trialDays: 10,
+    requiresCardForTrial: true,
+    plans: listPlans(),
+    mercadoPagoEnabled: Boolean(MP_ACCESS_TOKEN)
+  });
 });
 
 app.post('/api/plans/recommend', (req, res) => {
@@ -918,7 +934,13 @@ async function buildLivePreviewHtmlForRequest(req, tpl) {
   };
 
   const logoDataUri = await resolveEffectiveBrandLogo(effectiveBrand, tpl.dark !== false);
-  const activeProd = Array.isArray(effectiveBrand?.products) && effectiveBrand.products.length ? effectiveBrand.products[0] : null;
+  const allProds = Array.isArray(effectiveBrand?.products) ? effectiveBrand.products : [];
+  let previewBatch = null;
+  try { previewBatch = buildDailyBatchForBrand(effectiveBrand, 0); } catch {}
+  const activeProd = (previewBatch?.product?.imageUrl ? previewBatch.product : null)
+    || allProds.find((p) => p?.imageUrl)
+    || allProds[0]
+    || null;
   const productImageDataUri = activeProd?.imageUrl ? await resolveLogoDataUri(activeProd.imageUrl) : '';
   const seedSalt = Number(req.query.seedSalt || 0);
   const html = buildTemplateInfoPreviewHtml(
@@ -966,6 +988,17 @@ async function renderLivePreviewJpegBuffer(html, format = 'story') {
         if (document.fonts && document.fonts.ready) {
           await Promise.race([document.fonts.ready.catch(() => {}), new Promise((r) => setTimeout(r, 800))]);
         }
+        await Promise.all(
+          Array.from(document.images || []).map((img) => (
+            img.complete && img.naturalWidth > 0
+              ? (typeof img.decode === 'function' ? img.decode().catch(() => {}) : Promise.resolve())
+              : new Promise((res) => {
+                  img.addEventListener('load', () => res(), { once: true });
+                  img.addEventListener('error', () => res(), { once: true });
+                  setTimeout(res, 1500);
+                })
+          ))
+        ).catch(() => {});
         await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       });
       return await page.screenshot({ type: 'jpeg', quality: 82 });
@@ -1701,9 +1734,19 @@ app.put('/api/brands/:brandId/products/order', (req, res) => {
     const tz = brand.schedule?.timezone || 'America/Santiago';
     const todayKey = getLocalDateKey(tz, 0);
 
+    const prevById = new Map((Array.isArray(brand.products) ? brand.products : []).map((p) => [String(p?.id || ''), p]));
     let nextProducts = Array.isArray(brand.products) ? brand.products : [];
     if (Array.isArray(req.body?.products)) {
-      nextProducts = req.body.products;
+      nextProducts = req.body.products.map((p) => {
+        const old = prevById.get(String(p?.id || ''));
+        if (!old) return p;
+        return {
+          ...p,
+          imageUrl: p.imageUrl !== undefined ? p.imageUrl : (old.imageUrl || ''),
+          imageConfig: p.imageConfig !== undefined ? p.imageConfig : old.imageConfig,
+          preferredTemplateId: p.preferredTemplateId !== undefined ? p.preferredTemplateId : (old.preferredTemplateId || '')
+        };
+      });
     } else if (Array.isArray(req.body?.productIds)) {
       const byId = new Map(nextProducts.map((p) => [String(p.id), p]));
       const ordered = [];
@@ -1782,7 +1825,7 @@ app.get('/api/flyer-customization-options', (_req, res) => {
 });
 
 // Foto personalizada por producto (ej. prendas de ropa o catálogo 1..20 productos diarios)
-app.post('/api/brands/:brandId/products/:productId/image', uploadProductImage.single('image'), (req, res) => {
+app.post('/api/brands/:brandId/products/:productId/image', uploadProductImage.single('image'), async (req, res) => {
   try {
     const actor = resolveActor(req);
     const brand = getBrand(req.params.brandId, actor.ownerId);
@@ -1797,13 +1840,36 @@ app.post('/api/brands/:brandId/products/:productId/image', uploadProductImage.si
       return res.status(404).json({ ok: false, error: 'Producto no encontrado en esta página.' });
     }
 
+    // Si viene foto HEIC/HEIF desde carrete de iPhone, convertir automáticamente a JPG compatible con Chromium
+    let finalPath = req.file.path;
+    try {
+      const head = fs.readFileSync(finalPath).subarray(0, 32).toString('latin1');
+      const isHeic = /ftyp(?:heic|heix|hevc|hevx|mif1|msf1)/i.test(head) || /\.heic$|\.heif$/i.test(String(req.file.originalname || ''));
+      if (isHeic) {
+        const { execFile } = require('node:child_process');
+        const { detectFfmpegPath } = require('./creative/trimixRenderer');
+        const jpgOut = finalPath.replace(/\.[^.]+$/, '') + '-conv.jpg';
+        await new Promise((resolve, reject) => {
+          execFile(detectFfmpegPath(), ['-y', '-i', finalPath, '-frames:v', '1', '-q:v', '3', jpgOut], { windowsHide: true, timeout: 20000 }, (err) => {
+            if (err) reject(err); else resolve();
+          });
+        });
+        if (fs.existsSync(jpgOut) && fs.statSync(jpgOut).size > 200) {
+          try { fs.unlinkSync(finalPath); } catch {}
+          finalPath = jpgOut;
+        }
+      }
+    } catch {}
+
     const prevImg = String(prods[idx]?.imageUrl || '');
     if (prevImg.startsWith('/api/product-images/')) {
-      const oldFile = path.join(PRODUCT_IMAGES_DIR, path.basename(prevImg.split('?')[0]));
+      let oldName = path.basename(prevImg.split('?')[0]);
+      try { oldName = decodeURIComponent(oldName); } catch {}
+      const oldFile = path.join(PRODUCT_IMAGES_DIR, oldName);
       if (fs.existsSync(oldFile)) try { fs.unlinkSync(oldFile); } catch {}
     }
 
-    const imageUrl = `/api/product-images/${encodeURIComponent(path.basename(req.file.path))}`;
+    const imageUrl = `/api/product-images/${encodeURIComponent(path.basename(finalPath))}`;
     const prevCfg = (prods[idx].imageConfig && typeof prods[idx].imageConfig === 'object') ? prods[idx].imageConfig : {};
     const nextCfg = {
       size: String(req.body?.size || prevCfg.size || brand.flyerStyleConfig?.productImageConfig?.size || 'medium'),
@@ -2354,6 +2420,89 @@ app.delete('/api/copy-templates/:templateId', (req, res) => {
   const deleted = deleteCopyTemplate(req.params.templateId, actor.ownerId);
   if (!deleted) return res.status(404).json({ ok: false, error: 'Plantilla de textos no encontrada.' });
   res.json({ ok: true, templates: listCopyTemplates(actor.ownerId) });
+});
+
+// Plantillas guardables por sección y Plantilla Completa de Página (a nivel cuenta, visibles en cualquier página)
+app.get('/api/preset-templates', (req, res) => {
+  const actor = resolveActor(req);
+  const section = String(req.query.section || '').trim();
+  res.json({
+    ok: true,
+    sections: PRESET_SECTIONS,
+    presets: listPresetTemplates(actor.ownerId, section)
+  });
+});
+
+app.post('/api/preset-templates', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const { section = 'full_page', name = '', brandId = '', sourceBrandName = '', config = null, copy = null } = req.body || {};
+    let snapshot = (config && typeof config === 'object') ? config : null;
+    let srcName = String(sourceBrandName || '').trim();
+    if (!snapshot && brandId) {
+      const b = getBrand(String(brandId), actor.ownerId);
+      if (!b) return res.status(404).json({ ok: false, error: 'Página no encontrada en tu cuenta.' });
+      snapshot = extractSectionSnapshotFromBrand(b, section, copy);
+      if (!srcName) srcName = b.name || '';
+    }
+    const saved = savePresetTemplate({
+      ownerId: actor.ownerId,
+      section,
+      name,
+      sourceBrandName: srcName,
+      config: snapshot || {}
+    });
+    return res.json({
+      ok: true,
+      preset: saved,
+      presets: listPresetTemplates(actor.ownerId, section)
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.patch('/api/preset-templates/:presetId', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const updated = renamePresetTemplate(req.params.presetId, actor.ownerId, req.body?.name || '');
+    if (!updated) return res.status(404).json({ ok: false, error: 'Plantilla no encontrada.' });
+    return res.json({ ok: true, preset: updated, presets: listPresetTemplates(actor.ownerId, updated.section) });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete('/api/preset-templates/:presetId', (req, res) => {
+  const actor = resolveActor(req);
+  const existing = getPresetTemplateById(req.params.presetId, actor.ownerId);
+  const removed = deletePresetTemplate(req.params.presetId, actor.ownerId);
+  if (!removed) return res.status(404).json({ ok: false, error: 'Plantilla no encontrada.' });
+  return res.json({ ok: true, presets: listPresetTemplates(actor.ownerId, existing?.section || '') });
+});
+
+app.post('/api/preset-templates/:presetId/apply', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const preset = getPresetTemplateById(req.params.presetId, actor.ownerId);
+    if (!preset) return res.status(404).json({ ok: false, error: 'Plantilla no encontrada en tu cuenta.' });
+    const targetBrandId = String(req.body?.brandId || '').trim() || listBrands(actor.ownerId)[0]?.id;
+    const brand = getBrand(targetBrandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página destino no encontrada.' });
+
+    const patch = buildBrandPatchFromPreset(preset);
+    const updated = upsertBrand({ id: brand.id, ...patch }, actor.ownerId);
+    return res.json({
+      ok: true,
+      appliedSection: preset.section,
+      presetName: preset.name,
+      copy: preset.section === 'full_page' ? (preset.config?.copy || null) : null,
+      brand: sanitizeBrandForClient(updated, !actor.isGuest),
+      calendar: buildProductCalendar(updated, 14)
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
 });
 
 app.post('/api/jobs/run', (req, res) => {

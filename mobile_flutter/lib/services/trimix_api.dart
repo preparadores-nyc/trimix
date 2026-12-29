@@ -508,6 +508,37 @@ class TrimixApiClient {
   Future<Map<String, dynamic>> deleteCopyTemplate(String templateId) =>
       _request('DELETE', '/api/copy-templates/${Uri.encodeComponent(templateId)}');
 
+  // ---- Plantillas por Sección y Plantilla Completa de Página (a nivel cuenta) ----
+  Future<Map<String, dynamic>> listPresetTemplates({String section = ''}) => _request(
+        'GET',
+        section.isNotEmpty
+            ? '/api/preset-templates?section=${Uri.encodeComponent(section)}'
+            : '/api/preset-templates',
+      );
+
+  Future<Map<String, dynamic>> savePresetTemplate({
+    required String section,
+    required String name,
+    required String brandId,
+    String sourceBrandName = '',
+    Map<String, dynamic>? copy,
+  }) =>
+      _request('POST', '/api/preset-templates', body: {
+        'section': section,
+        'name': name,
+        'brandId': brandId,
+        'sourceBrandName': sourceBrandName,
+        if (copy != null && copy.isNotEmpty) 'copy': copy,
+      });
+
+  Future<Map<String, dynamic>> applyPresetTemplate(String presetId, String brandId) =>
+      _request('POST', '/api/preset-templates/${Uri.encodeComponent(presetId)}/apply', body: {
+        'brandId': brandId,
+      });
+
+  Future<Map<String, dynamic>> deletePresetTemplate(String presetId) =>
+      _request('DELETE', '/api/preset-templates/${Uri.encodeComponent(presetId)}');
+
   Future<Map<String, dynamic>> runJob({
     required String brandId,
     required String mode,

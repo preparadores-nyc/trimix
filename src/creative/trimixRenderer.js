@@ -85,16 +85,19 @@ async function resolveLogoDataUri(logoUrlOrData) {
   if (logoCache.has(src)) return logoCache.get(src);
 
   let localPath = '';
+  const decodeSafe = (s) => {
+    try { return decodeURIComponent(s); } catch { return s; }
+  };
   if (src.startsWith('/api/logos/')) {
-    const fileName = path.basename(src.split('?')[0]);
+    const fileName = path.basename(decodeSafe(src.split('?')[0]));
     const cand = path.join(LOGOS_DISK_DIR, fileName);
     if (fs.existsSync(cand)) localPath = cand;
   } else if (src.startsWith('/api/product-images/')) {
-    const fileName = path.basename(src.split('?')[0]);
+    const fileName = path.basename(decodeSafe(src.split('?')[0]));
     const cand = path.join(PRODUCT_IMAGES_DISK_DIR, fileName);
     if (fs.existsSync(cand)) localPath = cand;
   } else if (src.startsWith('/assets/')) {
-    const fileName = path.basename(src.split('?')[0]);
+    const fileName = path.basename(decodeSafe(src.split('?')[0]));
     const cand = path.join(DOCS_ASSETS_DIR, fileName);
     if (fs.existsSync(cand)) localPath = cand;
   } else if (fs.existsSync(src)) {
@@ -387,7 +390,7 @@ function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story', resolvedLogo
   });
 }
 
-async function waitForFlyerReady(page, timeoutMs = 3500) {
+async function waitForFlyerReady(page, timeoutMs = 4500) {
   await page.evaluate(async (ms) => {
     const waitReady = new Promise((resolve) => {
       if (window.__TRIMIX_3D_READY__ && window.__TRIMIX_FIT_READY__) return resolve();
@@ -399,9 +402,21 @@ async function waitForFlyerReady(page, timeoutMs = 3500) {
         }
       }, 25);
     });
+    const waitImages = Promise.all(
+      Array.from(document.images || []).map((img) => {
+        if (img.complete && img.naturalWidth > 0) {
+          return typeof img.decode === 'function' ? img.decode().catch(() => {}) : Promise.resolve();
+        }
+        return new Promise((res) => {
+          img.addEventListener('load', () => res(), { once: true });
+          img.addEventListener('error', () => res(), { once: true });
+          setTimeout(res, Math.min(2500, ms));
+        });
+      })
+    ).catch(() => {});
     const waitFonts = document.fonts ? document.fonts.ready.catch(() => {}) : Promise.resolve();
     await Promise.race([
-      Promise.all([waitReady, waitFonts]),
+      Promise.all([waitReady, waitImages, waitFonts]),
       new Promise((r) => setTimeout(r, ms))
     ]);
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -723,16 +738,34 @@ async function generateTrimixBatch({
     return attachRefData(found);
   };
 
+  const resolveProductImageForTopic = async (topic, isSingleProductBatch = false) => {
+    const allProds = Array.isArray(brand?.products) ? brand.products : [];
+    const byId = topic?.productId ? allProds.find((p) => String(p?.id || '') === String(topic.productId)) : null;
+    const byName = !byId && topic?.productName
+      ? allProds.find((p) => String(p?.name || '').trim().toLowerCase() === String(topic.productName).trim().toLowerCase())
+      : null;
+    const rawImg = String(
+      topic?.productImageUrl ||
+      byId?.imageUrl ||
+      byName?.imageUrl ||
+      (isSingleProductBatch ? (productOfTheDay?.imageUrl || '') : '')
+    ).trim();
+    if (!rawImg) return '';
+    return resolveLogoDataUri(rawImg);
+  };
+
   const storyPaths = [];
   try {
     // 1) Historias 9:16 (3 por defecto para 1 producto, o hasta 20 productos distintos al día SOLO en Historias)
     const totalStories = storyTopics.length;
+    const distinctIds = new Set(storyTopics.map((t) => String(t?.productId || t?.productName || '')).filter(Boolean));
+    const isSingleProductBatch = distinctIds.size <= 1;
     for (let i = 0; i < totalStories; i++) {
       const topic = storyTopics[i];
       const fileName = `story-${i + 1}.jpg`;
       const outPath = path.join(outDir, fileName);
       const effectiveStoryTpl = await resolveTemplateForProductTopic(topic, storyTpl);
-      const storyProdImgUri = topic?.productImageUrl ? await resolveLogoDataUri(topic.productImageUrl) : '';
+      const storyProdImgUri = await resolveProductImageForTopic(topic, isSingleProductBatch);
       const storyColorVar = resolveColorPaletteForSlot({ brand, dayOffset, slotIndex: i, slotKind: 'story' });
       onProgress(`Renderizando Historia ${i + 1}/${totalStories} (${effectiveStoryTpl.name}${storyColorVar ? ` · ${storyColorVar.name}` : ''} · ${topic.headline})...`);
       const res = await runImage({
@@ -765,9 +798,7 @@ async function generateTrimixBatch({
     // 2) 1 Post Cuadrado 1:1 (1080x1080) — siempre enfocado en 1 producto (el destacado del día)
     const feedOutPath = path.join(outDir, 'feed-1.jpg');
     const effectiveFeedTpl = await resolveTemplateForProductTopic(feedTopic, feedTpl);
-    const feedProdImgUri = (feedTopic?.productImageUrl || productOfTheDay?.imageUrl)
-      ? await resolveLogoDataUri(feedTopic?.productImageUrl || productOfTheDay?.imageUrl)
-      : '';
+    const feedProdImgUri = await resolveProductImageForTopic(feedTopic, true);
     const feedColorVar = resolveColorPaletteForSlot({ brand, dayOffset, slotIndex: 0, slotKind: 'feed' });
     onProgress(`Renderizando Post Cuadrado 1:1 (${effectiveFeedTpl.name}${feedColorVar ? ` · ${feedColorVar.name}` : ''} · ${feedTopic.headline})...`);
     const feedRes = await runImage({

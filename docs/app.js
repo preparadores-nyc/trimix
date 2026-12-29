@@ -1215,6 +1215,7 @@ function renderContentAndTopicTab(b) {
             });
             if ($('orderSaveMsg')) $('orderSaveMsg').textContent = 'Foto del producto guardada y lista para insertarse en el flyer.';
             await refreshSessionAndBrands();
+            if (typeof scheduleLiveDesignPreviewReload === 'function') scheduleLiveDesignPreviewReload(true);
           } catch (err) {
             if ($('orderSaveMsg')) $('orderSaveMsg').textContent = err.message;
           }
@@ -1509,6 +1510,7 @@ function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
           body: JSON.stringify({ name: next.trim() })
         });
         await loadMyTemplatesAndAngles(true, activeBrandId);
+  await loadAccountPresetTemplates().catch(() => {});
         renderMyTemplatesGallery();
         updateLaunchSummary();
       } catch (err) {
@@ -1538,6 +1540,7 @@ function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
         await saveBrandStyleSelection('glass-pink');
       }
       await loadMyTemplatesAndAngles(true, activeBrandId);
+  await loadAccountPresetTemplates().catch(() => {});
       renderMyTemplatesGallery();
       updateLaunchSummary();
     });
@@ -2142,6 +2145,7 @@ async function refreshSessionAndBrands() {
   if (activeBrandId) localStorage.setItem('trimix_active_brand_id', activeBrandId);
 
   await loadMyTemplatesAndAngles(true, activeBrandId);
+  await loadAccountPresetTemplates().catch(() => {});
 
   updateAiEngineUi();
 
@@ -2645,6 +2649,7 @@ $('btnCreateCustomTpl')?.addEventListener('click', async () => {
     fd.append('name', $('customTplName')?.value?.trim() || file.name.replace(/\.[^.]+$/, ''));
     const res = await api('/api/templates/custom', { method: 'POST', body: fd });
     await loadMyTemplatesAndAngles(true, activeBrandId);
+  await loadAccountPresetTemplates().catch(() => {});
     activeTplCategory = 'mis-templates';
     await saveBrandStyleSelection(res.template.id);
     renderMyTemplatesGallery({ scrollToActive: true });
@@ -3887,6 +3892,127 @@ async function updatePageSchedule(enabled) {
 
 $('btnStartSchedule')?.addEventListener('click', () => updatePageSchedule(true));
 $('btnPauseSchedule')?.addEventListener('click', () => updatePageSchedule(false));
+
+// =========================================================================
+// PLANTILLAS GUARDABLES POR SECCIÓN Y PLANTILLA COMPLETA (A NIVEL CUENTA)
+// =========================================================================
+let accountPresetTemplates = [];
+
+async function loadAccountPresetTemplates() {
+  try {
+    const res = await api('/api/preset-templates');
+    accountPresetTemplates = Array.isArray(res.presets) ? res.presets : [];
+  } catch {
+    accountPresetTemplates = [];
+  }
+  renderAllPresetTemplateBars();
+}
+
+function buildSectionPresetLabel(section) {
+  const map = {
+    topics: 'Temas y Enfoque',
+    flyer_design: 'Diseño de Flyer',
+    reel_design: 'Video Reel',
+    schedule: 'Horario y Canales',
+    full_page: 'Plantilla completa de página'
+  };
+  return map[section] || 'Plantilla';
+}
+
+function renderAllPresetTemplateBars() {
+  document.querySelectorAll('[data-preset-bar]').forEach((wrap) => {
+    const sec = wrap.dataset.presetBar;
+    const list = accountPresetTemplates.filter((p) => p.section === sec);
+    const countEl = document.querySelector(`[data-preset-count="${sec}"]`);
+    if (countEl) {
+      countEl.textContent = list.length
+        ? `${list.length} guardada${list.length === 1 ? '' : 's'} · Nivel cuenta`
+        : (sec === 'full_page' ? 'Nivel cuenta' : 'Visible en todas tus páginas · Opcional');
+    }
+    wrap.innerHTML = `
+      <div class="preset-bar-row">
+        <select data-preset-select="${escHtml(sec)}">
+          <option value="">${list.length ? `Elegir plantilla guardada (${list.length})...` : 'Aún no hay plantillas guardadas en esta sección'}</option>
+          ${list.map((p) => `<option value="${escHtml(p.id)}">${escHtml(p.name)}${p.sourceBrandName ? ` · (${escHtml(p.sourceBrandName)})` : ''}</option>`).join('')}
+        </select>
+        <button type="button" class="btn-subtle btn-sm" data-preset-apply="${escHtml(sec)}" ${list.length ? '' : 'disabled'}>Aplicar a esta página</button>
+        <button type="button" class="btn-dark btn-sm" data-preset-save="${escHtml(sec)}">${sec === 'full_page' ? 'Guardar plantilla completa' : 'Guardar plantilla'}</button>
+        <button type="button" class="text-btn danger" data-preset-del="${escHtml(sec)}" style="display:none;">Eliminar</button>
+      </div>
+      <div class="feedback-line" data-preset-msg="${escHtml(sec)}" style="margin-top:0;"></div>
+    `;
+
+    const sel = wrap.querySelector(`[data-preset-select="${sec}"]`);
+    const delBtn = wrap.querySelector(`[data-preset-del="${sec}"]`);
+    const msgEl = wrap.querySelector(`[data-preset-msg="${sec}"]`);
+
+    sel?.addEventListener('change', () => {
+      if (delBtn) delBtn.style.display = sel.value ? 'inline-flex' : 'none';
+    });
+
+    wrap.querySelector(`[data-preset-save="${sec}"]`)?.addEventListener('click', async () => {
+      if (!activeBrandId) return;
+      const b = getActiveBrandObj();
+      const suggested = `${b?.name || 'Mi Página'} · ${buildSectionPresetLabel(sec)}`;
+      const name = prompt(`Nombre para guardar esta plantilla de "${buildSectionPresetLabel(sec)}" (visible desde cualquier página de tu cuenta):`, suggested);
+      if (!name || !name.trim()) return;
+      if (msgEl) msgEl.textContent = 'Guardando plantilla en tu cuenta...';
+      try {
+        // Persistir cambios recientes antes de tomar la foto de configuración
+        if (sec === 'flyer_design' || sec === 'full_page') await persistFlyerStyleConfig(false).catch(() => {});
+        if (sec === 'reel_design' || sec === 'full_page') await persistReelConfig(null, false).catch(() => {});
+        await api('/api/preset-templates', {
+          method: 'POST',
+          body: JSON.stringify({
+            section: sec,
+            name: name.trim(),
+            brandId: activeBrandId,
+            sourceBrandName: b?.name || '',
+            copy: sec === 'full_page' ? (copyDraftState || null) : null
+          })
+        });
+        await loadAccountPresetTemplates();
+        const nextMsg = document.querySelector(`[data-preset-msg="${sec}"]`);
+        if (nextMsg) nextMsg.textContent = `Plantilla "${name.trim()}" guardada a nivel cuenta (visible desde cualquier página).`;
+      } catch (err) {
+        if (msgEl) msgEl.textContent = err.message;
+      }
+    });
+
+    wrap.querySelector(`[data-preset-apply="${sec}"]`)?.addEventListener('click', async () => {
+      const pid = sel?.value;
+      if (!pid || !activeBrandId) return;
+      if (msgEl) msgEl.textContent = 'Aplicando plantilla a esta página...';
+      try {
+        const res = await api(`/api/preset-templates/${encodeURIComponent(pid)}/apply`, {
+          method: 'POST',
+          body: JSON.stringify({ brandId: activeBrandId })
+        });
+        if (res.copy) {
+          copyDraftState = res.copy;
+          copyDraftDirty = true;
+        }
+        await refreshSessionAndBrands();
+        if (typeof scheduleLiveDesignPreviewReload === 'function') scheduleLiveDesignPreviewReload(true);
+        const nextMsg = document.querySelector(`[data-preset-msg="${sec}"]`);
+        if (nextMsg) nextMsg.textContent = `Plantilla "${res.presetName}" aplicada a esta página y guardada.`;
+      } catch (err) {
+        if (msgEl) msgEl.textContent = err.message;
+      }
+    });
+
+    delBtn?.addEventListener('click', async () => {
+      const pid = sel?.value;
+      if (!pid || !confirm('¿Eliminar esta plantilla de tu cuenta?')) return;
+      try {
+        await api(`/api/preset-templates/${encodeURIComponent(pid)}`, { method: 'DELETE' });
+        await loadAccountPresetTemplates();
+      } catch (err) {
+        if (msgEl) msgEl.textContent = err.message;
+      }
+    });
+  });
+}
 
 $('btnDlAndroid')?.addEventListener('click', () => {
   fetch(`${API_BASE}/api/events/app-download`, {

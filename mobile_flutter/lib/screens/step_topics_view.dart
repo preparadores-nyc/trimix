@@ -64,7 +64,11 @@ class _StepTopicsViewState extends State<StepTopicsView> {
 
   String _computeProductsSignature(Map<String, dynamic>? b) {
     final list = (b?['products'] as List<dynamic>?) ?? [];
-    return list.map((e) => e is Map ? '${e['id'] ?? ''}:${e['name'] ?? ''}' : e.toString()).join('|');
+    return list
+        .map((e) => e is Map
+            ? '${e['id'] ?? ''}:${e['name'] ?? ''}:${e['imageUrl'] ?? ''}:${e['preferredTemplateId'] ?? ''}'
+            : e.toString())
+        .join('|');
   }
 
   void _syncProducts(Map<String, dynamic>? b) {
@@ -931,6 +935,17 @@ class _StepTopicsViewState extends State<StepTopicsView> {
           const SizedBox(height: 10),
           Text(_msg, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: TrimixColors.pinkDeep)),
         ],
+
+        const SizedBox(height: 14),
+        TrimixPresetTemplateCard(
+          api: widget.api,
+          activeBrand: widget.activeBrand,
+          section: 'topics',
+          title: 'Plantillas guardadas de Temas y Enfoque',
+          subtitle: 'Guarda estos ajustes para usarlos en cualquier página de tu cuenta.',
+          onBeforeSave: _saveStrategy,
+          onApplied: widget.onRefresh,
+        ),
 
         TrimixStepNavBar(
           onBack: widget.onBack,

@@ -246,12 +246,19 @@ function buildCustomTopicProduct(brand, customTopic) {
     : cleanTopic;
   const finalPrice = (trailingMatch?.[1] || detectedPrice || matched?.price || '').trim();
 
+  const fallbackImgProd = matched?.imageUrl ? matched : (products.find((p) => p?.imageUrl) || null);
+
   return {
-    id: `tema-cliente-${Date.now()}`,
+    id: matched?.id || `tema-cliente-${Date.now()}`,
     name: finalName,
     summary: customNote || matched?.summary || `${cleanTopic} en ${brandName}.`,
     description: customNote || matched?.description || `${cleanTopic}. Disponible con atención rápida y directa en ${brandName}.`,
     price: finalPrice,
+    imageUrl: String(matched?.imageUrl || fallbackImgProd?.imageUrl || '').trim(),
+    imageConfig: (matched?.imageConfig && typeof matched.imageConfig === 'object')
+      ? matched.imageConfig
+      : ((fallbackImgProd?.imageConfig && typeof fallbackImgProd.imageConfig === 'object') ? fallbackImgProd.imageConfig : null),
+    preferredTemplateId: String(matched?.preferredTemplateId || '').trim(),
     features: matched?.features?.length
       ? matched.features
       : [

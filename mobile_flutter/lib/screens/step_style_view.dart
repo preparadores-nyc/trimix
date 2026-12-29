@@ -1232,6 +1232,20 @@ class _StepStyleViewState extends State<StepStyleView> {
           ),
         ),
 
+        // OPCIONAL 6 (COLAPSADO): PLANTILLAS GUARDADAS DE DISEÑO DE FLYER (NIVEL CUENTA)
+        TrimixPresetTemplateCard(
+          api: widget.api,
+          activeBrand: widget.activeBrand,
+          section: 'flyer_design',
+          title: 'Plantillas guardadas de Diseño de Flyer',
+          subtitle: 'Guarda plantilla, tamaños de textos, paletas y foto para usarlos en cualquier página.',
+          onBeforeSave: () => _saveFlyerStyleConfig(refreshPreview: false),
+          onApplied: () async {
+            await widget.onRefresh();
+            _sync(widget.activeBrand);
+          },
+        ),
+
         const Divider(height: 28, color: TrimixColors.border),
 
         // VIDEO REEL — ESTILO PRINCIPAL + OPCIONES AVANZADAS COLAPSADAS
@@ -1568,6 +1582,20 @@ class _StepStyleViewState extends State<StepStyleView> {
               ),
             ],
           ),
+        ),
+
+        // OPCIONAL REEL 3 (COLAPSADO): PLANTILLAS GUARDADAS DE VIDEO REEL (NIVEL CUENTA)
+        TrimixPresetTemplateCard(
+          api: widget.api,
+          activeBrand: widget.activeBrand,
+          section: 'reel_design',
+          title: 'Plantillas guardadas de Video Reel',
+          subtitle: 'Guarda estilo, paletas, duración y música para aplicar en cualquier página.',
+          onBeforeSave: () => _saveReelConfig(),
+          onApplied: () async {
+            await widget.onRefresh();
+            _sync(widget.activeBrand);
+          },
         ),
 
         if (_msg.isNotEmpty) ...[

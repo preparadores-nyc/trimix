@@ -611,6 +611,20 @@
                 <button type="button" id="btnSaveContentStrategy" class="btn-primary btn-sm">Guardar configuración</button>
                 <span id="contentStrategyMsg" class="feedback-inline"></span>
               </div>
+
+              <!-- PLANTILLAS GUARDABLES DE ESTA SECCIÓN (TEMAS Y ENFOQUE · A NIVEL CUENTA) -->
+              <details class="trimix-accordion" style="margin-top:16px;">
+                <summary class="trimix-accordion-summary">
+                  <div class="trimix-acc-left">
+                    <strong>Plantillas guardadas de Temas y Enfoque</strong>
+                    <span class="trimix-opt-badge" data-preset-count="topics">Visible en todas tus páginas · Opcional</span>
+                  </div>
+                  <span class="trimix-acc-chevron">▾</span>
+                </summary>
+                <div class="trimix-accordion-body">
+                  <div class="preset-bar-wrap" data-preset-bar="topics"></div>
+                </div>
+              </details>
             </div>
 
             <details class="minimal-details" style="margin-top:24px;">
@@ -891,6 +905,20 @@
                     <p id="customTplMsg" class="feedback-line"></p>
                   </div>
                 </details>
+
+                <!-- OPCIONAL 6: PLANTILLAS GUARDADAS DE DISEÑO DE FLYER (A NIVEL CUENTA) -->
+                <details class="trimix-accordion" id="accPresetFlyer">
+                  <summary class="trimix-accordion-summary">
+                    <div class="trimix-acc-left">
+                      <strong>Plantillas guardadas de Diseño de Flyer</strong>
+                      <span class="trimix-opt-badge" data-preset-count="flyer_design">Visible en todas tus páginas · Opcional</span>
+                    </div>
+                    <span class="trimix-acc-chevron">▾</span>
+                  </summary>
+                  <div class="trimix-accordion-body">
+                    <div class="preset-bar-wrap" data-preset-bar="flyer_design"></div>
+                  </div>
+                </details>
               </div>
             </div>
 
@@ -1028,6 +1056,20 @@
                     <button type="button" id="btnSaveReelConfig" class="btn-dark btn-sm">Guardar ajustes de Reel</button>
                     <span id="reelConfigMsg" class="feedback-line" style="margin-top:0;"></span>
                   </div>
+                </div>
+              </details>
+
+              <!-- OPCIONAL REEL 3: PLANTILLAS GUARDADAS DE VIDEO REEL (A NIVEL CUENTA) -->
+              <details class="trimix-accordion" id="accPresetReel" style="margin-top:12px;">
+                <summary class="trimix-accordion-summary">
+                  <div class="trimix-acc-left">
+                    <strong>Plantillas guardadas de Video Reel</strong>
+                    <span class="trimix-opt-badge" data-preset-count="reel_design">Visible en todas tus páginas · Opcional</span>
+                  </div>
+                  <span class="trimix-acc-chevron">▾</span>
+                </summary>
+                <div class="trimix-accordion-body">
+                  <div class="preset-bar-wrap" data-preset-bar="reel_design"></div>
                 </div>
               </details>
             </div>
@@ -1255,6 +1297,32 @@
                 </div>
               </div>
               <p id="schedMsg" class="feedback-line"></p>
+
+              <!-- PLANTILLAS DE PROGRAMACIÓN (A NIVEL CUENTA) -->
+              <details class="trimix-accordion" style="margin-top:14px;">
+                <summary class="trimix-accordion-summary">
+                  <div class="trimix-acc-left">
+                    <strong>Plantillas guardadas de Horario y Canales</strong>
+                    <span class="trimix-opt-badge" data-preset-count="schedule">Visible en todas tus páginas · Opcional</span>
+                  </div>
+                  <span class="trimix-acc-chevron">▾</span>
+                </summary>
+                <div class="trimix-accordion-body">
+                  <div class="preset-bar-wrap" data-preset-bar="schedule"></div>
+                </div>
+              </details>
+            </div>
+
+            <!-- PLANTILLA COMPLETA DE PÁGINA (GUARDA TODA LA CONFIGURACIÓN ACTUAL A NIVEL CUENTA) -->
+            <div class="section-block full-page-preset-card" style="margin-top:24px;">
+              <div class="block-header" style="margin-bottom:12px;">
+                <div>
+                  <h3>Plantilla completa de página (toda la configuración actual)</h3>
+                  <p class="muted-sub">Guarda en 1 clic <strong>toda</strong> la configuración de esta página (Temas, Enfoques, Plantilla y Tamaños de Flyer, Paletas, Video Reel y Horario) para aplicarla en cualquier otra página de tu cuenta.</p>
+                </div>
+                <span class="badge ok" data-preset-count="full_page">Nivel cuenta</span>
+              </div>
+              <div class="preset-bar-wrap" data-preset-bar="full_page"></div>
             </div>
 
             <footer class="step-footer">
@@ -1265,71 +1333,80 @@
         </section>
 
         <!-- ============================================================= -->
-        <!-- SECCIÓN EXCLUSIVA DE PLANES (ÚNICO LUGAR DONDE SE MENCIONAN)  -->
+        <!-- SECCIÓN EXCLUSIVA DE PLANES (10 DÍAS GRATIS CON TARJETA)      -->
         <!-- ============================================================= -->
         <section id="view-planes" class="page-view">
           <div class="step-container wide">
             <header class="page-header">
-              <span class="step-kicker">Suscripciones</span>
+              <span class="step-kicker">10 días gratis · $0 hoy</span>
               <h2>Planes Trimix</h2>
-              <p>Elige el plan adecuado para tu volumen de publicación. Puedes cambiar o cancelar en cualquier momento.</p>
+              <p>Todos los planes comienzan con <strong>10 días 100% gratis ingresando tu tarjeta o medio de pago primero</strong>. No se realiza ningún cobro hoy y puedes cancelar online antes del día 10.</p>
             </header>
 
-            <div class="current-plan-strip">
-              <span>Tu plan actual:</span>
-              <strong id="studioPlanChip">Demo Gratis</strong>
+            <div class="trial-value-banner">
+              <div>
+                <strong>Empieza hoy con $0 CLP por 10 días</strong>
+                <span>Reemplaza Community Manager + diseñador + editor de Reels ($180.000–$350.000/mes) con producción y publicación diaria automática desde $19.990/mes.</span>
+              </div>
+              <div class="current-plan-strip" style="margin:0;">
+                <span>Tu plan actual:</span>
+                <strong id="studioPlanChip">Cuenta Gratuita</strong>
+              </div>
             </div>
 
             <div class="plans-modern-grid">
               <article class="plan-clean">
                 <div>
                   <div class="plan-head-line">
-                    <h3>Impulso</h3>
-                    <span class="plan-sub-tag">1 red Meta</span>
+                    <h3>Plan Emprende</h3>
+                    <span class="plan-sub-tag">10 días gratis</span>
                   </div>
                   <div class="plan-amount">$19.990 <span>CLP / mes</span></div>
+                  <p class="plan-trial-sub">$0 hoy por 10 días ingresando tu tarjeta · Cancela cuando quieras</p>
                   <ul class="plan-list">
-                    <li>Conecta Instagram Profesional o Página de Facebook</li>
-                    <li>Flyers generados con IA e identidad de marca</li>
-                    <li>12 lotes mensuales (3 Historias + 1 Flyer 4:5 por lote)</li>
-                    <li>Publicación directa mediante Meta OAuth</li>
+                    <li>1 página conectada (Instagram Profesional o Facebook)</li>
+                    <li>15 lotes/mes: Historias 9:16 + Post 1:1 + Video Reel MP4 30fps</li>
+                    <li>41 plantillas Pro + 48 paletas (degradado o color fijo) + fotos de producto</li>
+                    <li>Plantillas guardables por sección y de página completa</li>
                   </ul>
                 </div>
-                <button class="btn-dark btn-choose-plan" data-plan="starter" style="width:100%;justify-content:center;">Elegir Impulso</button>
+                <button class="btn-dark btn-choose-plan" data-plan="starter" style="width:100%;justify-content:center;">Probar 10 días gratis ($0 hoy)</button>
               </article>
 
               <article class="plan-clean highlighted">
                 <div>
                   <div class="plan-head-line">
-                    <h3 class="accent-text">Pro Viral</h3>
-                    <span class="plan-sub-tag pink">Recomendado</span>
+                    <h3 class="accent-text">Plan Negocio Pro</h3>
+                    <span class="plan-sub-tag pink">Más popular · 10 días gratis</span>
                   </div>
                   <div class="plan-amount">$34.990 <span>CLP / mes</span></div>
+                  <p class="plan-trial-sub">$0 hoy por 10 días ingresando tu tarjeta · Cancela cuando quieras</p>
                   <ul class="plan-list">
-                    <li>Facebook e Instagram conectados en simultáneo</li>
-                    <li>3 Historias + 1 Video Reel MP4 diarios con IA</li>
-                    <li>Programación automática diaria con rotación de productos</li>
-                    <li>Mis Templates ilimitados a partir de tus propias referencias</li>
+                    <li>Hasta 2 marcas/páginas en simultáneo (Instagram + Facebook)</li>
+                    <li>Publicación automática diaria (05:00–18:00) · 1 a 20 productos diarios</li>
+                    <li>30 lotes/mes: Historias + Post 1:1 + Video Reels (13 estilos incl. Presentador HD y 3D)</li>
+                    <li>Flyer Rotativo + Reel Rotativo + Mis Plantillas 1-a-1 ilimitadas</li>
                   </ul>
                 </div>
-                <button class="btn-primary btn-choose-plan" data-plan="pro" style="width:100%;justify-content:center;">Activar Pro Viral</button>
+                <button class="btn-primary btn-choose-plan" data-plan="pro" style="width:100%;justify-content:center;">Empezar 10 días gratis ($0 hoy)</button>
               </article>
 
               <article class="plan-clean">
                 <div>
                   <div class="plan-head-line">
-                    <h3>Full 360°</h3>
-                    <span class="plan-sub-tag">Hasta 5 páginas</span>
+                    <h3>Plan Agencia 360°</h3>
+                    <span class="plan-sub-tag">Hasta 8 páginas · 10 días gratis</span>
                   </div>
-                  <div class="plan-amount">$59.990 <span>CLP / mes</span></div>
+                  <div class="plan-amount">$69.990 <span>CLP / mes</span></div>
+                  <p class="plan-trial-sub">$0 hoy por 10 días ingresando tu tarjeta · Cancela cuando quieras</p>
                   <ul class="plan-list">
-                    <li>Ecosistema Meta completo (Facebook + Instagram)</li>
-                    <li>Hasta 5 marcas o páginas gestionadas por separado</li>
-                    <li>Historias, Flyers 4:5 y Video Reels MP4 ilimitados</li>
-                    <li>Temas, enfoques y templates independientes por página</li>
+                    <li>Hasta 8 marcas/páginas con configuración aislada en un solo panel</li>
+                    <li>Lotes diarios ilimitados (1–20 Historias + Post 1:1 + Video Reels MP4)</li>
+                    <li>Plantillas completas de página compartidas a nivel cuenta entre clientes</li>
+                    <li>Programación prioritaria + catálogos PDF ilimitados</li>
                   </ul>
                 </div>
-                <button class="btn-dark btn-choose-plan" data-plan="agency" style="width:100%;justify-content:center;">Elegir Full 360°</button>
+                <button class="btn-dark btn-choose-plan" data-plan="agency" style="width:100%;justify-content:center;">Probar 10 días gratis ($0 hoy)</button>
               </article>
             </div>
           </div>

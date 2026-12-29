@@ -741,7 +741,7 @@ function renderProductPhotoShowcaseHtml(d) {
     ? `<div data-preserve-color="1" data-text-role="price" style="position:absolute;top:-14px;right:-10px;padding:10px 20px;border-radius:999px;background:linear-gradient(135deg,${accent},${accent2});color:#ffffff;font-weight:900;font-size:${isStory ? 26 : 22}px;letter-spacing:0.02em;box-shadow:0 12px 28px rgba(0,0,0,0.36);border:2px solid rgba(255,255,255,0.75);">${esc(d.priceShort)}</div>`
     : '';
 
-  return `<div class="trimix-product-photo-wrap" data-preserve-color="1" data-photo-pos="${esc(effPos)}" style="position:absolute;${posStyle}z-index:26;pointer-events:none;">
+  return `<div class="trimix-product-photo-wrap" data-preserve-color="1" data-photo-pos="${esc(effPos)}" style="position:absolute;${posStyle}z-index:48;opacity:1;visibility:visible;pointer-events:none;">
     <div style="position:relative;${frameStyle}">
       <img class="trimix-product-photo" data-preserve-color="1" src="${esc(d.productImageDataUri)}" alt="${esc(d.productName || 'Producto')}" style="${imgStyle}" />
       ${cfg.frame !== 'clean_cutout' ? priceChip : ''}

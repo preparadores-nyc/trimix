@@ -405,11 +405,28 @@ function upsertBrand(payload, ownerId = 'guest') {
     schedule: { enabled: false, time: '11:00', timezone: 'America/Santiago', targets: ['instagram', 'facebook'], lastRunDate: null }
   };
 
+  const prevProductsById = new Map(
+    (Array.isArray(prev.products) ? prev.products : []).map((p) => [String(p?.id || ''), p])
+  );
+  const mergedProducts = Array.isArray(payload.products)
+    ? payload.products.map((p) => {
+        const old = prevProductsById.get(String(p?.id || ''));
+        if (!old) return p;
+        return {
+          ...p,
+          imageUrl: p.imageUrl !== undefined ? p.imageUrl : (old.imageUrl || ''),
+          imageConfig: p.imageConfig !== undefined ? p.imageConfig : old.imageConfig,
+          preferredTemplateId: p.preferredTemplateId !== undefined ? p.preferredTemplateId : (old.preferredTemplateId || '')
+        };
+      })
+    : (Array.isArray(prev.products) ? prev.products : []);
+
   const merged = normalizeBrandRecord({
     ...prev,
     ...payload,
     id,
     ownerId,
+    products: mergedProducts,
     businessDocs: Array.isArray(payload.businessDocs) ? payload.businessDocs : (Array.isArray(prev.businessDocs) ? prev.businessDocs : []),
     calendarConfig: {
       ...(prev.calendarConfig || { startDate: null, disabledProductIds: [], dateOverrides: {} }),

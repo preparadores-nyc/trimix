@@ -2335,3 +2335,166 @@ test('v3.7.0: 48+ palettes (gradient & solid) for Flyers+Reels, 05:00-18:00 sche
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('v3.8.0: product images render in previews (incl. custom topic & reorder preservation), account-level section + full_page presets across pages, and 10-day card-first Mercado Pago trial', async () => {
+  const { createPlanCheckoutSession } = require('../src/billing/mercadoPago');
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const reg = registerUser({ name: 'Cliente v38', email: `v38_${Date.now()}@trimixtest.cl`, password: 'Password123!' });
+  activatePlanForUser(reg.user.id, 'agency', { amountClp: 69990, paymentRef: `MP-V38-${Date.now()}` });
+  const hdrAuth = { Authorization: `Bearer ${reg.token}` };
+  const hdrJson = { ...hdrAuth, 'Content-Type': 'application/json' };
+
+  try {
+    // 1) 10-day card-first free trial in /api/plans and Mercado Pago Preapproval payload
+    const plansRes = await fetch(`${base}/api/plans`).then((r) => r.json());
+    assert.equal(plansRes.ok, true);
+    assert.equal(plansRes.trialDays, 10);
+    assert.equal(plansRes.requiresCardForTrial, true);
+    const proPlan = plansRes.plans.find((p) => p.id === 'pro');
+    assert.equal(proPlan.trialDays, 10);
+    assert.equal(proPlan.requiresCardForTrial, true);
+
+    let capturedMpBody = null;
+    const mpCheckout = await createPlanCheckoutSession({
+      user: reg.user,
+      plan: proPlan,
+      billingType: 'subscription',
+      returnBase: 'https://trimix-production.up.railway.app',
+      webhookUrl: 'https://trimix-production.up.railway.app/api/mp-webhook',
+      accessToken: 'TEST-TOKEN',
+      fetchFn: async (_url, opts) => {
+        capturedMpBody = JSON.parse(opts.body);
+        return { ok: true, status: 201, json: async () => ({ id: 'pre_10d_test', init_point: 'https://mp.test/init' }) };
+      }
+    });
+    assert.equal(mpCheckout.trialDays, 10);
+    assert.deepEqual(capturedMpBody.auto_recurring.free_trial, { frequency: 10, frequency_type: 'days' });
+
+    // 2) Create Page A with 2 products, upload photo ONLY to product #2, verify reorder preserves photo AND custom topic + live preview include photo!
+    const pA = await fetch(`${base}/api/brands`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({
+        name: 'Tienda Norte',
+        storyTemplateId: 'gold-stage-3d',
+        topicMode: 'custom',
+        customTopic: 'Zapatilla Runner Pro — $49.990',
+        flyerStyleConfig: {
+          textSizes: { brand: 1.35, title: 1.45 },
+          colorVariation: { mode: 'random', frequency: 'per_piece', fillMode: 'solid' }
+        },
+        reelConfig: {
+          style: 'cyber_futuristic',
+          durationSec: 15,
+          colorVariation: { mode: 'random', frequency: 'daily', fillMode: 'solid' }
+        },
+        schedule: { enabled: false, time: '07:00', targets: ['instagram', 'facebook'] },
+        products: [
+          { id: 'p-1', name: 'Polera Básica', price: '$12.990' },
+          { id: 'p-2', name: 'Zapatilla Runner Pro', price: '$49.990' }
+        ]
+      })
+    }).then((r) => r.json());
+    assert.equal(pA.ok, true);
+
+    const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const fd = new FormData();
+    fd.append('image', new Blob([tinyPng], { type: 'image/png' }), 'zapatilla foto.png');
+    const up = await fetch(`${base}/api/brands/${pA.brand.id}/products/p-2/image`, {
+      method: 'POST',
+      headers: hdrAuth,
+      body: fd
+    }).then((r) => r.json());
+    assert.equal(up.ok, true);
+    assert.ok(up.imageUrl.startsWith('/api/product-images/'));
+
+    // Reorder sending products WITHOUT imageUrl must still preserve uploaded imageUrl!
+    const reord = await fetch(`${base}/api/brands/${pA.brand.id}/products/order`, {
+      method: 'PUT',
+      headers: hdrJson,
+      body: JSON.stringify({
+        products: [
+          { id: 'p-1', name: 'Polera Básica', price: '$12.990' },
+          { id: 'p-2', name: 'Zapatilla Runner Pro', price: '$49.990' }
+        ]
+      })
+    }).then((r) => r.json());
+    assert.equal(reord.ok, true);
+    assert.equal(reord.brand.products[1].imageUrl, up.imageUrl, 'Reorder must preserve product imageUrl');
+
+    // Live preview HTML MUST contain the uploaded product photo even when photo is on product #2 & customTopic is active!
+    const previewHtml = await fetch(
+      `${base}/api/templates/gold-stage-3d/preview?format=story&brandId=${encodeURIComponent(pA.brand.id)}`,
+      { headers: hdrAuth }
+    ).then((r) => r.text());
+    assert.ok(previewHtml.includes('class="trimix-product-photo"'), 'Live preview must render uploaded product photo');
+    assert.ok(previewHtml.includes('data:image/png;base64,'), 'Product photo must be embedded as base64 data URI');
+
+    // Mock batch generation in customTopic mode MUST embed product photo in stories & feed!
+    const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'trimix-v38-'));
+    try {
+      const manifest = await generateTrimixBatch({
+        brand: reord.brand,
+        outDir: tmpOut,
+        batchId: 'batch-v38',
+        includeVideo: false,
+        imageGenerator: async (args) => {
+          fs.writeFileSync(args.outPath, 'jpg');
+          return { outPath: args.outPath, model: 'mock' };
+        }
+      });
+      assert.equal(manifest.stories[0].hasProductImage, true, 'Story 1 must include uploaded product image');
+      assert.equal(manifest.feedFlyer.hasProductImage, true, 'Feed flyer must include uploaded product image');
+    } finally {
+      fs.rmSync(tmpOut, { recursive: true, force: true });
+    }
+
+    // 3) Save section preset (flyer_design) AND full_page preset from Page A, then see & apply them on Page B!
+    const savedSection = await fetch(`${base}/api/preset-templates`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({ section: 'flyer_design', name: 'Mi Diseño Oro Sólido', brandId: pA.brand.id })
+    }).then((r) => r.json());
+    assert.equal(savedSection.ok, true);
+
+    const savedFull = await fetch(`${base}/api/preset-templates`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({ section: 'full_page', name: 'Setup Maestro Completo', brandId: pA.brand.id })
+    }).then((r) => r.json());
+    assert.equal(savedFull.ok, true);
+
+    const pB = await fetch(`${base}/api/brands`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({ name: 'Tienda Sur', storyTemplateId: 'glass-pink' })
+    }).then((r) => r.json());
+    assert.equal(pB.ok, true);
+
+    // Account-level listing must show both presets regardless of active page
+    const allPresets = await fetch(`${base}/api/preset-templates`, { headers: hdrAuth }).then((r) => r.json());
+    assert.equal(allPresets.ok, true);
+    assert.ok(allPresets.presets.some((p) => p.id === savedSection.preset.id));
+    assert.ok(allPresets.presets.some((p) => p.id === savedFull.preset.id));
+
+    // Apply full_page preset onto Page B and confirm ALL sections copied cleanly without overwriting Page B's name!
+    const applied = await fetch(`${base}/api/preset-templates/${savedFull.preset.id}/apply`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({ brandId: pB.brand.id })
+    }).then((r) => r.json());
+    assert.equal(applied.ok, true);
+    assert.equal(applied.brand.name, 'Tienda Sur', 'Applying preset must keep target page name');
+    assert.equal(applied.brand.storyTemplateId, 'gold-stage-3d');
+    assert.equal(applied.brand.flyerStyleConfig.colorVariation.fillMode, 'solid');
+    assert.equal(applied.brand.flyerStyleConfig.textSizes.brand, 1.35);
+    assert.equal(applied.brand.reelConfig.style, 'cyber_futuristic');
+    assert.equal(applied.brand.reelConfig.colorVariation.fillMode, 'solid');
+    assert.equal(applied.brand.schedule.time, '07:00');
+  } finally {
+    deleteUserAccount(reg.user.id);
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

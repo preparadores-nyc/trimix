@@ -129,30 +129,57 @@ async function createPlanCheckoutSession({
     };
   }
 
+  const trialDays = Math.max(0, Number(plan.trialDays ?? 10));
   const startDate = new Date(Date.now() + 2 * 60 * 1000).toISOString();
-  const reason = `Trimix ${plan.name} (${plan.badge})`.slice(0, 60);
-  const { ok, data } = await mpApiRequest({
+  const reason = `Trimix ${plan.name} (${trialDays} días gratis)`.slice(0, 60);
+  const preapprovalBody = {
+    reason,
+    external_reference: extRef,
+    payer_email: user.email,
+    auto_recurring: {
+      frequency: 1,
+      frequency_type: 'months',
+      transaction_amount: plan.priceClp,
+      currency_id: 'CLP',
+      start_date: startDate,
+      ...(trialDays > 0 ? { free_trial: { frequency: trialDays, frequency_type: 'days' } } : {})
+    },
+    back_url: `${returnBase}/?mp_status=sub_return&plan=${plan.id}&ref=${checkoutId}`,
+    status: 'pending'
+  };
+
+  let { ok, data } = await mpApiRequest({
     url: 'https://api.mercadopago.com/preapproval',
     method: 'POST',
     accessToken,
     fetchFn,
-    body: {
-      reason,
-      external_reference: extRef,
-      payer_email: user.email,
+    body: preapprovalBody
+  });
+
+  // Fallback si la cuenta MP no acepta `free_trial`: diferir el primer cobro 10 días vía `start_date`
+  if ((!ok || !data.init_point) && trialDays > 0) {
+    const deferredStart = new Date(Date.now() + trialDays * 86400 * 1000).toISOString();
+    const fallbackBody = {
+      ...preapprovalBody,
       auto_recurring: {
         frequency: 1,
         frequency_type: 'months',
         transaction_amount: plan.priceClp,
         currency_id: 'CLP',
-        start_date: startDate
-      },
-      back_url: `${returnBase}/?mp_status=sub_return&plan=${plan.id}&ref=${checkoutId}`,
-      status: 'pending'
-    }
-  });
+        start_date: deferredStart
+      }
+    };
+    ({ ok, data } = await mpApiRequest({
+      url: 'https://api.mercadopago.com/preapproval',
+      method: 'POST',
+      accessToken,
+      fetchFn,
+      body: fallbackBody
+    }));
+  }
+
   if (!ok || !data.init_point) {
-    throw new Error(data.message || 'Mercado Pago no pudo crear la suscripción mensual.');
+    throw new Error(data.message || 'Mercado Pago no pudo crear la suscripción con 10 días gratis.');
   }
   if (store?.savePendingCheckout) {
     store.savePendingCheckout({
@@ -160,12 +187,14 @@ async function createPlanCheckoutSession({
       userId: user.id,
       planId: plan.id,
       billingType: 'subscription',
+      trialDays,
       mpPreapprovalId: data.id || null
     });
   }
   return {
     mode: 'mercadopago',
     billingType: 'subscription',
+    trialDays,
     initPoint: data.init_point,
     checkoutUrl: data.init_point,
     preapprovalId: data.id,

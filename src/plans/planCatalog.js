@@ -17,11 +17,13 @@ function isUnlimitedAdminEmail(email) {
 const PLANS = {
   trial: {
     id: 'trial',
-    name: 'Demo Gratis',
-    badge: 'PRUEBA INMEDIATA',
+    name: 'Cuenta Gratuita (Sin tarjeta)',
+    badge: 'ACTIVA 10 DÍAS GRATIS CON TARJETA',
     priceClp: 0,
     priceUsd: 0,
-    billingLabel: 'Gratis para probar',
+    trialDays: 10,
+    requiresCardForTrial: true,
+    billingLabel: 'Activa tu prueba de 10 días gratis ($0 hoy)',
     accent: '#ec4899',
     maxChannels: 1,
     maxBrands: 1,
@@ -31,41 +33,47 @@ const PLANS = {
     allowLivePublish: false,
     allowedPlatforms: ['instagram', 'facebook'],
     features: [
-      'Análisis automático de tu página o perfil Meta',
-      '2 vistas previas gratis (3 Historias + 1 Video Reel MP4)',
-      'Diseño editorial 3D rosado & moderno',
-      'Sin tarjeta de crédito para probar'
+      'Explora el estudio y genera hasta 2 vistas previas de prueba',
+      'Ingresa tu tarjeta/medio de pago para activar 10 días gratis ($0 hoy)',
+      'Publicación automática y lotes completos al iniciar tus 10 días gratis',
+      'Cancela online antes del día 10 sin ningún cobro'
     ]
   },
   starter: {
     id: 'starter',
-    name: 'Plan Impulso',
-    badge: '1 RED META',
+    name: 'Plan Emprende',
+    badge: '10 DÍAS GRATIS · $0 HOY',
     priceClp: 19990,
     priceUsd: 22,
-    billingLabel: '$19.990 CLP / mes',
+    trialDays: 10,
+    requiresCardForTrial: true,
+    trialNote: '10 días gratis ingresando tu tarjeta · Luego $19.990 CLP/mes · Cancela cuando quieras',
+    billingLabel: '10 días gratis · Luego $19.990 CLP / mes',
     accent: '#f43f5e',
     maxChannels: 1,
     maxBrands: 1,
-    monthlyBatches: 12,
+    monthlyBatches: 15,
     allowVideoReels: true,
     allowAutoSchedule: false,
     allowLivePublish: true,
     allowedPlatforms: ['facebook', 'instagram'],
     features: [
-      'Conecta 1 cuenta compatible Meta (Instagram Profesional o Página FB)',
-      'Análisis inteligente automático de tu marca',
-      '12 lotes mensuales (36 Historias + 12 Videos Reels MP4)',
-      'Publicación automática en 1 clic por Meta OAuth'
+      '10 días 100% gratis ingresando tu tarjeta ($0 hoy · cancela antes del día 10)',
+      '1 página conectada (Instagram Profesional o Página de Facebook)',
+      '15 lotes mensuales: Historias 9:16 + Post 1:1 + Video Reel MP4 30fps',
+      '41 plantillas Pro + 48 paletas (degradado/fijo) + fotos de producto + plantillas guardables'
     ]
   },
   pro: {
     id: 'pro',
-    name: 'Plan Pro Viral',
-    badge: 'MÁS POPULAR · 2 REDES META',
+    name: 'Plan Negocio Pro',
+    badge: 'MÁS POPULAR · 10 DÍAS GRATIS',
     priceClp: 34990,
     priceUsd: 39,
-    billingLabel: '$34.990 CLP / mes',
+    trialDays: 10,
+    requiresCardForTrial: true,
+    trialNote: '10 días gratis ingresando tu tarjeta · Luego $34.990 CLP/mes · Cancela cuando quieras',
+    billingLabel: '10 días gratis · Luego $34.990 CLP / mes',
     accent: '#ec4899',
     maxChannels: 2,
     maxBrands: 2,
@@ -75,32 +83,35 @@ const PLANS = {
     allowLivePublish: true,
     allowedPlatforms: ['facebook', 'instagram'],
     features: [
-      'Facebook + Instagram + Meta Business Suite juntos',
-      '30 lotes diarios: 90 Historias + 30 Videos Reels MP4',
-      'Publicación automática diaria programada 24/7',
-      'Análisis profundo + paleta rosado & editorial premium'
+      '10 días 100% gratis ingresando tu tarjeta ($0 hoy · cancela antes del día 10)',
+      'Hasta 2 marcas/páginas en simultáneo (Instagram + Facebook)',
+      'Publicación diaria automática (05:00–18:00) · 1 a 20 productos/día en Historias + Post + Reel',
+      'Flyer Rotativo + Reel Rotativo (13 estilos incl. Presentador HD y 3D) + Mis Plantillas 1-a-1'
     ]
   },
   agency: {
     id: 'agency',
-    name: 'Plan Full 360°',
-    badge: 'MULTI-MARCA + ILIMITADO',
-    priceClp: 59990,
-    priceUsd: 65,
-    billingLabel: '$59.990 CLP / mes',
+    name: 'Plan Agencia 360°',
+    badge: 'MULTI-MARCA · 10 DÍAS GRATIS',
+    priceClp: 69990,
+    priceUsd: 75,
+    trialDays: 10,
+    requiresCardForTrial: true,
+    trialNote: '10 días gratis ingresando tu tarjeta · Luego $69.990 CLP/mes · Cancela cuando quieras',
+    billingLabel: '10 días gratis · Luego $69.990 CLP / mes',
     accent: '#8b5cf6',
     maxChannels: 2,
-    maxBrands: 5,
+    maxBrands: 8,
     monthlyBatches: 999,
     allowVideoReels: true,
     allowAutoSchedule: true,
     allowLivePublish: true,
     allowedPlatforms: ['facebook', 'instagram'],
     features: [
-      'Facebook + Instagram + Meta Business Suite ilimitados',
-      'Hasta 5 marcas/empresas administradas en un panel',
-      'Videos Reels MP4 + Historias + Flyers ilimitados',
-      'Programación diaria automática con prioridad máxima'
+      '10 días 100% gratis ingresando tu tarjeta ($0 hoy · cancela antes del día 10)',
+      'Hasta 8 marcas/páginas con configuración aislada y plantillas compartidas a nivel cuenta',
+      'Lotes diarios ilimitados (1–20 Historias + Post 1:1 + Reels MP4) en Instagram y Facebook',
+      'Programación automática prioritaria + catálogos PDF ilimitados + plantillas completas de página'
     ]
   }
 };
@@ -153,7 +164,7 @@ function assertPlanAllowsAction(user, { targets = [], mode = 'preview', wantVide
       ok: false,
       code: 'PLAN_UPGRADE_REQUIRED',
       recommendedPlan: recommendPlanForSelection({ channels: cleanTargets, wantVideoReels: wantVideo, wantDailyAuto: false }).id,
-      error: `Tu plan actual (${plan.name}) solo incluye Vista Previa. Elige Starter, Pro Viral o Full 360° para publicar automáticamente en tus redes.`
+      error: `Activa primero tu prueba de 10 días gratis ($0 hoy) ingresando tu tarjeta en Mercado Pago para publicar automáticamente en tus redes.`
     };
   }
 
@@ -162,7 +173,7 @@ function assertPlanAllowsAction(user, { targets = [], mode = 'preview', wantVide
       ok: false,
       code: 'PLAN_SCHEDULE_LOCKED',
       recommendedPlan: 'pro',
-      error: `La programación automática diaria requiere Plan Pro Viral o Full 360°.`
+      error: `La programación automática diaria requiere Plan Negocio Pro o Agencia 360° (ambos incluyen 10 días gratis ingresando tu tarjeta).`
     };
   }
 
