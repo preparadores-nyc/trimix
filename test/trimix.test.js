@@ -315,12 +315,12 @@ test('Official OAuth Vault stores tokens securely, selects pages, and builds sta
   assert.equal(cleared.compatibility.overallStatus, 'pending');
 });
 
-test('22 HTML+Canvas 3D Pro templates converted 1-to-1 from reference flyers + Mis Templates (100% free engine)', async () => {
-  assert.equal(TEMPLATE_CATEGORIES.length, 6);
-  assert.equal(TEMPLATES.length, 22);
+test('41 HTML+Canvas 3D Pro templates converted 1-to-1 from reference flyers + Mis Templates (100% free engine)', async () => {
+  assert.equal(TEMPLATE_CATEGORIES.length, 7);
+  assert.equal(TEMPLATES.length, 41);
 
   const { buildHtmlFlyer } = require('../src/creative/htmlTemplates');
-  // Verificar que todas las 22 plantillas renderizan HTML válido y eliminan emojis no solicitados
+  // Verificar que todas las 41 plantillas renderizan HTML válido y eliminan emojis no solicitados
   for (const tpl of TEMPLATES) {
     const html = buildHtmlFlyer({
       brand: { name: 'Demo Pro', website: 'demo.cl', whatsapp: '+56 9 1111 2222' },
@@ -361,16 +361,19 @@ test('22 HTML+Canvas 3D Pro templates converted 1-to-1 from reference flyers + M
     const port = server.address().port;
     const catRes = await fetch(`http://127.0.0.1:${port}/api/templates`).then((r) => r.json());
     assert.equal(catRes.ok, true);
-    assert.equal(catRes.categories.length, 6);
-    assert.ok(catRes.templates.length >= 22);
+    assert.equal(catRes.categories.length, 7);
+    assert.ok(catRes.templates.length >= 41);
     assert.equal(catRes.aiEngine.provider, 'html_playwright_free');
     assert.equal(catRes.aiEngine.enabled, true);
 
     const glassRes = await fetch(`http://127.0.0.1:${port}/api/templates?category=glassmorphism`).then((r) => r.json());
-    assert.equal(glassRes.templates.length, 7);
+    assert.equal(glassRes.templates.length, 8);
 
     const saasRes = await fetch(`http://127.0.0.1:${port}/api/templates?category=saas-comercial`).then((r) => r.json());
-    assert.equal(saasRes.templates.length, 4);
+    assert.equal(saasRes.templates.length, 10);
+
+    const socialCreativoRes = await fetch(`http://127.0.0.1:${port}/api/templates?category=social-creativo`).then((r) => r.json());
+    assert.equal(socialCreativoRes.templates.length, 3);
 
     const angRes = await fetch(`http://127.0.0.1:${port}/api/content-angles`).then((r) => r.json());
     assert.equal(angRes.ok, true);
@@ -1672,5 +1675,102 @@ test('Strict Meta portfolio & per-page isolation: select-page isolates workspace
   } finally {
     deleteUserAccount(reg.user.id);
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('Flyer Rotativo + Reel Rotativo choose a DIFFERENT template and Reel style every day, isolated per page', async () => {
+  const { resolveTemplateForDay } = require('../src/creative/templateCatalog');
+  const { resolveReelStyleForDay } = require('../src/creative/reelDirector');
+  const { upsertBrand, getBrand } = require('../src/jobs/scheduler');
+
+  const reg = registerUser({ name: 'Rot Tester', email: `rot_${Date.now()}@trimixtest.cl`, password: 'Password123!' });
+  activatePlanForUser(reg.user.id, 'agency', { paymentRef: `ROT-${Date.now()}`, amountClp: 59990 });
+  const ownerId = reg.user.id;
+
+  try {
+    const bRot = upsertBrand({
+      name: 'Página Rotativa Pro',
+      storyTemplateId: 'glass-pink',
+      feedTemplateId: 'glass-pink',
+      templateRotation: {
+        enabled: true,
+        templateIds: ['fintech-cupo-aprobado', 'acid-lime-flag', 'versus-rojo-menta', 'midnight-violet-horizon']
+      },
+      reelConfig: {
+        style: 'flyer_sync',
+        pace: 'balanced',
+        audioMode: 'music_sfx',
+        showCaptions: true,
+        rotation: {
+          enabled: true,
+          styles: ['cinema_3d', 'animation_2d', 'kinetic_neon']
+        }
+      }
+    }, ownerId);
+
+    const bFixed = upsertBrand({
+      name: 'Página Fija',
+      storyTemplateId: 'lila-tarjeta-3d',
+      feedTemplateId: 'lila-tarjeta-3d',
+      templateRotation: { enabled: false, templateIds: [] },
+      reelConfig: { style: 'minimal_luxury', rotation: { enabled: false, styles: [] } }
+    }, ownerId);
+
+    // Persistencia aislada por página
+    const reloadedRot = getBrand(bRot.id, ownerId);
+    const reloadedFixed = getBrand(bFixed.id, ownerId);
+    assert.equal(reloadedRot.templateRotation.enabled, true);
+    assert.equal(reloadedRot.templateRotation.templateIds.length, 4);
+    assert.equal(reloadedRot.reelConfig.rotation.enabled, true);
+    assert.deepEqual(reloadedRot.reelConfig.rotation.styles, ['cinema_3d', 'animation_2d', 'kinetic_neon']);
+    assert.equal(reloadedFixed.templateRotation.enabled, false);
+    assert.equal(reloadedFixed.reelConfig.rotation.enabled, false);
+
+    // Rotación diaria determinística: Día 0 != Día 1 != Día 2
+    const t0 = resolveTemplateForDay(reloadedRot, { format: 'story', dayOffset: 0 });
+    const t1 = resolveTemplateForDay(reloadedRot, { format: 'story', dayOffset: 1 });
+    const t2 = resolveTemplateForDay(reloadedRot, { format: 'story', dayOffset: 2 });
+    assert.equal(t0.isRotating, true);
+    assert.equal(t0.poolSize, 4);
+    assert.notEqual(t0.template.id, t1.template.id);
+    assert.notEqual(t1.template.id, t2.template.id);
+    assert.equal(t0.nextTemplate.id, t1.template.id);
+
+    const r0 = resolveReelStyleForDay(reloadedRot, 0);
+    const r1 = resolveReelStyleForDay(reloadedRot, 1);
+    const r2 = resolveReelStyleForDay(reloadedRot, 2);
+    assert.equal(r0.isRotating, true);
+    assert.equal(r0.poolSize, 3);
+    assert.notEqual(r0.style, r1.style);
+    assert.notEqual(r1.style, r2.style);
+    assert.equal(r0.nextStyle, r1.style);
+
+    // Página fija mantiene siempre su plantilla y estilo fijos
+    const tf0 = resolveTemplateForDay(reloadedFixed, { format: 'feed', dayOffset: 0 });
+    const tf1 = resolveTemplateForDay(reloadedFixed, { format: 'feed', dayOffset: 1 });
+    assert.equal(tf0.isRotating, false);
+    assert.equal(tf0.template.id, 'lila-tarjeta-3d');
+    assert.equal(tf1.template.id, 'lila-tarjeta-3d');
+
+    const rf0 = resolveReelStyleForDay(reloadedFixed, 0);
+    const rf1 = resolveReelStyleForDay(reloadedFixed, 1);
+    assert.equal(rf0.isRotating, false);
+    assert.equal(rf0.style, 'minimal_luxury');
+    assert.equal(rf1.style, 'minimal_luxury');
+
+    // Todas las 19 nuevas plantillas tienen su miniatura JPG generada en docs/assets/templates
+    const new19 = [
+      'fintech-cupo-aprobado', 'lila-tarjeta-3d', 'amber-workspace-ui', 'arcoiris-card-azul',
+      'amarillo-moneda-3d', 'obsidian-phone-regalo', 'editorial-ilustracion-fuego', 'obsidian-rainbow-metal',
+      'cobalt-b2b-dashboard', 'acid-lime-flag', 'comic-duo-showcase', 'versus-rojo-menta',
+      'pastel-aurora-checklist', 'fintech-comparativa-cards', 'lavanda-estilo-pos', 'midnight-violet-horizon',
+      'naranja-tres-pasos', 'violet-iphone-paso', 'clean-app-oferta-badge'
+    ];
+    for (const id of new19) {
+      const jpg = path.join(__dirname, '..', 'docs', 'assets', 'templates', `${id}.jpg`);
+      assert.ok(fs.existsSync(jpg) && fs.statSync(jpg).size > 8000, `Missing static thumbnail for ${id}`);
+    }
+  } finally {
+    deleteUserAccount(reg.user.id);
   }
 });

@@ -179,6 +179,12 @@ function getActiveBrandObj() {
 }
 
 function resolveStyleName(brand) {
+  const rot = brand?.templateRotation;
+  if (rot?.enabled) {
+    const ids = Array.isArray(rot.templateIds) ? rot.templateIds : [];
+    const pool = ids.length ? ids : myTemplates.map((t) => t.id);
+    return `Rotativo (${pool.length} plantilla${pool.length === 1 ? '' : 's'})`;
+  }
   const sid = brand?.storyTemplateId || 'glass-pink';
   const found = myTemplates.find((t) => t.id === sid);
   if (found) return found.name;
@@ -186,6 +192,12 @@ function resolveStyleName(brand) {
 }
 
 function resolveReelStyleName(brand) {
+  const rot = brand?.reelConfig?.rotation;
+  if (rot?.enabled) {
+    const ids = Array.isArray(rot.styles) ? rot.styles : [];
+    const count = ids.length || reelStyleOptions.length;
+    return `Rotativo (${count} estilo${count === 1 ? '' : 's'})`;
+  }
   const rid = brand?.reelConfig?.style || 'flyer_sync';
   const found = reelStyleOptions.find((x) => x.id === rid);
   return found ? found.name : 'Sincronizado con tus Flyers';
@@ -1099,6 +1111,29 @@ async function saveBrandStyleSelection(templateId) {
   }
 }
 
+let templateRotationSavePromise = Promise.resolve();
+function persistTemplateRotation(nextRot) {
+  if (!activeBrandId) return Promise.resolve();
+  const cleanRot = {
+    enabled: Boolean(nextRot?.enabled),
+    templateIds: [...new Set((Array.isArray(nextRot?.templateIds) ? nextRot.templateIds : []).map(String).filter(Boolean))]
+  };
+  const idx = brands.findIndex((x) => x.id === activeBrandId);
+  if (idx >= 0) {
+    brands[idx] = { ...brands[idx], templateRotation: cleanRot };
+  }
+  renderMyTemplatesGallery();
+  updateLaunchSummary();
+  const req = api('/api/brands', {
+    method: 'POST',
+    body: JSON.stringify({ id: activeBrandId, templateRotation: cleanRot })
+  }).catch((err) => {
+    alert(err.message);
+  });
+  templateRotationSavePromise = req;
+  return req;
+}
+
 function updateTemplateCarouselButtons() {
   const track = $('tplGalleryGrid');
   const btnPrev = $('btnTplPrev');
@@ -1116,6 +1151,27 @@ function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
 
   const b = getActiveBrandObj();
   const activeTplId = b?.storyTemplateId && b.storyTemplateId !== 'ai-auto' ? b.storyTemplateId : 'glass-pink';
+  const rotEnabled = Boolean(b?.templateRotation?.enabled);
+  const rotIds = Array.isArray(b?.templateRotation?.templateIds) ? b.templateRotation.templateIds : [];
+  const rotSet = new Set(rotIds);
+
+  if ($('chkTemplateRotation')) $('chkTemplateRotation').checked = rotEnabled;
+  if ($('tplRotationBar')) $('tplRotationBar').classList.toggle('active', rotEnabled);
+  if ($('tplRotationControls')) $('tplRotationControls').style.display = rotEnabled ? 'flex' : 'none';
+  if ($('tplRotationSummary')) {
+    if (!rotEnabled) {
+      $('tplRotationSummary').textContent = 'Desactivado · Se usa siempre la plantilla fija elegida.';
+    } else if (!rotIds.length) {
+      $('tplRotationSummary').textContent = `Activo · Rotará automáticamente entre todas las plantillas (${myTemplates.length}) o elige abajo cuáles quieres rotar.`;
+    } else {
+      $('tplRotationSummary').textContent = `Activo · Rotando 1 distinta cada día entre ${rotIds.length} plantilla${rotIds.length === 1 ? '' : 's'} seleccionada${rotIds.length === 1 ? '' : 's'} para esta página.`;
+    }
+  }
+  if ($('tplCarouselHint')) {
+    $('tplCarouselHint').textContent = rotEnabled
+      ? 'Modo rotativo activo: haz clic en las plantillas que deseas incluir o quitar de la rotación diaria.'
+      : 'Desliza hacia los lados (o usa las flechas) para explorar y elegir tu plantilla.';
+  }
 
   if (tabsWrap) {
     const allTabs = [
@@ -1156,13 +1212,22 @@ function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
   }
 
   grid.innerHTML = filtered.map((t) => {
-    const isSel = activeTplId === t.id;
+    const isSel = !rotEnabled && activeTplId === t.id;
+    const inRot = rotEnabled && rotSet.has(t.id);
+    const rotOrder = inRot ? (rotIds.indexOf(t.id) + 1) : 0;
     const imgSrc = t.thumbFeedUrl ? `${API_BASE}${t.thumbFeedUrl}` : `${API_BASE}/api/templates/${encodeURIComponent(t.id)}/thumb.svg`;
     const previewUrl = `${API_BASE}/api/templates/${encodeURIComponent(t.id)}/preview?format=feed&brandId=${encodeURIComponent(activeBrandId || '')}`;
+    const cardCls = rotEnabled ? (inRot ? 'in-rotation' : '') : (isSel ? 'active' : '');
+    const tagCls = rotEnabled ? (inRot ? 'rot' : '') : (isSel ? 'active' : '');
+    const tagTxt = rotEnabled
+      ? (inRot ? `Rotación #${rotOrder}` : escHtml(t.badge || 'PRO'))
+      : (isSel ? 'Activa' : escHtml(t.badge || 'PRO'));
+    const btnCls = rotEnabled ? (inRot ? 'btn-primary' : 'btn-dark') : (isSel ? 'btn-primary' : 'btn-dark');
+    const btnTxt = rotEnabled ? (inRot ? '✓ En rotación' : '+ Incluir') : (isSel ? 'Seleccionada' : 'Usar plantilla');
     return `
-      <article class="my-tpl-item ${isSel ? 'active' : ''}" data-tpl-card="${escHtml(t.id)}">
+      <article class="my-tpl-item ${cardCls}" data-tpl-card="${escHtml(t.id)}">
         <div class="my-tpl-thumb">
-          <span class="my-tpl-tag ${isSel ? 'active' : ''}">${isSel ? 'Activa' : escHtml(t.badge || 'PRO')}</span>
+          <span class="my-tpl-tag ${tagCls}">${tagTxt}</span>
           <img src="${imgSrc}" alt="${escHtml(t.name)}" loading="lazy" />
         </div>
         <div class="my-tpl-meta">
@@ -1172,8 +1237,8 @@ function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
           </div>
           <p>${escHtml(t.tagline || 'Plantilla Pro renderizada en alta definición con tu marca.')}</p>
           <div class="my-tpl-actions">
-            <button type="button" class="${isSel ? 'btn-primary' : 'btn-dark'} btn-sm" style="flex:1;justify-content:center;" data-use-tpl="${escHtml(t.id)}">
-              ${isSel ? 'Seleccionada' : 'Usar plantilla'}
+            <button type="button" class="${btnCls} btn-sm" style="flex:1;justify-content:center;" data-use-tpl="${escHtml(t.id)}">
+              ${btnTxt}
             </button>
             <a href="${previewUrl}" target="_blank" rel="noopener" class="btn-subtle btn-sm" title="Ver en vivo con tu marca">Ver</a>
           </div>
@@ -1183,7 +1248,17 @@ function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
   }).join('');
 
   grid.querySelectorAll('[data-use-tpl]').forEach((btn) => {
-    btn.addEventListener('click', () => saveBrandStyleSelection(btn.dataset.useTpl));
+    btn.addEventListener('click', () => {
+      const tid = btn.dataset.useTpl;
+      if (rotEnabled) {
+        const nextSet = new Set(rotIds);
+        if (nextSet.has(tid)) nextSet.delete(tid);
+        else nextSet.add(tid);
+        persistTemplateRotation({ enabled: true, templateIds: [...nextSet] });
+      } else {
+        saveBrandStyleSelection(tid);
+      }
+    });
   });
   grid.querySelectorAll('[data-del-custom]').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -1199,7 +1274,7 @@ function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
   });
 
   if (scrollToActive) {
-    const activeCard = grid.querySelector('.my-tpl-item.active');
+    const activeCard = grid.querySelector('.my-tpl-item.active, .my-tpl-item.in-rotation');
     if (activeCard) {
       activeCard.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
     }
@@ -1207,21 +1282,30 @@ function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
   requestAnimationFrame(updateTemplateCarouselButtons);
 }
 
-function collectReelConfigFromDom(overrideStyle = null) {
+function collectReelConfigFromDom(overrideStyle = null, overrideRotation = null) {
   const b = getActiveBrandObj();
   const activeStyle = overrideStyle || b?.reelConfig?.style || 'flyer_sync';
+  const prevRot = b?.reelConfig?.rotation || { enabled: false, styles: [] };
+  const nextRot = overrideRotation || {
+    enabled: $('chkReelRotation') ? Boolean($('chkReelRotation').checked) : Boolean(prevRot.enabled),
+    styles: Array.isArray(prevRot.styles) ? prevRot.styles : []
+  };
   return {
     style: activeStyle,
     prompt: $('reelCustomPrompt')?.value?.trim() || '',
     pace: $('reelPaceSelect')?.value || 'balanced',
     audioMode: $('reelAudioSelect')?.value || 'music_sfx',
-    showCaptions: $('chkReelCaptions') ? Boolean($('chkReelCaptions').checked) : true
+    showCaptions: $('chkReelCaptions') ? Boolean($('chkReelCaptions').checked) : true,
+    rotation: {
+      enabled: Boolean(nextRot.enabled),
+      styles: [...new Set((Array.isArray(nextRot.styles) ? nextRot.styles : []).map(String).filter(Boolean))]
+    }
   };
 }
 
-function persistReelConfig(overrideStyle = null, showFeedback = false) {
+function persistReelConfig(overrideStyle = null, showFeedback = false, overrideRotation = null) {
   if (!activeBrandId) return Promise.resolve();
-  const nextCfg = collectReelConfigFromDom(overrideStyle);
+  const nextCfg = collectReelConfigFromDom(overrideStyle, overrideRotation);
   const idx = brands.findIndex((x) => x.id === activeBrandId);
   if (idx >= 0) {
     brands[idx] = { ...brands[idx], reelConfig: nextCfg };
@@ -1233,8 +1317,13 @@ function persistReelConfig(overrideStyle = null, showFeedback = false) {
     body: JSON.stringify({ id: activeBrandId, reelConfig: nextCfg })
   }).then(() => {
     if (showFeedback && $('reelConfigMsg')) {
-      const styleObj = reelStyleOptions.find((x) => x.id === nextCfg.style);
-      $('reelConfigMsg').textContent = `Estilo "${styleObj?.name || nextCfg.style}" y preferencias de Reel guardadas para esta página.`;
+      if (nextCfg.rotation?.enabled) {
+        const cnt = nextCfg.rotation.styles.length || reelStyleOptions.length;
+        $('reelConfigMsg').textContent = `Reel Rotativo guardado para esta página (${cnt} estilo${cnt === 1 ? '' : 's'} en rotación diaria).`;
+      } else {
+        const styleObj = reelStyleOptions.find((x) => x.id === nextCfg.style);
+        $('reelConfigMsg').textContent = `Estilo "${styleObj?.name || nextCfg.style}" y preferencias de Reel guardadas para esta página.`;
+      }
     }
   }).catch((err) => {
     if (showFeedback && $('reelConfigMsg')) $('reelConfigMsg').textContent = err.message;
@@ -1246,12 +1335,33 @@ function persistReelConfig(overrideStyle = null, showFeedback = false) {
 function renderReelCustomizer(b) {
   const grid = $('reelStylesGrid');
   if (!grid || !b) return;
-  const rc = b.reelConfig || { style: 'flyer_sync', pace: 'balanced', audioMode: 'music_sfx', prompt: '', showCaptions: true };
+  const rc = b.reelConfig || { style: 'flyer_sync', pace: 'balanced', audioMode: 'music_sfx', prompt: '', showCaptions: true, rotation: { enabled: false, styles: [] } };
   const activeStyle = rc.style || 'flyer_sync';
+  const rotEnabled = Boolean(rc.rotation?.enabled);
+  const rotStyles = Array.isArray(rc.rotation?.styles) ? rc.rotation.styles : [];
+  const rotSet = new Set(rotStyles);
+
+  if ($('chkReelRotation')) $('chkReelRotation').checked = rotEnabled;
+  if ($('reelRotationBar')) $('reelRotationBar').classList.toggle('active', rotEnabled);
+  if ($('reelRotationControls')) $('reelRotationControls').style.display = rotEnabled ? 'flex' : 'none';
+  if ($('reelRotationSummary')) {
+    if (!rotEnabled) {
+      $('reelRotationSummary').textContent = 'Desactivado · Se usa siempre el estilo de Reel activo.';
+    } else if (!rotStyles.length) {
+      $('reelRotationSummary').textContent = `Activo · Rotará automáticamente entre los ${reelStyleOptions.length} estilos o selecciona abajo cuáles quieres rotar.`;
+    } else {
+      $('reelRotationSummary').textContent = `Activo · Rotando 1 estilo distinto cada día entre ${rotStyles.length} seleccionado${rotStyles.length === 1 ? '' : 's'} para esta página.`;
+    }
+  }
 
   if ($('reelStyleActiveBadge')) {
-    const found = reelStyleOptions.find((x) => x.id === activeStyle);
-    $('reelStyleActiveBadge').textContent = found ? found.name : 'Sincronizado con tus Flyers';
+    if (rotEnabled) {
+      const cnt = rotStyles.length || reelStyleOptions.length;
+      $('reelStyleActiveBadge').textContent = `Rotativo (${cnt} estilos)`;
+    } else {
+      const found = reelStyleOptions.find((x) => x.id === activeStyle);
+      $('reelStyleActiveBadge').textContent = found ? found.name : 'Sincronizado con tus Flyers';
+    }
   }
   if ($('reelCustomPrompt') && document.activeElement !== $('reelCustomPrompt')) {
     $('reelCustomPrompt').value = rc.prompt || '';
@@ -1261,12 +1371,18 @@ function renderReelCustomizer(b) {
   if ($('chkReelCaptions')) $('chkReelCaptions').checked = rc.showCaptions !== false;
 
   grid.innerHTML = reelStyleOptions.map((opt) => {
-    const isSel = opt.id === activeStyle;
+    const isSel = !rotEnabled && opt.id === activeStyle;
+    const inRot = rotEnabled && rotSet.has(opt.id);
+    const cardCls = rotEnabled ? (inRot ? 'in-rotation' : '') : (isSel ? 'selected' : '');
+    const badgeCls = (isSel || inRot) ? 'ok' : '';
+    const badgeTxt = rotEnabled
+      ? (inRot ? `✓ Rotación #${rotStyles.indexOf(opt.id) + 1}` : '+ Incluir')
+      : (isSel ? 'Activo' : escHtml(opt.badge || 'Reel'));
     return `
-      <button type="button" class="reel-style-card ${isSel ? 'selected' : ''}" data-reel-style="${escHtml(opt.id)}">
+      <button type="button" class="reel-style-card ${cardCls}" data-reel-style="${escHtml(opt.id)}">
         <div class="reel-style-head">
           <strong>${escHtml(opt.name)}</strong>
-          <span class="badge ${isSel ? 'ok' : ''}">${isSel ? 'Activo' : escHtml(opt.badge || 'Reel')}</span>
+          <span class="badge ${badgeCls}">${badgeTxt}</span>
         </div>
         <p>${escHtml(opt.desc)}</p>
       </button>
@@ -1275,7 +1391,15 @@ function renderReelCustomizer(b) {
 
   grid.querySelectorAll('[data-reel-style]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      persistReelConfig(btn.dataset.reelStyle, true);
+      const sid = btn.dataset.reelStyle;
+      if (rotEnabled) {
+        const nextSet = new Set(rotStyles);
+        if (nextSet.has(sid)) nextSet.delete(sid);
+        else nextSet.add(sid);
+        persistReelConfig(null, true, { enabled: true, styles: [...nextSet] });
+      } else {
+        persistReelConfig(sid, true);
+      }
     });
   });
 }
@@ -1374,6 +1498,41 @@ $('productFocusSelect')?.addEventListener('change', updateLaunchSummary);
     persistAnalysisSourceOptions();
   });
 });
+$('chkTemplateRotation')?.addEventListener('change', () => {
+  const b = getActiveBrandObj();
+  const enabled = Boolean($('chkTemplateRotation').checked);
+  const existing = Array.isArray(b?.templateRotation?.templateIds) ? b.templateRotation.templateIds : [];
+  const seed = existing.length ? existing : (b?.storyTemplateId && b.storyTemplateId !== 'ai-auto' ? [b.storyTemplateId] : []);
+  persistTemplateRotation({ enabled, templateIds: seed });
+});
+$('btnRotSelectVisible')?.addEventListener('click', () => {
+  const b = getActiveBrandObj();
+  const existing = new Set(Array.isArray(b?.templateRotation?.templateIds) ? b.templateRotation.templateIds : []);
+  const visible = activeTplCategory === 'all' ? myTemplates : myTemplates.filter((t) => t.category === activeTplCategory);
+  visible.forEach((t) => existing.add(t.id));
+  persistTemplateRotation({ enabled: true, templateIds: [...existing] });
+});
+$('btnRotSelectAll')?.addEventListener('click', () => {
+  persistTemplateRotation({ enabled: true, templateIds: myTemplates.map((t) => t.id) });
+});
+$('btnRotClear')?.addEventListener('click', () => {
+  persistTemplateRotation({ enabled: true, templateIds: [] });
+});
+
+$('chkReelRotation')?.addEventListener('change', () => {
+  const b = getActiveBrandObj();
+  const enabled = Boolean($('chkReelRotation').checked);
+  const existing = Array.isArray(b?.reelConfig?.rotation?.styles) ? b.reelConfig.rotation.styles : [];
+  const seed = existing.length ? existing : [b?.reelConfig?.style || 'flyer_sync'];
+  persistReelConfig(null, true, { enabled, styles: seed });
+});
+$('btnReelRotAll')?.addEventListener('click', () => {
+  persistReelConfig(null, true, { enabled: true, styles: reelStyleOptions.map((o) => o.id) });
+});
+$('btnReelRotClear')?.addEventListener('click', () => {
+  persistReelConfig(null, true, { enabled: true, styles: [] });
+});
+
 $('btnSaveReelConfig')?.addEventListener('click', () => persistReelConfig(null, true));
 ['reelPaceSelect', 'reelAudioSelect', 'chkReelCaptions'].forEach((id) => {
   $(id)?.addEventListener('change', () => persistReelConfig(null, true));
@@ -1394,6 +1553,7 @@ document.querySelectorAll('[data-reel-preset]').forEach((btn) => {
 async function refreshSessionAndBrands() {
   await Promise.all([
     analysisOptionsSavePromise.catch(() => {}),
+    templateRotationSavePromise.catch(() => {}),
     reelConfigSavePromise.catch(() => {})
   ]);
   const [cfgRes, plansRes, me, brandsRes] = await Promise.all([

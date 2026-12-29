@@ -36,7 +36,11 @@ class _StepStyleViewState extends State<StepStyleView> {
   final _customTplNameCtrl = TextEditingController();
 
   String _activeCat = 'all';
+  bool _tplRotEnabled = false;
+  List<String> _tplRotIds = [];
   String _reelStyle = 'flyer_sync';
+  bool _reelRotEnabled = false;
+  List<String> _reelRotStyles = [];
   String _reelPace = 'balanced';
   String _reelAudio = 'music_sfx';
   bool _reelCaptions = true;
@@ -64,8 +68,14 @@ class _StepStyleViewState extends State<StepStyleView> {
     _activeCat = 'all';
     _msg = '';
     _customTplNameCtrl.clear();
+    final trot = (b['templateRotation'] as Map<String, dynamic>?) ?? {};
+    _tplRotEnabled = trot['enabled'] == true;
+    _tplRotIds = ((trot['templateIds'] as List<dynamic>?) ?? []).map((e) => e.toString()).toList();
     final rc = (b['reelConfig'] as Map<String, dynamic>?) ?? {};
     _reelStyle = (rc['style'] ?? 'flyer_sync').toString();
+    final rrot = (rc['rotation'] as Map<String, dynamic>?) ?? {};
+    _reelRotEnabled = rrot['enabled'] == true;
+    _reelRotStyles = ((rrot['styles'] as List<dynamic>?) ?? []).map((e) => e.toString()).toList();
     _reelPace = (rc['pace'] ?? 'balanced').toString();
     _reelAudio = (rc['audioMode'] ?? 'music_sfx').toString();
     _reelCaptions = rc['showCaptions'] != false;
@@ -82,6 +92,16 @@ class _StepStyleViewState extends State<StepStyleView> {
   Future<void> _selectTemplate(String tplId) async {
     final b = widget.activeBrand;
     if (b == null) return;
+    if (_tplRotEnabled) {
+      final next = List<String>.from(_tplRotIds);
+      if (next.contains(tplId)) {
+        next.remove(tplId);
+      } else {
+        next.add(tplId);
+      }
+      await _saveTemplateRotation(true, next);
+      return;
+    }
     setState(() => _busy = true);
     try {
       await widget.api.saveBrand({
@@ -90,6 +110,35 @@ class _StepStyleViewState extends State<StepStyleView> {
         'feedTemplateId': tplId,
       });
       await widget.onRefresh();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _saveTemplateRotation(bool enabled, List<String> ids) async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    setState(() {
+      _tplRotEnabled = enabled;
+      _tplRotIds = ids;
+      _busy = true;
+    });
+    try {
+      await widget.api.saveBrand({
+        'id': b['id'],
+        'templateRotation': {
+          'enabled': enabled,
+          'templateIds': ids,
+        },
+      });
+      await widget.onRefresh();
+      setState(() {
+        _msg = enabled
+            ? 'Flyer Rotativo activo (${ids.isEmpty ? widget.templates.length : ids.length} plantillas) para esta página.'
+            : 'Flyer Rotativo desactivado.';
+      });
+    } catch (e) {
+      setState(() => _msg = e.toString());
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -136,12 +185,16 @@ class _StepStyleViewState extends State<StepStyleView> {
     }
   }
 
-  Future<void> _saveReelConfig([String? overrideStyle]) async {
+  Future<void> _saveReelConfig([String? overrideStyle, bool? overrideRotEnabled, List<String>? overrideRotStyles]) async {
     final b = widget.activeBrand;
     if (b == null) return;
     final styleToSave = overrideStyle ?? _reelStyle;
+    final rotEnabled = overrideRotEnabled ?? _reelRotEnabled;
+    final rotStyles = overrideRotStyles ?? _reelRotStyles;
     setState(() {
       _reelStyle = styleToSave;
+      _reelRotEnabled = rotEnabled;
+      _reelRotStyles = rotStyles;
       _busy = true;
     });
     try {
@@ -153,10 +206,18 @@ class _StepStyleViewState extends State<StepStyleView> {
           'pace': _reelPace,
           'audioMode': _reelAudio,
           'showCaptions': _reelCaptions,
+          'rotation': {
+            'enabled': rotEnabled,
+            'styles': rotStyles,
+          },
         },
       });
       await widget.onRefresh();
-      setState(() => _msg = 'Estilo de Video Reel y prompt guardados para esta página.');
+      setState(() {
+        _msg = rotEnabled
+            ? 'Reel Rotativo guardado (${rotStyles.isEmpty ? widget.reelStyles.length : rotStyles.length} estilos) para esta página.'
+            : 'Estilo de Video Reel y prompt guardados para esta página.';
+      });
     } catch (e) {
       setState(() => _msg = e.toString());
     } finally {
@@ -183,8 +244,66 @@ class _StepStyleViewState extends State<StepStyleView> {
         const TrimixSectionHeader(
           kicker: 'Paso 4 de 5',
           title: 'Plantilla y estilo de Reel',
-          subtitle: 'Desliza hacia los lados para elegir tu plantilla de flyer y personaliza el estilo de tu Video Reel.',
+          subtitle: 'Elige una plantilla fija o activa Flyer Rotativo y Reel Rotativo para cambiar automáticamente cada día.',
         ),
+
+        // Modo Flyer Rotativo diario (por página)
+        Material(
+          color: _tplRotEnabled ? TrimixColors.pink.withValues(alpha: 0.08) : TrimixColors.tint,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: _tplRotEnabled ? TrimixColors.pink.withValues(alpha: 0.35) : TrimixColors.border,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  activeTrackColor: TrimixColors.pink,
+                  title: const Text('Flyer Rotativo diario', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  subtitle: Text(
+                    _tplRotEnabled
+                        ? (_tplRotIds.isEmpty
+                            ? 'Rotando entre las ${widget.templates.length} plantillas. Toca abajo para elegir cuáles.'
+                            : 'Rotando 1 distinta cada día entre ${_tplRotIds.length} elegidas.')
+                        : 'Actívalo para usar una plantilla distinta cada día.',
+                    style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted),
+                  ),
+                  value: _tplRotEnabled,
+                  onChanged: _busy
+                      ? null
+                      : (v) {
+                          final seed = _tplRotIds.isNotEmpty ? _tplRotIds : [activeTplId];
+                          _saveTemplateRotation(v, seed);
+                        },
+                ),
+                if (_tplRotEnabled)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Wrap(
+                      spacing: 8,
+                      children: [
+                        ActionChip(
+                          label: const Text('Todas', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                          onPressed: _busy ? null : () => _saveTemplateRotation(true, widget.templates.map((t) => t['id'].toString()).toList()),
+                        ),
+                        ActionChip(
+                          label: const Text('Limpiar', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                          onPressed: _busy ? null : () => _saveTemplateRotation(true, []),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
 
         // Categorías horizontales
         SizedBox(
@@ -237,7 +356,11 @@ class _StepStyleViewState extends State<StepStyleView> {
               itemBuilder: (_, idx) {
                 final t = filtered[idx];
                 final id = t['id'].toString();
-                final isSel = id == activeTplId;
+                final isSel = !_tplRotEnabled && id == activeTplId;
+                final inRot = _tplRotEnabled && _tplRotIds.contains(id);
+                final rotPos = inRot ? (_tplRotIds.indexOf(id) + 1) : 0;
+                final isHighlighted = isSel || inRot;
+                final highlightColor = inRot ? const Color(0xFF7C3AED) : TrimixColors.pink;
                 final thumbUrl = widget.api.resolveUrl((t['thumbFeedUrl'] ?? '').toString());
                 final previewUrl = widget.api.resolveUrl(
                   '/api/templates/${Uri.encodeComponent(id)}/preview?format=feed&brandId=${Uri.encodeComponent((b?['id'] ?? '').toString())}',
@@ -248,13 +371,13 @@ class _StepStyleViewState extends State<StepStyleView> {
                     color: TrimixColors.surface,
                     borderRadius: BorderRadius.circular(18),
                     border: Border.all(
-                      color: isSel ? TrimixColors.pink : TrimixColors.border,
-                      width: isSel ? 2.2 : 1,
+                      color: isHighlighted ? highlightColor : TrimixColors.border,
+                      width: isHighlighted ? 2.2 : 1,
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: isSel
-                            ? TrimixColors.pink.withValues(alpha: 0.16)
+                        color: isHighlighted
+                            ? highlightColor.withValues(alpha: 0.16)
                             : Colors.black.withValues(alpha: 0.04),
                         blurRadius: 14,
                         offset: const Offset(0, 6),
@@ -284,11 +407,13 @@ class _StepStyleViewState extends State<StepStyleView> {
                               child: Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                                 decoration: BoxDecoration(
-                                  color: isSel ? TrimixColors.pink : Colors.black.withValues(alpha: 0.72),
+                                  color: isHighlighted ? highlightColor : Colors.black.withValues(alpha: 0.72),
                                   borderRadius: BorderRadius.circular(999),
                                 ),
                                 child: Text(
-                                  isSel ? 'Activa' : (t['badge'] ?? 'PRO').toString(),
+                                  _tplRotEnabled
+                                      ? (inRot ? 'Rotación #$rotPos' : (t['badge'] ?? 'PRO').toString())
+                                      : (isSel ? 'Activa' : (t['badge'] ?? 'PRO').toString()),
                                   style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600),
                                 ),
                               ),
@@ -313,12 +438,17 @@ class _StepStyleViewState extends State<StepStyleView> {
                                 Expanded(
                                   child: FilledButton(
                                     style: FilledButton.styleFrom(
-                                      backgroundColor: isSel ? TrimixColors.pink : TrimixColors.ink,
+                                      backgroundColor: isHighlighted ? highlightColor : TrimixColors.ink,
                                       padding: const EdgeInsets.symmetric(vertical: 8),
                                       minimumSize: const Size(0, 34),
                                     ),
                                     onPressed: _busy ? null : () => _selectTemplate(id),
-                                    child: Text(isSel ? 'Elegida' : 'Usar', style: const TextStyle(fontSize: 12.5)),
+                                    child: Text(
+                                      _tplRotEnabled
+                                          ? (inRot ? 'En rotación' : '+ Incluir')
+                                          : (isSel ? 'Elegida' : 'Usar'),
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 6),
@@ -371,15 +501,72 @@ class _StepStyleViewState extends State<StepStyleView> {
 
         const Divider(height: 24, color: TrimixColors.border),
 
-        // Personalización independiente del Video Reel (7 estilos incl. Animación 3D Pixar)
+        // Personalización independiente del Video Reel (7 estilos + Reel Rotativo diario)
         const Text(
           'Estilo del Video Reel',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: TrimixColors.ink),
         ),
         const SizedBox(height: 4),
         const Text(
-          'Elige un estilo independiente de tu flyer (ej. Animación 3D o 2D) y escribe qué quieres mostrar.',
+          'Elige un estilo fijo o activa Reel Rotativo para alternar automáticamente entre tus estilos favoritos cada día.',
           style: TextStyle(fontSize: 12.5, color: TrimixColors.muted),
+        ),
+        const SizedBox(height: 10),
+
+        Material(
+          color: _reelRotEnabled ? const Color(0xFF7C3AED).withValues(alpha: 0.08) : TrimixColors.tint,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: _reelRotEnabled ? const Color(0xFF7C3AED).withValues(alpha: 0.35) : TrimixColors.border,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  activeTrackColor: const Color(0xFF7C3AED),
+                  title: const Text('Reel Rotativo diario', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  subtitle: Text(
+                    _reelRotEnabled
+                        ? (_reelRotStyles.isEmpty
+                            ? 'Rotando entre los ${widget.reelStyles.length} estilos. Toca abajo para elegir cuáles.'
+                            : 'Rotando 1 estilo distinto cada día entre ${_reelRotStyles.length} elegidos.')
+                        : 'Actívalo para variar el estilo de tu Video Reel cada día.',
+                    style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted),
+                  ),
+                  value: _reelRotEnabled,
+                  onChanged: _busy
+                      ? null
+                      : (v) {
+                          final seed = _reelRotStyles.isNotEmpty ? _reelRotStyles : [_reelStyle];
+                          _saveReelConfig(null, v, seed);
+                        },
+                ),
+                if (_reelRotEnabled)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Wrap(
+                      spacing: 8,
+                      children: [
+                        ActionChip(
+                          label: const Text('Todos', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                          onPressed: _busy ? null : () => _saveReelConfig(null, true, widget.reelStyles.map((s) => s['id'].toString()).toList()),
+                        ),
+                        ActionChip(
+                          label: const Text('Limpiar', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                          onPressed: _busy ? null : () => _saveReelConfig(null, true, []),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
         const SizedBox(height: 12),
 
@@ -393,18 +580,35 @@ class _StepStyleViewState extends State<StepStyleView> {
             itemBuilder: (_, idx) {
               final st = widget.reelStyles[idx];
               final id = st['id'].toString();
-              final isSel = id == _reelStyle;
+              final isSel = !_reelRotEnabled && id == _reelStyle;
+              final inRot = _reelRotEnabled && _reelRotStyles.contains(id);
+              final isOn = isSel || inRot;
+              final accentColor = inRot ? const Color(0xFF7C3AED) : TrimixColors.pink;
               return GestureDetector(
-                onTap: _busy ? null : () => _saveReelConfig(id),
+                onTap: _busy
+                    ? null
+                    : () {
+                        if (_reelRotEnabled) {
+                          final next = List<String>.from(_reelRotStyles);
+                          if (next.contains(id)) {
+                            next.remove(id);
+                          } else {
+                            next.add(id);
+                          }
+                          _saveReelConfig(null, true, next);
+                        } else {
+                          _saveReelConfig(id);
+                        }
+                      },
                 child: Container(
                   width: 215,
                   padding: const EdgeInsets.all(13),
                   decoration: BoxDecoration(
-                    color: isSel ? TrimixColors.pink.withValues(alpha: 0.09) : TrimixColors.surface,
+                    color: isOn ? accentColor.withValues(alpha: 0.09) : TrimixColors.surface,
                     borderRadius: BorderRadius.circular(15),
                     border: Border.all(
-                      color: isSel ? TrimixColors.pink : TrimixColors.border,
-                      width: isSel ? 2 : 1,
+                      color: isOn ? accentColor : TrimixColors.border,
+                      width: isOn ? 2 : 1,
                     ),
                   ),
                   child: Column(
@@ -422,8 +626,10 @@ class _StepStyleViewState extends State<StepStyleView> {
                           ),
                           const SizedBox(width: 4),
                           TrimixStatusChip(
-                            label: isSel ? 'Activo' : (st['badge'] ?? 'Reel').toString(),
-                            color: isSel ? TrimixColors.ok : TrimixColors.pink,
+                            label: _reelRotEnabled
+                                ? (inRot ? 'Rot #${_reelRotStyles.indexOf(id) + 1}' : '+ Incluir')
+                                : (isSel ? 'Activo' : (st['badge'] ?? 'Reel').toString()),
+                            color: isOn ? TrimixColors.ok : TrimixColors.pink,
                           ),
                         ],
                       ),

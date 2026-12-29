@@ -177,6 +177,12 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
   }
 
   String get _activeTemplateName {
+    final rot = _activeBrand?['templateRotation'];
+    if (rot is Map && rot['enabled'] == true) {
+      final ids = (rot['templateIds'] as List<dynamic>?) ?? [];
+      final cnt = ids.isNotEmpty ? ids.length : _templates.length;
+      return 'Rotativo ($cnt plantillas)';
+    }
     final tid = (_activeBrand?['storyTemplateId'] ?? 'glass-pink').toString();
     for (final t in _templates) {
       if (t['id']?.toString() == tid) return (t['name'] ?? tid).toString();
@@ -185,6 +191,12 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
   }
 
   String get _activeReelStyleName {
+    final rot = _activeBrand?['reelConfig']?['rotation'];
+    if (rot is Map && rot['enabled'] == true) {
+      final ids = (rot['styles'] as List<dynamic>?) ?? [];
+      final cnt = ids.isNotEmpty ? ids.length : _reelStyles.length;
+      return 'Rotativo ($cnt estilos)';
+    }
     final rid = (_activeBrand?['reelConfig']?['style'] ?? 'flyer_sync').toString();
     for (final s in _reelStyles) {
       if (s['id']?.toString() == rid) return (s['name'] ?? rid).toString();

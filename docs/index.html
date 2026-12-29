@@ -564,28 +564,45 @@
         </section>
 
         <!-- ============================================================= -->
-        <!-- PASO 4: PLANTILLAS DE FLYER HTML PRO (22 DISEÑOS + MIS TPLS)  -->
+        <!-- PASO 4: PLANTILLAS DE FLYER HTML PRO (41 DISEÑOS + MIS TPLS)  -->
         <!-- ============================================================= -->
         <section id="view-paso-estilo" class="page-view">
           <div class="step-container wide">
             <header class="page-header">
               <span class="step-kicker">Paso 4 de 5</span>
               <h2>Elige tu plantilla de flyer</h2>
-              <p>Todas las plantillas se renderizan en alta definición con tu marca, tu tema y tus productos de forma instantánea y sin límites de cuota.</p>
+              <p>Todas las plantillas se renderizan en alta definición con tu marca, tu tema y tus productos — o activa el modo <strong>Flyer Rotativo</strong> para cambiar automáticamente de diseño cada día.</p>
             </header>
+
+            <!-- MODO FLYER ROTATIVO DIARIO (POR PÁGINA) -->
+            <div class="rotation-bar" id="tplRotationBar">
+              <label class="rotation-switch">
+                <input type="checkbox" id="chkTemplateRotation" />
+                <span class="rotation-slider"></span>
+                <span class="rotation-text">
+                  <strong>Flyer Rotativo diario</strong>
+                  <small id="tplRotationSummary">Desactivado · Se usa siempre la plantilla fija elegida.</small>
+                </span>
+              </label>
+              <div class="rotation-actions" id="tplRotationControls" style="display:none;">
+                <button type="button" id="btnRotSelectVisible" class="btn-subtle btn-sm">Incluir categoría</button>
+                <button type="button" id="btnRotSelectAll" class="btn-subtle btn-sm">Todas</button>
+                <button type="button" id="btnRotClear" class="text-btn">Limpiar</button>
+              </div>
+            </div>
 
             <!-- FILTROS POR CATEGORÍA + GALERÍA HORIZONTAL DESLIZABLE -->
             <div class="section-block">
               <div class="block-header" style="align-items:center;">
                 <div id="tplCategoryTabs" class="category-pills"></div>
                 <div class="carousel-controls-bar">
-                  <span id="tplCountBadge" class="muted-count">22 plantillas</span>
+                  <span id="tplCountBadge" class="muted-count">41 plantillas</span>
                   <button type="button" id="btnTplPrev" class="carousel-nav-btn" aria-label="Plantillas anteriores" title="Deslizar a la izquierda">‹</button>
                   <button type="button" id="btnTplNext" class="carousel-nav-btn" aria-label="Siguientes plantillas" title="Deslizar a la derecha">›</button>
                 </div>
               </div>
 
-              <p class="carousel-hint">Desliza hacia los lados (o usa las flechas) para explorar y elegir tu plantilla.</p>
+              <p class="carousel-hint" id="tplCarouselHint">Desliza hacia los lados (o usa las flechas) para explorar y elegir tu plantilla.</p>
               <div class="tpl-carousel-shell">
                 <div id="tplGalleryGrid" class="my-templates-grid tpl-carousel-track"></div>
               </div>
@@ -596,7 +613,7 @@
             <!-- OPCIONAL: SUBIR IMAGEN PROPIA A MIS TEMPLATES (CONVERSIÓN PRO AUTOMÁTICA) -->
             <details class="minimal-details">
               <summary>¿Quieres subir tu propia plantilla a Mis Templates? (Se convierte automáticamente al mismo nivel Pro)</summary>
-              <p class="muted-sub" style="margin-top:10px;">Al subir tu diseño de referencia, Trimix extrae su paleta real, polaridad (claro/oscuro) y estilo 3D/glass para convertirlo en una plantilla totalmente usable con tu marca, productos y textos completos — igual que las 22 plantillas integradas.</p>
+              <p class="muted-sub" style="margin-top:10px;">Al subir tu diseño de referencia, Trimix extrae su paleta real, polaridad (claro/oscuro) y estilo 3D/glass para convertirlo en una plantilla totalmente usable con tu marca, productos y textos completos — igual que las 41 plantillas integradas.</p>
               <div class="upload-strip" style="margin-top:14px;">
                 <div class="field-clean">
                   <label for="customTplName">Nombre de tu plantilla</label>
@@ -618,9 +635,25 @@
               <div class="block-header">
                 <div>
                   <h3>Estilo y personalización del Video Reel</h3>
-                  <p class="muted-sub">Puedes elegir un estilo de video distinto a tu plantilla de flyer (por ejemplo Animación 3D Cinematográfica tipo Pixar, Animación 2D, Papel Recortado o Stick Story) y escribir un prompt con lo que quieres que muestre tu Reel.</p>
+                  <p class="muted-sub">Puedes elegir un estilo fijo distinto a tu flyer o activar el modo <strong>Reel Rotativo</strong> para alternar entre los estilos que elijas cada día.</p>
                 </div>
                 <span id="reelStyleActiveBadge" class="badge ok">Sincronizado con tus Flyers</span>
+              </div>
+
+              <!-- MODO REEL ROTATIVO DIARIO (POR PÁGINA) -->
+              <div class="rotation-bar" id="reelRotationBar" style="margin-bottom:14px;">
+                <label class="rotation-switch">
+                  <input type="checkbox" id="chkReelRotation" />
+                  <span class="rotation-slider"></span>
+                  <span class="rotation-text">
+                    <strong>Reel Rotativo diario</strong>
+                    <small id="reelRotationSummary">Desactivado · Se usa siempre el estilo de Reel activo.</small>
+                  </span>
+                </label>
+                <div class="rotation-actions" id="reelRotationControls" style="display:none;">
+                  <button type="button" id="btnReelRotAll" class="btn-subtle btn-sm">Todos los estilos</button>
+                  <button type="button" id="btnReelRotClear" class="text-btn">Limpiar</button>
+                </div>
               </div>
 
               <div id="reelStylesGrid" class="reel-styles-grid"></div>

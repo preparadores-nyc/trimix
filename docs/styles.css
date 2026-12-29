@@ -1632,6 +1632,91 @@ input:focus, select:focus, textarea:focus {
 .my-tpl-item.active {
   box-shadow: 0 0 0 2px var(--pink), 0 14px 30px rgba(236, 72, 153, 0.16);
 }
+.my-tpl-item.in-rotation {
+  box-shadow: 0 0 0 2px #7c3aed, 0 14px 30px rgba(124, 58, 237, 0.16);
+}
+.rotation-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: var(--surface-tint);
+  margin-bottom: 18px;
+}
+.rotation-bar.active {
+  background: linear-gradient(120deg, rgba(236, 72, 153, 0.08), rgba(124, 58, 237, 0.08));
+}
+.rotation-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  flex: 1;
+  min-width: 240px;
+}
+.rotation-switch input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+.rotation-slider {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  flex-shrink: 0;
+  transition: background .18s ease;
+}
+.rotation-slider::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.2);
+  transition: transform .18s ease;
+}
+.rotation-switch input:checked + .rotation-slider {
+  background: var(--grad-brand);
+}
+.rotation-switch input:checked + .rotation-slider::after {
+  transform: translateX(20px);
+}
+.rotation-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rotation-text strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.rotation-text small {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.rotation-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.my-tpl-tag.rot {
+  background: #7c3aed;
+}
+.reel-style-card.in-rotation {
+  border-color: #7c3aed;
+  background: rgba(124, 58, 237, 0.07);
+}
 .my-tpl-thumb {
   position: relative;
   aspect-ratio: 4 / 5;

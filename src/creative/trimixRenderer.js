@@ -16,11 +16,11 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { chromium } = require('playwright-core');
 const { DATA_DIR } = require('../vault/cryptoVault');
-const { resolveTemplateForSlot } = require('./templateCatalog');
+const { resolveTemplateForSlot, resolveTemplateForDay } = require('./templateCatalog');
 const { buildDailyBatchForBrand, buildBrandGroundedTopics, cleanBrandDomain, cleanBrandWhatsapp } = require('../analyzer/contentStrategy');
 const { buildHtmlFlyer } = require('./htmlTemplates');
 const { renderProReelMp4 } = require('./reelStudioEngine');
-const { buildReelStoryboard } = require('./reelDirector');
+const { buildReelStoryboard, resolveReelStyleForDay } = require('./reelDirector');
 
 const DOCS_ASSETS_DIR = path.join(__dirname, '..', '..', 'docs', 'assets');
 const LOGOS_DISK_DIR = path.join(DATA_DIR, 'logos');
@@ -478,13 +478,14 @@ async function buildBatchCopyDraft({
 }) {
   const { storyTopics, feedTopic, featuredProduct, productOfTheDay, angles } =
     selectBatchTopics(brand, dayOffset, productIndex, customTopic);
+  const resolvedReel = resolveReelStyleForDay(brand, dayOffset);
   const storyboard = await buildReelStoryboard({
     brand,
     productOfTheDay,
     featuredProduct,
     feedTopic,
     storyTopics,
-    reelConfig: brand?.reelConfig || null,
+    reelConfig: resolvedReel.effectiveReelConfig,
     allowAi: false
   });
   const caption = buildCaption(brand, feedTopic, productOfTheDay, angles);
@@ -555,8 +556,9 @@ async function generateTrimixBatch({
       : rawLogoSrc);
   const logoDataUri = await resolveLogoDataUri(logoSrc);
 
-  const rawStoryTpl = resolveTemplateForSlot(brand, 'story');
-  const rawFeedTpl = resolveTemplateForSlot(brand, 'feed');
+  const storyRot = resolveTemplateForDay(brand, { format: 'story', dayOffset });
+  const feedRot = resolveTemplateForDay(brand, { format: 'feed', dayOffset });
+  const reelRot = resolveReelStyleForDay(brand, dayOffset);
   const attachRefData = async (tpl) => {
     if (tpl?.isCustom && tpl.referenceImagePath && fs.existsSync(tpl.referenceImagePath)) {
       const refDataUri = await resolveLogoDataUri(tpl.referenceImagePath);
@@ -564,8 +566,8 @@ async function generateTrimixBatch({
     }
     return tpl;
   };
-  const storyTpl = await attachRefData(rawStoryTpl);
-  const feedTpl = await attachRefData(rawFeedTpl);
+  const storyTpl = await attachRefData(storyRot.template);
+  const feedTpl = await attachRefData(feedRot.template);
 
   const manifest = {
     batchId,
@@ -575,6 +577,24 @@ async function generateTrimixBatch({
     featuredProduct,
     customTopic: activeCustomTopic || '',
     contentAngles: angles,
+    templateRotation: {
+      enabled: storyRot.isRotating,
+      poolSize: storyRot.poolSize,
+      poolIndex: storyRot.poolIndex,
+      activeTemplateId: storyTpl.id,
+      activeTemplateName: storyTpl.name,
+      nextTemplateId: storyRot.nextTemplate?.id || storyTpl.id,
+      nextTemplateName: storyRot.nextTemplate?.name || storyTpl.name
+    },
+    reelRotation: {
+      enabled: reelRot.isRotating,
+      poolSize: reelRot.poolSize,
+      poolIndex: reelRot.poolIndex,
+      activeStyle: reelRot.style,
+      activeStyleName: reelRot.styleOption?.name || reelRot.style,
+      nextStyle: reelRot.nextStyle,
+      nextStyleName: reelRot.nextStyleOption?.name || reelRot.nextStyle
+    },
     createdAt: new Date().toISOString(),
     stories: [],
     feedFlyer: null,
@@ -589,11 +609,18 @@ async function generateTrimixBatch({
     onProgress(`Producto destacado de hoy (${featuredProduct.index + 1}/${featuredProduct.total}): ${featuredProduct.name}${featuredProduct.price ? ` · ${featuredProduct.price}` : ''} (Mañana: ${featuredProduct.nextProductName}).`);
   }
 
-  onProgress(`Plantilla visual activa: "${storyTpl.name}".`);
+  if (storyRot.isRotating) {
+    onProgress(`Flyer rotativo activo (${storyRot.poolIndex + 1}/${storyRot.poolSize}): hoy "${storyTpl.name}" · mañana "${storyRot.nextTemplate?.name || storyTpl.name}".`);
+  } else {
+    onProgress(`Plantilla visual activa: "${storyTpl.name}".`);
+  }
+  if (reelRot.isRotating) {
+    onProgress(`Reel rotativo activo (${reelRot.poolIndex + 1}/${reelRot.poolSize}): hoy "${reelRot.styleOption?.name || reelRot.style}" · mañana "${reelRot.nextStyleOption?.name || reelRot.nextStyle}".`);
+  }
 
   let browser = null;
   let page = null;
-  const needsWebGl = String(brand?.reelConfig?.style || '') === 'cinema_3d';
+  const needsWebGl = String(reelRot.style || '') === 'cinema_3d';
   const ensureBrowserPage = async () => {
     if (!browser) {
       const launchArgs = ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'];
@@ -685,7 +712,7 @@ async function generateTrimixBatch({
           feedTopic,
           storyTopics,
           logoDataUri,
-          reelConfig: brand?.reelConfig || null,
+          reelConfig: reelRot.effectiveReelConfig,
           customReelCopy,
           onProgress
         });
@@ -696,8 +723,8 @@ async function generateTrimixBatch({
           path: mp4Path,
           durationSec: reelInfo?.durationSec || 12.0,
           fps: reelInfo?.fps || 30,
-          style: reelInfo?.style || brand?.reelConfig?.style || 'flyer_sync',
-          prompt: reelInfo?.prompt || brand?.reelConfig?.prompt || '',
+          style: reelInfo?.style || reelRot.style || 'flyer_sync',
+          prompt: reelInfo?.prompt || reelRot.effectiveReelConfig?.prompt || '',
           engine: reelInfo?.engine || 'trimix_pro_reel_canvas_30fps',
           hasAudio: Boolean(reelInfo?.hasAudio)
         };
@@ -820,7 +847,26 @@ function buildSampleTopicForTemplate(tpl) {
     'fluid-aqua-3d': { headline: 'CREA TU', accent: 'MARCA', ctaLabel: 'VER MÁS' },
     'trimix-y2k-3d': { headline: 'VISUAL', accent: 'BUENA ENERGÍA SIEMPRE', ctaLabel: 'VER MÁS' },
     'chrome-3d-pink': { headline: 'CREA TU', accent: 'ESTILO 3D', productPrice: 'ACCESO HOY', ctaLabel: 'VER MÁS' },
-    'gradient-liquid-bf': { headline: 'OFERTA', accent: 'ESPECIAL', productPrice: 'HASTA 50% OFF', ctaLabel: 'HASTA 50% OFF' }
+    'gradient-liquid-bf': { headline: 'OFERTA', accent: 'ESPECIAL', productPrice: 'HASTA 50% OFF', ctaLabel: 'HASTA 50% OFF' },
+    'fintech-cupo-aprobado': { headline: 'Ya tienes tu', accent: 'beneficio pre-aprobado', productPrice: '$29.990', ctaLabel: 'Solicitar hoy' },
+    'lila-tarjeta-3d': { headline: 'Quédate en', accent: 'de mantención.', productPrice: '$0', ctaLabel: 'Empezar gratis' },
+    'amber-workspace-ui': { headline: 'Automatiza tu', accent: 'operación diaria', productPrice: 'Desde $19.990', ctaLabel: 'Empezar hoy' },
+    'arcoiris-card-azul': { headline: 'Impulsa tu marca.', accent: 'Ahorra hasta 30%.', productPrice: '$19.990', ctaLabel: 'Ver beneficios' },
+    'amarillo-moneda-3d': { headline: 'GANA MÁS', accent: 'CON TU MARCA', productPrice: 'HASTA 30%', ctaLabel: '¡Empieza ya!' },
+    'obsidian-phone-regalo': { headline: 'Activa hoy', accent: 'y recibe bono gratis', productPrice: '$10.000', ctaLabel: 'ÚNETE HOY' },
+    'editorial-ilustracion-fuego': { headline: 'Conecta tu negocio.', accent: 'Nosotros traemos clientes.', productPrice: '$19.990/mes', ctaLabel: 'Probar hoy' },
+    'obsidian-rainbow-metal': { headline: 'Escala tu negocio', accent: 'con respaldo real.', productPrice: '+40%', ctaLabel: 'Descubre más' },
+    'cobalt-b2b-dashboard': { headline: 'PARA EMPRESAS', accent: 'QUE QUIEREN CRECER', productPrice: '15K USD', ctaLabel: 'SOLICITAR DEMO' },
+    'acid-lime-flag': { headline: 'ESCALA TUS', accent: 'VENTAS HOY.', productPrice: 'PRO', ctaLabel: 'VER SI CALIFICAS' },
+    'comic-duo-showcase': { headline: 'Resultados antes', accent: 'de que pagues!', productPrice: 'GARANTIZADO', ctaLabel: 'QUIERO VERLO' },
+    'versus-rojo-menta': { headline: 'Compara hoy', accent: 'y elige mejor', productPrice: 'Gratis', ctaLabel: 'Probar ahora' },
+    'pastel-aurora-checklist': { headline: 'Tu servicio Pro,', accent: 'listo en minutos.', productPrice: '$9.990', ctaLabel: 'Pruébalo hoy' },
+    'fintech-comparativa-cards': { headline: 'Mismo esfuerzo.', accent: 'Hasta 3x más valor.', productPrice: '3X MÁS', ctaLabel: 'Ver comparativa' },
+    'lavanda-estilo-pos': { headline: 'Gestionar con', accent: 'estilo es fácil', productPrice: '100% Online', ctaLabel: 'Crea tu cuenta' },
+    'midnight-violet-horizon': { headline: 'El futuro digital', accent: 'ya está aquí.', productPrice: '2026', ctaLabel: 'Empezar ahora' },
+    'naranja-tres-pasos': { headline: 'CÓMO CONSEGUIR', accent: 'MÁS CLIENTES', productPrice: '3 PASOS', ctaLabel: 'Probar GRATIS' },
+    'violet-iphone-paso': { headline: 'Crea tu pedido', accent: 'en tu tienda.', productPrice: '$19.990', ctaLabel: 'Crear ahora' },
+    'clean-app-oferta-badge': { headline: 'Tu nuevo', accent: 'aliado digital', productPrice: '50% OFF', ctaLabel: 'Aprovechar hoy' }
   };
   const preset = presets[tpl?.id] || {};
   return {

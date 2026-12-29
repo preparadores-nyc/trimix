@@ -8,7 +8,8 @@ const { generateTrimixBatch } = require('../creative/trimixRenderer');
 const { publishToMetaSuiteHeadless, publishToTikTokHeadless, testBrandConnectionsHeadless } = require('../rpa/socialPublisher');
 const { getPlan, assertPlanAllowsAction } = require('../plans/planCatalog');
 const { getUserById, incrementUserUsage } = require('../auth/userStore');
-const { sanitizeReelConfig } = require('../creative/reelDirector');
+const { sanitizeReelConfig, resolveReelStyleForDay } = require('../creative/reelDirector');
+const { sanitizeTemplateRotation } = require('../creative/templateCatalog');
 
 const STATE_FILE = path.join(DATA_DIR, 'trimix-state.json');
 const BATCHES_DIR = path.join(DATA_DIR, 'batches');
@@ -30,6 +31,10 @@ function defaultBrands(ownerId = 'guest') {
       templateCategory: 'glassmorphism',
       storyTemplateId: 'glass-pink',
       feedTemplateId: 'glass-pink',
+      templateRotation: {
+        enabled: false,
+        templateIds: []
+      },
       topicMode: 'auto',
       customScope: 'all_days',
       customTopic: '',
@@ -43,7 +48,11 @@ function defaultBrands(ownerId = 'guest') {
         pace: 'balanced',
         audioMode: 'music_sfx',
         prompt: '',
-        showCaptions: true
+        showCaptions: true,
+        rotation: {
+          enabled: false,
+          styles: []
+        }
       },
       products: [],
       businessDocs: [],
@@ -194,6 +203,7 @@ function normalizeBrandRecord(b) {
       useWeb: b.analysisOptions?.useWeb !== false,
       usePdf: b.analysisOptions?.usePdf !== false
     },
+    templateRotation: sanitizeTemplateRotation(b.templateRotation),
     reelConfig: sanitizeReelConfig(b.reelConfig),
     analysisSourceUrl: String(b.analysisSourceUrl || '').trim(),
     products: Array.isArray(b.products) ? b.products : [],
@@ -271,9 +281,15 @@ function upsertBrand(payload, ownerId = 'guest') {
       ...(prev.calendarConfig || { startDate: null, disabledProductIds: [], dateOverrides: {} }),
       ...(payload.calendarConfig || {})
     },
+    templateRotation: sanitizeTemplateRotation(
+      payload.templateRotation !== undefined ? payload.templateRotation : prev.templateRotation
+    ),
     reelConfig: sanitizeReelConfig({
       ...(prev.reelConfig || {}),
-      ...(payload.reelConfig || {})
+      ...(payload.reelConfig || {}),
+      rotation: payload.reelConfig?.rotation !== undefined
+        ? payload.reelConfig.rotation
+        : prev.reelConfig?.rotation
     }),
     schedule: {
       ...(prev.schedule || {}),
@@ -385,6 +401,8 @@ function startTrimixBatchJob({
   storyTemplateId,
   feedTemplateId,
   templateCategory,
+  templateRotation,
+  reelConfig,
   publicBaseUrl = ''
 }) {
   const rawBrand = getBrand(brandId, ownerId);
@@ -396,6 +414,8 @@ function startTrimixBatchJob({
     ...(templateCategory ? { templateCategory } : {}),
     ...(storyTemplateId ? { storyTemplateId } : {}),
     ...(feedTemplateId ? { feedTemplateId } : {}),
+    ...(templateRotation && typeof templateRotation === 'object' ? { templateRotation: sanitizeTemplateRotation(templateRotation) } : {}),
+    ...(reelConfig && typeof reelConfig === 'object' ? { reelConfig: sanitizeReelConfig({ ...(rawBrand.reelConfig || {}), ...reelConfig }) } : {}),
     ...(hasExplicitCustomTopic ? { customTopic: String(customTopic || '').trim() } : {})
   };
 
@@ -414,10 +434,11 @@ function startTrimixBatchJob({
   const jobId = `job_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
   const outDir = path.join(BATCHES_DIR, jobId);
   const startedAtMs = Date.now();
+  const resolvedReelForDay = resolveReelStyleForDay(brand, dayOffset);
   const estimatedTotalSec = estimateJobTotalSeconds({
     mode,
     includeVideo: Boolean(gate.allowVideoReels),
-    reelStyle: brand?.reelConfig?.style || 'flyer_sync'
+    reelStyle: resolvedReelForDay.style
   });
 
   const job = {
@@ -428,7 +449,7 @@ function startTrimixBatchJob({
     mode,
     targets,
     planId: gate.plan.id,
-    reelStyle: brand?.reelConfig?.style || 'flyer_sync',
+    reelStyle: resolvedReelForDay.style,
     status: 'running',
     progress: 8,
     startedAtMs,

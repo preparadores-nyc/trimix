@@ -78,6 +78,34 @@ const VALID_STYLE_IDS = new Set(REEL_STYLE_OPTIONS.map((o) => o.id));
 const VALID_PACE_IDS = new Set(REEL_PACE_OPTIONS.map((o) => o.id));
 const VALID_AUDIO_IDS = new Set(REEL_AUDIO_OPTIONS.map((o) => o.id));
 
+function computeRotationDayIndex(timezone = 'America/Santiago', dayOffset = 0) {
+  const tz = String(timezone || 'America/Santiago').trim() || 'America/Santiago';
+  try {
+    const dateKey = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(new Date());
+    const [y, m, d] = dateKey.split('-').map(Number);
+    if (Number.isFinite(y) && Number.isFinite(m) && Number.isFinite(d)) {
+      return Math.floor(Date.UTC(y, m - 1, d) / 86400000) + Number(dayOffset || 0);
+    }
+  } catch {}
+  return Math.floor(Date.now() / 86400000) + Number(dayOffset || 0);
+}
+
+function sanitizeReelRotation(raw = {}) {
+  const src = (raw && typeof raw === 'object') ? raw : {};
+  const enabled = Boolean(src.enabled);
+  const styles = [...new Set(
+    (Array.isArray(src.styles) ? src.styles : [])
+      .map((s) => String(s || '').trim())
+      .filter((s) => VALID_STYLE_IDS.has(s))
+  )];
+  return { enabled, styles };
+}
+
 function sanitizeReelConfig(raw = {}) {
   const src = (raw && typeof raw === 'object') ? raw : {};
   const style = VALID_STYLE_IDS.has(String(src.style || '').trim()) ? String(src.style).trim() : 'flyer_sync';
@@ -85,7 +113,49 @@ function sanitizeReelConfig(raw = {}) {
   const audioMode = VALID_AUDIO_IDS.has(String(src.audioMode || '').trim()) ? String(src.audioMode).trim() : 'music_sfx';
   const prompt = String(src.prompt || '').replace(/\s+/g, ' ').trim().slice(0, 600);
   const showCaptions = src.showCaptions !== false;
-  return { style, pace, audioMode, prompt, showCaptions };
+  const rotation = sanitizeReelRotation(src.rotation);
+  return { style, pace, audioMode, prompt, showCaptions, rotation };
+}
+
+function resolveReelStyleForDay(brandOrReelConfig = {}, dayOffset = 0, timezone = '') {
+  const isBrand = Boolean(brandOrReelConfig && (brandOrReelConfig.reelConfig || brandOrReelConfig.schedule || brandOrReelConfig.id));
+  const cfg = sanitizeReelConfig(isBrand ? brandOrReelConfig.reelConfig : brandOrReelConfig);
+  const tz = timezone || (isBrand ? brandOrReelConfig?.schedule?.timezone : '') || 'America/Santiago';
+
+  if (cfg.rotation && cfg.rotation.enabled) {
+    const pool = cfg.rotation.styles.length ? cfg.rotation.styles : REEL_STYLE_OPTIONS.map((o) => o.id);
+    const dayIdx = computeRotationDayIndex(tz, dayOffset);
+    const idx = ((dayIdx % pool.length) + pool.length) % pool.length;
+    const nextIdx = (idx + 1) % pool.length;
+    const style = pool[idx];
+    const nextStyle = pool[nextIdx];
+    const styleOption = REEL_STYLE_OPTIONS.find((o) => o.id === style) || REEL_STYLE_OPTIONS[0];
+    const nextStyleOption = REEL_STYLE_OPTIONS.find((o) => o.id === nextStyle) || styleOption;
+    return {
+      style,
+      styleOption,
+      nextStyle,
+      nextStyleOption,
+      isRotating: true,
+      poolSize: pool.length,
+      poolIndex: idx,
+      poolIds: pool,
+      effectiveReelConfig: { ...cfg, style }
+    };
+  }
+
+  const styleOption = REEL_STYLE_OPTIONS.find((o) => o.id === cfg.style) || REEL_STYLE_OPTIONS[0];
+  return {
+    style: cfg.style,
+    styleOption,
+    nextStyle: cfg.style,
+    nextStyleOption: styleOption,
+    isRotating: false,
+    poolSize: 1,
+    poolIndex: 0,
+    poolIds: [cfg.style],
+    effectiveReelConfig: cfg
+  };
 }
 
 function detectPropFromText(text = '', fallback = 'sparkle') {
@@ -345,7 +415,10 @@ module.exports = {
   REEL_STYLE_OPTIONS,
   REEL_PACE_OPTIONS,
   REEL_AUDIO_OPTIONS,
+  computeRotationDayIndex,
+  sanitizeReelRotation,
   sanitizeReelConfig,
+  resolveReelStyleForDay,
   buildLocalStoryboard,
   buildReelStoryboard
 };

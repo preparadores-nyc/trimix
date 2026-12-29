@@ -32,6 +32,29 @@ const {
   renderRoulette3d,
   renderCustomEditorialStudio
 } = require('./templatesPromoAndSaas');
+const {
+  renderFintechCupoAprobado,
+  renderLilaTarjeta3d,
+  renderAmberWorkspaceUi,
+  renderArcoirisCardAzul,
+  renderAmarilloMoneda3d,
+  renderObsidianPhoneRegalo,
+  renderEditorialIlustracionFuego,
+  renderObsidianRainbowMetal,
+  renderCobaltB2bDashboard,
+  renderAcidLimeFlag
+} = require('./templatesCollectionNewA');
+const {
+  renderComicDuoShowcase,
+  renderVersusRojoMenta,
+  renderPastelAuroraChecklist,
+  renderFintechComparativaCards,
+  renderLavandaEstiloPos,
+  renderMidnightVioletHorizon,
+  renderNaranjaTresPasos,
+  renderVioletIphonePaso,
+  renderCleanAppOfertaBadge
+} = require('./templatesCollectionNewB');
 
 const RENDERERS = {
   'glass-pink': (d) => renderGlassNeon(d, 'glass-pink'),
@@ -55,7 +78,26 @@ const RENDERERS = {
   'bolt-saas-glow': renderBoltSaas,
   'buzz-social-proof': renderBuzzProof,
   'signpost-choice-3d': renderSignpost3d,
-  'roulette-wheel-3d': renderRoulette3d
+  'roulette-wheel-3d': renderRoulette3d,
+  'fintech-cupo-aprobado': renderFintechCupoAprobado,
+  'lila-tarjeta-3d': renderLilaTarjeta3d,
+  'amber-workspace-ui': renderAmberWorkspaceUi,
+  'arcoiris-card-azul': renderArcoirisCardAzul,
+  'amarillo-moneda-3d': renderAmarilloMoneda3d,
+  'obsidian-phone-regalo': renderObsidianPhoneRegalo,
+  'editorial-ilustracion-fuego': renderEditorialIlustracionFuego,
+  'obsidian-rainbow-metal': renderObsidianRainbowMetal,
+  'cobalt-b2b-dashboard': renderCobaltB2bDashboard,
+  'acid-lime-flag': renderAcidLimeFlag,
+  'comic-duo-showcase': renderComicDuoShowcase,
+  'versus-rojo-menta': renderVersusRojoMenta,
+  'pastel-aurora-checklist': renderPastelAuroraChecklist,
+  'fintech-comparativa-cards': renderFintechComparativaCards,
+  'lavanda-estilo-pos': renderLavandaEstiloPos,
+  'midnight-violet-horizon': renderMidnightVioletHorizon,
+  'naranja-tres-pasos': renderNaranjaTresPasos,
+  'violet-iphone-paso': renderVioletIphonePaso,
+  'clean-app-oferta-badge': renderCleanAppOfertaBadge
 };
 
 function buildHtmlFlyer({ brand, topic, productOfTheDay = null, template, format = 'story', slideIndex = 0, logoDataUri = '', customTopic = '' }) {

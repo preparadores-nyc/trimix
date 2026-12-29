@@ -275,7 +275,7 @@ app.get('/api/auth/config', (_req, res) => {
       provider: 'html_playwright_free',
       enabled: true,
       primaryModel: 'Trimix HTML Pro 3D (100% Gratis)',
-      templatesCount: 22
+      templatesCount: listTemplates({ ownerId: 'guest' }).length
     },
     oauth: socialOAuth.getPublicOAuthConfig(PUBLIC_BASE_URL)
   });
@@ -572,7 +572,7 @@ app.get('/api/templates', (req, res) => {
       provider: 'html_playwright_free',
       enabled: true,
       primaryModel: 'Trimix HTML Pro 3D (100% Gratis)',
-      templatesCount: 22
+      templatesCount: listTemplates({ ownerId: 'guest' }).length
     },
     categories: listCategories(actor.ownerId, brandId),
     templates
@@ -1786,7 +1786,9 @@ app.post('/api/jobs/run', (req, res) => {
       customCopy = null,
       storyTemplateId,
       feedTemplateId,
-      templateCategory
+      templateCategory,
+      templateRotation,
+      reelConfig
     } = req.body || {};
     const hasCustomTopicField = Object.prototype.hasOwnProperty.call(req.body || {}, 'customTopic');
     const job = startTrimixBatchJob({
@@ -1801,6 +1803,8 @@ app.post('/api/jobs/run', (req, res) => {
       storyTemplateId,
       feedTemplateId,
       templateCategory,
+      ...(templateRotation && typeof templateRotation === 'object' ? { templateRotation } : {}),
+      ...(reelConfig && typeof reelConfig === 'object' ? { reelConfig } : {}),
       publicBaseUrl: PUBLIC_BASE_URL
     });
     res.json({ ok: true, job });

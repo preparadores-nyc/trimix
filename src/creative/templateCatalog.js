@@ -7,13 +7,15 @@
  */
 
 const { listCustomTemplates, getCustomTemplateById } = require('./customTemplateStore');
+const { computeRotationDayIndex } = require('./reelDirector');
 
 const TEMPLATE_CATEGORIES = [
   { id: 'glassmorphism', name: 'Glassmorphism', desc: 'Cristal esmerilado, anillos neón y volúmenes translúcidos.' },
-  { id: '3d-abstracto', name: '3D & Abstracto', desc: 'Esculturas 3D, cromado iridiscente, metaballs y estética Y2K.' },
-  { id: 'ofertas-social', name: 'Ofertas & Social', desc: 'Impacto comercial, cintas relámpago, órbitas y clúster 3D pop.' },
-  { id: 'eventos-impacto', name: 'Eventos & Impacto', desc: 'Tipografía 3D extruida metálica y nudo cromado brutalista.' },
-  { id: 'saas-comercial', name: 'SaaS & Comercial', desc: 'Conversión moderna: antes/después, señalética 3D, ruleta 3D y glow minimal.' },
+  { id: '3d-abstracto', name: '3D & Abstracto', desc: 'Esculturas 3D, cromado iridiscente, metal oscuro y horizontes neón.' },
+  { id: 'ofertas-social', name: 'Ofertas & Social', desc: 'Impacto comercial, comparativas versus, tarjetas 3D y promos.' },
+  { id: 'eventos-impacto', name: 'Eventos & Impacto', desc: 'Tipografía 3D metálica, acid lime, banderas y alto contraste.' },
+  { id: 'saas-comercial', name: 'SaaS & Comercial', desc: 'Fintech, dashboards B2B, mockups iPhone, comparativas y conversión.' },
+  { id: 'social-creativo', name: 'Editorial & Ilustración', desc: 'Ilustración editorial, pasos visuales y piezas limpias de alto CTR.' },
   { id: 'mis-templates', name: 'Mis Templates', desc: 'Tus propios estilos personalizados subidos a Trimix.' }
 ];
 
@@ -268,6 +270,217 @@ const TEMPLATES = [
     sourceFile: 'flyer 7.jpeg',
     dark: true,
     colors: { bg: '#27aaf0', bg2: '#6d28d9', accent: '#38bdf8', accent2: '#9333ea', ink: '#ffffff', muted: '#e0f2fe', border: 'rgba(255,255,255,0.45)' }
+  },
+
+  // === 19 NUEVAS PLANTILLAS 1-A-1 (IMG_9225 a IMG_9246) ===
+  {
+    id: 'fintech-cupo-aprobado',
+    name: 'Cupo Aprobado Azul',
+    category: 'saas-comercial',
+    archetype: 'fintech_cupo',
+    badge: 'FINTECH PRO',
+    tagline: 'Blanco azulado minimal con arcos cobalto, acento naranja y tarjeta de monto.',
+    sourceFile: 'IMG_9225.jpeg',
+    dark: false,
+    colors: { bg: '#f1f6fe', bg2: '#e4eefc', accent: '#1d5bf7', accent2: '#f97316', ink: '#0b1220', muted: '#475569', border: 'rgba(29,91,247,0.22)' }
+  },
+  {
+    id: 'lila-tarjeta-3d',
+    name: 'Lila Tarjeta 3D',
+    category: 'ofertas-social',
+    archetype: 'lila_tarjeta',
+    badge: 'TARJETA 3D',
+    tagline: 'Lila pastel, cifra gigante en negro espresso y teléfono ámbar 3D con tarjeta mate.',
+    sourceFile: 'IMG_9226.jpeg',
+    dark: false,
+    colors: { bg: '#bec4f2', bg2: '#a8aee6', accent: '#140c0e', accent2: '#ffb703', ink: '#140c0e', muted: '#262038', border: 'rgba(20,12,14,0.22)' }
+  },
+  {
+    id: 'amber-workspace-ui',
+    name: 'Amber Workspace UI',
+    category: 'saas-comercial',
+    archetype: 'amber_workspace',
+    badge: 'PRODUCTO UI',
+    tagline: 'Marco ámbar dorado con tarjeta blanca, gráfico de crecimiento y checklist vivo.',
+    sourceFile: 'IMG_9227.jpeg',
+    dark: false,
+    colors: { bg: '#f6aa1c', bg2: '#ffffff', accent: '#0c82f8', accent2: '#f59e0b', ink: '#0b0f19', muted: '#475569', border: 'rgba(12,130,248,0.28)' }
+  },
+  {
+    id: 'arcoiris-card-azul',
+    name: 'Arcoíris Card Azul',
+    category: 'saas-comercial',
+    archetype: 'arcoiris_card',
+    badge: 'CARD AZUL',
+    tagline: 'Tarjeta cobalto con patrón geométrico, arco dorado-azul y pill de beneficio.',
+    sourceFile: 'IMG_9228.jpeg',
+    dark: false,
+    colors: { bg: '#f7f9fc', bg2: '#0057ff', accent: '#0057ff', accent2: '#f5cb5c', ink: '#0c1730', muted: '#475569', border: 'rgba(0,87,255,0.24)' }
+  },
+  {
+    id: 'amarillo-moneda-3d',
+    name: 'Amarillo Moneda 3D',
+    category: 'ofertas-social',
+    archetype: 'amarillo_moneda',
+    badge: 'ALTO IMPACTO',
+    tagline: 'Amarillo eléctrico, titular negro gigante, moneda 3D plateada y doble cifra.',
+    sourceFile: 'IMG_9229.jpeg',
+    dark: false,
+    colors: { bg: '#ffe600', bg2: '#f7d800', accent: '#1d4ed8', accent2: '#090a0d', ink: '#090a0d', muted: '#1f2937', border: 'rgba(9,10,13,0.22)' }
+  },
+  {
+    id: 'obsidian-phone-regalo',
+    name: 'Obsidian Phone Regalo',
+    category: 'eventos-impacto',
+    archetype: 'obsidian_phone',
+    badge: 'REGALO 3D',
+    tagline: 'Cinta roja geométrica sobre fondo oscuro, smartphone 3D y regalo brillante.',
+    sourceFile: 'IMG_9230.jpeg',
+    dark: true,
+    colors: { bg: '#0c0b0e', bg2: '#ef0014', accent: '#ef0014', accent2: '#ffffff', ink: '#ffffff', muted: '#d4d4d8', border: 'rgba(239,0,20,0.45)' }
+  },
+  {
+    id: 'editorial-ilustracion-fuego',
+    name: 'Editorial Ilustración Retro',
+    category: 'social-creativo',
+    archetype: 'editorial_ilustracion',
+    badge: 'ILUSTRADO',
+    tagline: 'Blanco editorial limpio con titular bicromático e ilustración vectorial en llamas.',
+    sourceFile: 'IMG_9232.jpeg',
+    dark: false,
+    colors: { bg: '#ffffff', bg2: '#fff9f5', accent: '#e53935', accent2: '#5b6ee1', ink: '#0d1526', muted: '#475569', border: 'rgba(13,21,38,0.22)' }
+  },
+  {
+    id: 'obsidian-rainbow-metal',
+    name: 'Obsidian Metal Arcoíris',
+    category: '3d-abstracto',
+    archetype: 'obsidian_rainbow',
+    badge: 'LUXURY DARK',
+    tagline: 'Negro obsidiana con monedas cromo 3D, borde arcoíris y tarjeta glass esmeralda.',
+    sourceFile: 'IMG_9233.jpeg',
+    dark: true,
+    colors: { bg: '#07080b', bg2: '#16181f', accent: '#e11138', accent2: '#4ade80', ink: '#ffffff', muted: '#94a3b8', border: 'rgba(255,255,255,0.22)' }
+  },
+  {
+    id: 'cobalt-b2b-dashboard',
+    name: 'Cobalt B2B Dashboard',
+    category: 'saas-comercial',
+    archetype: 'cobalt_b2b',
+    badge: 'B2B PRO',
+    tagline: 'Azul cobalto intenso, bloque de cifra destacada, laptop dashboard y CTA blanco.',
+    sourceFile: 'IMG_9236.jpeg',
+    dark: true,
+    colors: { bg: '#073cc7', bg2: '#042894', accent: '#a7cbff', accent2: '#ffffff', ink: '#ffffff', muted: '#dbeafe', border: 'rgba(147,197,253,0.45)' }
+  },
+  {
+    id: 'acid-lime-flag',
+    name: 'Acid Lime Bandera',
+    category: 'eventos-impacto',
+    archetype: 'acid_lime',
+    badge: 'ACID LIME',
+    tagline: 'Verde lima ácido brutalista, tipografía condensada torre y bandera negra ondeando.',
+    sourceFile: 'IMG_9237.jpeg',
+    dark: false,
+    colors: { bg: '#c8ff00', bg2: '#b7f000', accent: '#09090b', accent2: '#d8ff1a', ink: '#050507', muted: '#18181b', border: 'rgba(9,9,11,0.35)' }
+  },
+  {
+    id: 'comic-duo-showcase',
+    name: 'Cómic Editorial Oferta',
+    category: 'social-creativo',
+    archetype: 'comic_duo',
+    badge: 'CÓMIC PRO',
+    tagline: 'Titular negro y rojo coral con escena cómic vectorial y tarjetas estilo viñeta.',
+    sourceFile: 'IMG_9238.jpeg',
+    dark: false,
+    colors: { bg: '#ffffff', bg2: '#eceef2', accent: '#ea3829', accent2: '#5b6ee1', ink: '#0e1726', muted: '#334155', border: 'rgba(14,23,38,0.28)' }
+  },
+  {
+    id: 'versus-rojo-menta',
+    name: 'Versus Rojo vs Menta',
+    category: 'ofertas-social',
+    archetype: 'versus_split',
+    badge: 'COMPARATIVA',
+    tagline: 'Pantalla dividida 50/50 rojo vs menta, checks verdes, CTA negro y sticker promo.',
+    sourceFile: 'IMG_9239.jpeg',
+    dark: false,
+    colors: { bg: '#dc2c28', bg2: '#daf7e7', accent: '#109e65', accent2: '#0b0f16', ink: '#090d16', muted: '#334155', border: 'rgba(16,158,101,0.3)' }
+  },
+  {
+    id: 'pastel-aurora-checklist',
+    name: 'Pastel Aurora Checklist',
+    category: 'glassmorphism',
+    archetype: 'pastel_aurora',
+    badge: 'AURORA',
+    tagline: 'Fondo aurora pastel suave, cifra con degradado iridiscente y checklist limpio.',
+    sourceFile: 'IMG_9240.jpeg',
+    dark: false,
+    colors: { bg: '#fafbfe', bg2: '#ede9fe', accent: '#635bff', accent2: '#f97316', ink: '#090d16', muted: '#475569', border: 'rgba(99,91,255,0.2)' }
+  },
+  {
+    id: 'fintech-comparativa-cards',
+    name: 'Fintech Comparativa Cards',
+    category: 'saas-comercial',
+    archetype: 'fintech_comp',
+    badge: 'VERSUS PRO',
+    tagline: 'Dos tarjetas blancas lado a lado contrastando opción tradicional vs tu marca en azul.',
+    sourceFile: 'IMG_9241.jpeg',
+    dark: false,
+    colors: { bg: '#f5f7fb', bg2: '#eef2f7', accent: '#0057ff', accent2: '#22c55e', ink: '#0c1730', muted: '#475569', border: 'rgba(0,87,255,0.32)' }
+  },
+  {
+    id: 'lavanda-estilo-pos',
+    name: 'Lavanda Estilo Moderno',
+    category: 'ofertas-social',
+    archetype: 'lavanda_pos',
+    badge: 'LIFESTYLE',
+    tagline: 'Degradado lavanda luminoso, CTA outline violeta y composición 3D lifestyle.',
+    sourceFile: 'IMG_9242.jpeg',
+    dark: false,
+    colors: { bg: '#e5caff', bg2: '#f1deff', accent: '#7c2ae8', accent2: '#fde047', ink: '#160926', muted: '#3b2059', border: 'rgba(124,42,232,0.34)' }
+  },
+  {
+    id: 'midnight-violet-horizon',
+    name: 'Midnight Violet Horizon',
+    category: '3d-abstracto',
+    archetype: 'midnight_horizon',
+    badge: 'EDITORIAL DARK',
+    tagline: 'Negro profundo minimalista con tipografía fina violeta-blanco y horizonte luminoso.',
+    sourceFile: 'IMG_9243.jpeg',
+    dark: true,
+    colors: { bg: '#030206', bg2: '#110626', accent: '#a855f7', accent2: '#e879f9', ink: '#ffffff', muted: '#cbd5e1', border: 'rgba(168,85,247,0.4)' }
+  },
+  {
+    id: 'naranja-tres-pasos',
+    name: 'Naranja 3 Pasos B2B',
+    category: 'social-creativo',
+    archetype: 'naranja_pasos',
+    badge: '3 PASOS',
+    tagline: 'Naranja mandarina energético con 3 tarjetas ilustradas paso a paso y CTA blanco.',
+    sourceFile: 'IMG_9244.jpeg',
+    dark: false,
+    colors: { bg: '#ec7d29', bg2: '#e5721d', accent: '#ffffff', accent2: '#fff3df', ink: '#ffffff', muted: '#ffedd5', border: 'rgba(255,255,255,0.35)' }
+  },
+  {
+    id: 'violet-iphone-paso',
+    name: 'Violet iPhone Paso',
+    category: 'saas-comercial',
+    archetype: 'violet_iphone',
+    badge: 'APP MOCKUP',
+    tagline: 'Bruma lavanda limpia con pill PASO 1 y mockup iPhone interactivo con detalle real.',
+    sourceFile: 'IMG_9245.jpeg',
+    dark: false,
+    colors: { bg: '#f8f6ff', bg2: '#e6dcff', accent: '#6d4aff', accent2: '#111322', ink: '#111322', muted: '#475569', border: 'rgba(109,74,255,0.28)' }
+  },
+  {
+    id: 'clean-app-oferta-badge',
+    name: 'Clean App Oferta 50%',
+    category: 'ofertas-social',
+    archetype: 'clean_app_seal',
+    badge: 'SELLO OFERTA',
+    tagline: 'Estudio claro con teléfono inclinado, tablero de beneficios y sello circular de oferta.',
+    sourceFile: 'IMG_9246.jpeg',
+    dark: false,
+    colors: { bg: '#f1f4f8', bg2: '#ffffff', accent: '#0f242b', accent2: '#2563eb', ink: '#0f172a', muted: '#475569', border: 'rgba(37,99,235,0.24)' }
   }
 ];
 
@@ -341,14 +554,60 @@ function recommendTemplatesForContext() {
   };
 }
 
-function resolveTemplateForSlot(brand, format = 'story') {
+function sanitizeTemplateRotation(raw = {}) {
+  const src = (raw && typeof raw === 'object') ? raw : {};
+  const enabled = Boolean(src.enabled);
+  const templateIds = [...new Set(
+    (Array.isArray(src.templateIds) ? src.templateIds : [])
+      .map((s) => String(s || '').trim())
+      .filter((s) => Boolean(s) && s !== 'ai-auto')
+  )];
+  return { enabled, templateIds };
+}
+
+function resolveTemplateForDay(brand, { format = 'story', dayOffset = 0 } = {}) {
   const ownerId = brand?.ownerId || null;
+  const rot = sanitizeTemplateRotation(brand?.templateRotation);
+  if (rot.enabled) {
+    let pool = rot.templateIds
+      .map((id) => getTemplateById(id, ownerId) || getTemplateById(id, null))
+      .filter(Boolean);
+    if (!pool.length) {
+      pool = TEMPLATES.map(enrichTemplate);
+    }
+    const tz = brand?.schedule?.timezone || 'America/Santiago';
+    const dayIdx = computeRotationDayIndex(tz, dayOffset);
+    const idx = ((dayIdx % pool.length) + pool.length) % pool.length;
+    const nextIdx = (idx + 1) % pool.length;
+    const chosen = pool[idx];
+    const nextTpl = pool[nextIdx] || chosen;
+    return {
+      template: chosen,
+      nextTemplate: nextTpl,
+      isRotating: true,
+      poolSize: pool.length,
+      poolIndex: idx,
+      poolIds: pool.map((t) => t.id)
+    };
+  }
+
   const chosenId = format === 'feed'
     ? (brand?.feedTemplateId || brand?.storyTemplateId || DEFAULT_TEMPLATE_ID)
     : (brand?.storyTemplateId || brand?.feedTemplateId || DEFAULT_TEMPLATE_ID);
 
-  const resolved = getTemplateById(chosenId, ownerId) || getTemplateById(chosenId, null);
-  return resolved || enrichTemplate(TEMPLATES[0]);
+  const resolved = getTemplateById(chosenId, ownerId) || getTemplateById(chosenId, null) || enrichTemplate(TEMPLATES[0]);
+  return {
+    template: resolved,
+    nextTemplate: resolved,
+    isRotating: false,
+    poolSize: 1,
+    poolIndex: 0,
+    poolIds: [resolved.id]
+  };
+}
+
+function resolveTemplateForSlot(brand, format = 'story', dayOffset = 0) {
+  return resolveTemplateForDay(brand, { format, dayOffset }).template;
 }
 
 function buildTemplateThumbnailSvg(tpl, format = 'story') {
@@ -376,6 +635,8 @@ module.exports = {
   listCategories,
   listTemplates,
   recommendTemplatesForContext,
+  sanitizeTemplateRotation,
+  resolveTemplateForDay,
   resolveTemplateForSlot,
   buildTemplateThumbnailSvg
 };
