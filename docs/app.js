@@ -629,6 +629,31 @@ $('connectCelebrationOverlay')?.addEventListener('click', (evt) => {
   if (evt.target === $('connectCelebrationOverlay')) hidePageConnectedCelebration();
 });
 
+// Persistir preferencia colapsado/expandido del panel "Tus páginas conectadas"
+(function initConnectedPagesAccordion() {
+  const acc = $('accConnectedPages');
+  if (!acc) return;
+  try {
+    const saved = localStorage.getItem('trimix_acc_connected_pages');
+    if (saved === 'closed') acc.open = false;
+    else if (saved === 'open') acc.open = true;
+  } catch {}
+  acc.addEventListener('toggle', () => {
+    try {
+      localStorage.setItem('trimix_acc_connected_pages', acc.open ? 'open' : 'closed');
+    } catch {}
+  });
+})();
+
+function normalizeUiPageKey(val) {
+  return String(val || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
 // =========================================================================
 // RENDERERS POR PASO
 // =========================================================================
@@ -641,15 +666,34 @@ function renderMultiPagesPanel() {
     $('btnSyncAllMetaPages').style.display = oauthPagesCount > 1 ? 'inline-flex' : 'none';
   }
 
-  // Defensa extra contra duplicados por id o metaPageId en la vista
+  // Defensa extra contra duplicados por oauthPageId, metaPageId o mismo nombre visible sin IG distinto
   const seenKeys = new Set();
+  const seenByNameIg = new Map();
   const uniqueBrands = [];
   for (const b of brands) {
-    const pid = String(b.metaPageId || b.credentials?.facebook?.oauthPageId || '').trim();
+    const pid = String(b.credentials?.facebook?.oauthPageId || b.metaPageId || '').trim();
     const k = pid ? `meta:${pid}` : `id:${b.id}`;
     if (seenKeys.has(k)) continue;
+    const dispKey = normalizeUiPageKey(b.credentials?.facebook?.oauthPageName || b.name);
+    const igKey = normalizeUiPageKey(b.credentials?.instagram?.oauthUsername);
+    if (dispKey && seenByNameIg.has(dispKey)) {
+      const prevIgs = seenByNameIg.get(dispKey);
+      if (!igKey || prevIgs.has(igKey) || prevIgs.has('')) continue;
+      prevIgs.add(igKey);
+    } else if (dispKey) {
+      seenByNameIg.set(dispKey, new Set([igKey]));
+    }
     seenKeys.add(k);
     uniqueBrands.push(b);
+  }
+
+  if ($('connectedPagesCountBadge')) {
+    const n = uniqueBrands.length;
+    $('connectedPagesCountBadge').textContent = n === 1 ? '1 página' : `${n} páginas`;
+  }
+  if ($('connectedPagesActiveSummary')) {
+    const activeName = active?.credentials?.facebook?.oauthPageName || active?.name || '';
+    $('connectedPagesActiveSummary').textContent = activeName ? `Activa: ${activeName}` : '';
   }
 
   const portfolioGroups = groupByBusinessPortfolio(
@@ -697,17 +741,18 @@ function renderMultiPagesPanel() {
     }).join('');
 
     return `
-      <div class="org-portfolio-branch">
-        <div class="org-portfolio-root ${grp.isStandalone ? 'is-standalone' : ''}">
+      <details class="org-portfolio-branch" open>
+        <summary class="org-portfolio-root ${grp.isStandalone ? 'is-standalone' : ''}">
           <span class="org-portfolio-icon">${grp.isStandalone ? STANDALONE_ICON_SVG : PORTFOLIO_ICON_SVG}</span>
           <div class="org-portfolio-heading">
             <span class="org-portfolio-kicker">${grp.isStandalone ? 'Espacio independiente' : 'Portafolio comercial'}</span>
             <strong class="org-portfolio-name">${escHtml(grp.name)}</strong>
           </div>
           <span class="org-portfolio-count">${escHtml(countLabel)}</span>
-        </div>
+          <span class="org-portfolio-chevron" aria-hidden="true">▾</span>
+        </summary>
         <div class="org-portfolio-trunk">${childrenHtml}</div>
-      </div>
+      </details>
     `;
   }).join('')}</div>`;
 
@@ -3108,17 +3153,18 @@ async function refreshSessionAndBrands() {
                 `;
               }).join('');
               return `
-                <div class="org-portfolio-branch">
-                  <div class="org-portfolio-root ${grp.isStandalone ? 'is-standalone' : ''}">
+                <details class="org-portfolio-branch" open>
+                  <summary class="org-portfolio-root ${grp.isStandalone ? 'is-standalone' : ''}">
                     <span class="org-portfolio-icon">${grp.isStandalone ? STANDALONE_ICON_SVG : PORTFOLIO_ICON_SVG}</span>
                     <div class="org-portfolio-heading">
                       <span class="org-portfolio-kicker">${grp.isStandalone ? 'Sin portafolio asignado' : 'Portafolio comercial'}</span>
                       <strong class="org-portfolio-name">${escHtml(grp.name)}</strong>
                     </div>
                     <span class="org-portfolio-count">${escHtml(countLabel)}</span>
-                  </div>
+                    <span class="org-portfolio-chevron" aria-hidden="true">▾</span>
+                  </summary>
                   <div class="org-portfolio-trunk">${leavesHtml}</div>
-                </div>
+                </details>
               `;
             }).join('')}</div>`;
             $('metaPagesList').querySelectorAll('.meta-page-btn').forEach((btn) => {

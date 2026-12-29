@@ -35,6 +35,9 @@ class _StepConnectViewState extends State<StepConnectView> with WidgetsBindingOb
   bool _busy = false;
   bool _dirty = false;
   bool _awaitingOAuthReturn = false;
+  bool _connectedPagesExpanded = true;
+  bool _detectedPagesExpanded = false;
+  final Set<String> _collapsedPortfolios = <String>{};
   String _feedback = '';
   List<String> _savedChannels = const ['instagram', 'facebook'];
   String _loadedBrandId = '';
@@ -375,6 +378,7 @@ class _StepConnectViewState extends State<StepConnectView> with WidgetsBindingOb
 
   Widget _buildPortfolioOrgTree<T>({
     required List<_PortfolioGroup<T>> groups,
+    required String treePrefix,
     required String standaloneKicker,
     required Widget Function(T item, bool isLast) leafBuilder,
     required bool Function(T item) isActiveItem,
@@ -386,6 +390,7 @@ class _StepConnectViewState extends State<StepConnectView> with WidgetsBindingOb
           if (g > 0) const SizedBox(height: 14),
           _buildSinglePortfolioBranch<T>(
             group: groups[g],
+            treePrefix: treePrefix,
             standaloneKicker: standaloneKicker,
             leafBuilder: leafBuilder,
             isActiveItem: isActiveItem,
@@ -395,119 +400,183 @@ class _StepConnectViewState extends State<StepConnectView> with WidgetsBindingOb
     );
   }
 
+  Future<void> _deleteWorkspace(String brandId, String displayName) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Eliminar página'),
+        content: Text('¿Quitar "$displayName" y su espacio de configuración?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: TrimixColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.deleteBrand(brandId);
+      await widget.onRefresh();
+      if (mounted) setState(() => _feedback = 'Espacio "$displayName" eliminado.');
+    } catch (e) {
+      if (mounted) setState(() => _feedback = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  String _normalizeKey(String raw) {
+    return raw
+        .toLowerCase()
+        .replaceAll(RegExp(r'[áàäâ]'), 'a')
+        .replaceAll(RegExp(r'[éèëê]'), 'e')
+        .replaceAll(RegExp(r'[íìïî]'), 'i')
+        .replaceAll(RegExp(r'[óòöô]'), 'o')
+        .replaceAll(RegExp(r'[úùüû]'), 'u')
+        .replaceAll(RegExp(r'[^a-z0-9]+'), ' ')
+        .trim();
+  }
+
   Widget _buildSinglePortfolioBranch<T>({
     required _PortfolioGroup<T> group,
+    required String treePrefix,
     required String standaloneKicker,
     required Widget Function(T item, bool isLast) leafBuilder,
     required bool Function(T item) isActiveItem,
   }) {
     final countText = group.items.length == 1 ? '1 página' : '${group.items.length} páginas';
+    final collapseKey = '$treePrefix::${group.isStandalone ? '__standalone__' : group.name.toLowerCase()}';
+    final isCollapsed = _collapsedPortfolios.contains(collapseKey);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Nodo raíz corporativo sutil del Portafolio Comercial
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-          decoration: BoxDecoration(
-            gradient: group.isStandalone
-                ? null
-                : LinearGradient(
-                    colors: [
-                      TrimixColors.pink.withValues(alpha: 0.06),
-                      TrimixColors.violet.withValues(alpha: 0.05),
-                    ],
-                  ),
-            color: group.isStandalone ? TrimixColors.tint.withValues(alpha: 0.72) : null,
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(
-              color: group.isStandalone
-                  ? TrimixColors.border.withValues(alpha: 0.75)
-                  : TrimixColors.pink.withValues(alpha: 0.16),
+        // Nodo raíz corporativo sutil del Portafolio Comercial (colapsable al tocar)
+        InkWell(
+          borderRadius: BorderRadius.circular(11),
+          onTap: () {
+            setState(() {
+              if (isCollapsed) {
+                _collapsedPortfolios.remove(collapseKey);
+              } else {
+                _collapsedPortfolios.add(collapseKey);
+              }
+            });
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+            decoration: BoxDecoration(
+              gradient: group.isStandalone
+                  ? null
+                  : LinearGradient(
+                      colors: [
+                        TrimixColors.pink.withValues(alpha: 0.06),
+                        TrimixColors.violet.withValues(alpha: 0.05),
+                      ],
+                    ),
+              color: group.isStandalone ? TrimixColors.tint.withValues(alpha: 0.72) : null,
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(
+                color: group.isStandalone
+                    ? TrimixColors.border.withValues(alpha: 0.75)
+                    : TrimixColors.pink.withValues(alpha: 0.16),
+              ),
             ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 26,
-                height: 26,
-                decoration: BoxDecoration(
-                  color: group.isStandalone
-                      ? TrimixColors.muted.withValues(alpha: 0.10)
-                      : TrimixColors.pink.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                child: Icon(
-                  group.isStandalone
-                      ? CupertinoIcons.globe
-                      : CupertinoIcons.briefcase_fill,
-                  size: 13.5,
-                  color: group.isStandalone ? TrimixColors.muted : TrimixColors.pinkDeep,
-                ),
-              ),
-              const SizedBox(width: 9),
-              Flexible(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      group.isStandalone ? standaloneKicker : 'PORTAFOLIO COMERCIAL',
-                      style: const TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.9,
-                        color: TrimixColors.muted,
-                      ),
-                    ),
-                    Text(
-                      group.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: TrimixColors.ink,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 9),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
-                decoration: BoxDecoration(
-                  color: group.isStandalone
-                      ? TrimixColors.muted.withValues(alpha: 0.10)
-                      : TrimixColors.pink.withValues(alpha: 0.11),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  countText,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: group.isStandalone
+                        ? TrimixColors.muted.withValues(alpha: 0.10)
+                        : TrimixColors.pink.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: Icon(
+                    group.isStandalone
+                        ? CupertinoIcons.globe
+                        : CupertinoIcons.briefcase_fill,
+                    size: 13.5,
                     color: group.isStandalone ? TrimixColors.muted : TrimixColors.pinkDeep,
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(width: 9),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        group.isStandalone ? standaloneKicker : 'PORTAFOLIO COMERCIAL',
+                        style: const TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.9,
+                          color: TrimixColors.muted,
+                        ),
+                      ),
+                      Text(
+                        group.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: TrimixColors.ink,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2.5),
+                  decoration: BoxDecoration(
+                    color: group.isStandalone
+                        ? TrimixColors.muted.withValues(alpha: 0.10)
+                        : TrimixColors.pink.withValues(alpha: 0.11),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    countText,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: group.isStandalone ? TrimixColors.muted : TrimixColors.pinkDeep,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  isCollapsed ? CupertinoIcons.chevron_down : CupertinoIcons.chevron_up,
+                  size: 13,
+                  color: TrimixColors.muted,
+                ),
+              ],
+            ),
           ),
         ),
         // Tronco y ramas del organigrama hacia cada página hija
-        Padding(
-          padding: const EdgeInsets.only(left: 14, top: 6),
-          child: Column(
-            children: [
-              for (int i = 0; i < group.items.length; i++)
-                _buildOrgLeafRow(
-                  isLast: i == group.items.length - 1,
-                  isActive: isActiveItem(group.items[i]),
-                  child: leafBuilder(group.items[i], i == group.items.length - 1),
-                ),
-            ],
+        if (!isCollapsed)
+          Padding(
+            padding: const EdgeInsets.only(left: 14, top: 6),
+            child: Column(
+              children: [
+                for (int i = 0; i < group.items.length; i++)
+                  _buildOrgLeafRow(
+                    isLast: i == group.items.length - 1,
+                    isActive: isActiveItem(group.items[i]),
+                    child: leafBuilder(group.items[i], i == group.items.length - 1),
+                  ),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }
@@ -553,13 +622,26 @@ class _StepConnectViewState extends State<StepConnectView> with WidgetsBindingOb
 
     // Deduplicación defensiva en UI de workspaces (brands) y páginas Meta detectadas
     final seenBrandKeys = <String>{};
+    final seenBrandNameIgs = <String, Set<String>>{};
     final uniqueBrands = <Map<String, dynamic>>[];
     for (final br in widget.brands) {
-      final pid = (br['metaPageId'] ?? br['credentials']?['facebook']?['oauthPageId'] ?? '').toString().trim();
+      final pid = (br['credentials']?['facebook']?['oauthPageId'] ?? br['metaPageId'] ?? '').toString().trim();
       final k = pid.isNotEmpty ? 'meta:$pid' : 'id:${br['id']}';
-      if (seenBrandKeys.add(k)) {
-        uniqueBrands.add(br);
+      if (seenBrandKeys.contains(k)) continue;
+      final dispName = (br['credentials']?['facebook']?['oauthPageName']?.toString().isNotEmpty == true)
+          ? br['credentials']['facebook']['oauthPageName'].toString()
+          : (br['name'] ?? '').toString();
+      final dispKey = _normalizeKey(dispName);
+      final igKey = _normalizeKey((br['credentials']?['instagram']?['oauthUsername'] ?? '').toString());
+      if (dispKey.isNotEmpty && seenBrandNameIgs.containsKey(dispKey)) {
+        final prevIgs = seenBrandNameIgs[dispKey]!;
+        if (igKey.isEmpty || prevIgs.contains(igKey) || prevIgs.contains('')) continue;
+        prevIgs.add(igKey);
+      } else if (dispKey.isNotEmpty) {
+        seenBrandNameIgs[dispKey] = <String>{igKey};
       }
+      seenBrandKeys.add(k);
+      uniqueBrands.add(br);
     }
 
     final seenMetaIds = <String>{};
@@ -581,6 +663,11 @@ class _StepConnectViewState extends State<StepConnectView> with WidgetsBindingOb
       uniqueMetaPages,
       (pg) => (pg['portfolioName'] ?? '').toString(),
     );
+
+    final activeDisplayName = (fb['oauthPageName']?.toString().isNotEmpty == true)
+        ? fb['oauthPageName'].toString()
+        : (b?['name'] ?? 'Mi Página').toString();
+    final activeCountLabel = uniqueBrands.length == 1 ? '1 página' : '${uniqueBrands.length} páginas';
 
     final statusColor = overallStatus == 'ready'
         ? TrimixColors.ok
@@ -604,103 +691,211 @@ class _StepConnectViewState extends State<StepConnectView> with WidgetsBindingOb
           ),
         ),
 
-        // Mis páginas organizadas en organigrama corporativo por Portafolio Comercial
-        Row(
-          children: [
-            const Text(
-              'Mis páginas por portafolio',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+        // Mis páginas conectadas — panel colapsable con organigrama por Portafolio Comercial
+        Container(
+          decoration: BoxDecoration(
+            color: TrimixColors.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: _connectedPagesExpanded
+                  ? TrimixColors.pink.withValues(alpha: 0.24)
+                  : TrimixColors.border,
             ),
-            const Spacer(),
-            TextButton.icon(
-              onPressed: _busy ? null : _createNewPageDialog,
-              icon: const Icon(Icons.add, size: 17),
-              label: const Text('Nueva página'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        _buildPortfolioOrgTree<Map<String, dynamic>>(
-          groups: brandGroups,
-          standaloneKicker: 'ESPACIO INDEPENDIENTE',
-          isActiveItem: (br) => br['id'] == b?['id'],
-          leafBuilder: (br, _) {
-            final isSel = br['id'] == b?['id'];
-            final bCreds = (br['credentials'] as Map<String, dynamic>?) ?? {};
-            final bFb = (bCreds['facebook'] as Map<String, dynamic>?) ?? {};
-            final bIg = (bCreds['instagram'] as Map<String, dynamic>?) ?? {};
-            final fbOn = bFb['oauthConnected'] == true;
-            final igOn = bIg['oauthConnected'] == true;
-            final logoUrl = widget.api.resolveUrl((br['logoUrl'] ?? '').toString());
-            final displayName = (bFb['oauthPageName']?.toString().isNotEmpty == true)
-                ? bFb['oauthPageName'].toString()
-                : (br['name'] ?? 'Mi Página').toString();
-            final igUser = (bIg['oauthUsername'] ?? '').toString();
-            final statusTxt = (fbOn && igOn)
-                ? 'FB + IG'
-                : (fbOn ? 'Solo FB' : 'Pendiente');
-            final statusCol = (fbOn && igOn)
-                ? TrimixColors.ok
-                : (fbOn ? TrimixColors.warn : TrimixColors.muted);
-
-            return InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => widget.onSelectBrand(br['id'].toString()),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-                decoration: BoxDecoration(
-                  color: isSel
-                      ? TrimixColors.pink.withValues(alpha: 0.08)
-                      : TrimixColors.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: isSel
-                        ? TrimixColors.pink.withValues(alpha: 0.55)
-                        : TrimixColors.border.withValues(alpha: 0.8),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 17,
-                      backgroundColor: Colors.white,
-                      backgroundImage: NetworkImage(logoUrl),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            displayName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: isSel ? FontWeight.w700 : FontWeight.w600,
-                              color: isSel ? TrimixColors.pinkDeep : TrimixColors.ink,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              InkWell(
+                onTap: () => setState(() => _connectedPagesExpanded = !_connectedPagesExpanded),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Text(
+                                  'Mis páginas conectadas',
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: TrimixColors.ink,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: TrimixColors.tint,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    activeCountLabel,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: TrimixColors.muted,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
-                          if (igUser.isNotEmpty)
+                            const SizedBox(height: 2),
                             Text(
-                              igUser,
+                              'Activa: $activeDisplayName',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: TrimixColors.pinkDeep,
+                              ),
                             ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 6),
-                    TrimixStatusChip(
-                      label: isSel ? 'Activa · $statusTxt' : statusTxt,
-                      color: isSel ? TrimixColors.pinkDeep : statusCol,
-                    ),
-                  ],
+                      Icon(
+                        _connectedPagesExpanded
+                            ? CupertinoIcons.chevron_up
+                            : CupertinoIcons.chevron_down,
+                        size: 16,
+                        color: TrimixColors.muted,
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            );
-          },
+              if (_connectedPagesExpanded) ...[
+                const Divider(height: 1, color: TrimixColors.border),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Organigrama por portafolio comercial',
+                              style: TextStyle(fontSize: 11.5, color: TrimixColors.muted),
+                            ),
+                          ),
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            ),
+                            onPressed: _busy ? null : _createNewPageDialog,
+                            icon: const Icon(Icons.add, size: 16),
+                            label: const Text('Nueva página', style: TextStyle(fontSize: 12)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      _buildPortfolioOrgTree<Map<String, dynamic>>(
+                        groups: brandGroups,
+                        treePrefix: 'my_brands',
+                        standaloneKicker: 'ESPACIO INDEPENDIENTE',
+                        isActiveItem: (br) => br['id'] == b?['id'],
+                        leafBuilder: (br, _) {
+                          final isSel = br['id'] == b?['id'];
+                          final bCreds = (br['credentials'] as Map<String, dynamic>?) ?? {};
+                          final bFb = (bCreds['facebook'] as Map<String, dynamic>?) ?? {};
+                          final bIg = (bCreds['instagram'] as Map<String, dynamic>?) ?? {};
+                          final fbOn = bFb['oauthConnected'] == true;
+                          final igOn = bIg['oauthConnected'] == true;
+                          final logoUrl = widget.api.resolveUrl((br['logoUrl'] ?? '').toString());
+                          final displayName = (bFb['oauthPageName']?.toString().isNotEmpty == true)
+                              ? bFb['oauthPageName'].toString()
+                              : (br['name'] ?? 'Mi Página').toString();
+                          final igUser = (bIg['oauthUsername'] ?? '').toString();
+                          final statusTxt = (fbOn && igOn)
+                              ? 'FB + IG'
+                              : (fbOn ? 'Solo FB' : 'Pendiente');
+                          final statusCol = (fbOn && igOn)
+                              ? TrimixColors.ok
+                              : (fbOn ? TrimixColors.warn : TrimixColors.muted);
+
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () => widget.onSelectBrand(br['id'].toString()),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: isSel
+                                    ? TrimixColors.pink.withValues(alpha: 0.08)
+                                    : TrimixColors.bg,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: isSel
+                                      ? TrimixColors.pink.withValues(alpha: 0.55)
+                                      : TrimixColors.border.withValues(alpha: 0.8),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 16,
+                                    backgroundColor: Colors.white,
+                                    backgroundImage: NetworkImage(logoUrl),
+                                  ),
+                                  const SizedBox(width: 9),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          displayName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: isSel ? FontWeight.w700 : FontWeight.w600,
+                                            color: isSel ? TrimixColors.pinkDeep : TrimixColors.ink,
+                                          ),
+                                        ),
+                                        if (igUser.isNotEmpty)
+                                          Text(
+                                            igUser,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  TrimixStatusChip(
+                                    label: isSel ? 'Activa · $statusTxt' : statusTxt,
+                                    color: isSel ? TrimixColors.pinkDeep : statusCol,
+                                  ),
+                                  if (!isSel && uniqueBrands.length > 1)
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                                      tooltip: 'Eliminar espacio',
+                                      onPressed: _busy
+                                          ? null
+                                          : () => _deleteWorkspace(br['id'].toString(), displayName),
+                                      icon: const Icon(CupertinoIcons.trash, size: 15, color: TrimixColors.muted),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
 
         const SizedBox(height: 20),
@@ -778,63 +973,130 @@ class _StepConnectViewState extends State<StepConnectView> with WidgetsBindingOb
           ),
         ),
 
-        // Páginas detectadas por Meta OAuth en organigrama corporativo por Portafolio Comercial
+        // Páginas detectadas por Meta OAuth (colapsable + organigrama corporativo por Portafolio Comercial)
         if (uniqueMetaPages.isNotEmpty) ...[
-          const SizedBox(height: 18),
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Páginas detectadas por portafolio',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: TrimixColors.ink),
-                ),
+          const SizedBox(height: 16),
+          Container(
+            decoration: BoxDecoration(
+              color: TrimixColors.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: _detectedPagesExpanded
+                    ? TrimixColors.pink.withValues(alpha: 0.24)
+                    : TrimixColors.border,
               ),
-              if (uniqueMetaPages.length > 1)
-                TextButton.icon(
-                  onPressed: _busy ? null : _syncAllPages,
-                  icon: const Icon(CupertinoIcons.layers_alt, size: 15),
-                  label: const Text('Separar todas', style: TextStyle(fontSize: 12.5)),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                InkWell(
+                  onTap: () => setState(() => _detectedPagesExpanded = !_detectedPagesExpanded),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Row(
+                            children: [
+                              const Flexible(
+                                child: Text(
+                                  'Páginas detectadas Meta',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: TrimixColors.tint,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '${uniqueMetaPages.length}',
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: TrimixColors.muted),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          _detectedPagesExpanded
+                              ? CupertinoIcons.chevron_up
+                              : CupertinoIcons.chevron_down,
+                          size: 16,
+                          color: TrimixColors.muted,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          _buildPortfolioOrgTree<Map<String, dynamic>>(
-            groups: metaPageGroups,
-            standaloneKicker: 'SIN PORTAFOLIO ASIGNADO',
-            isActiveItem: (pg) => (pg['id'] ?? '').toString() == (fb['oauthPageId'] ?? '').toString(),
-            leafBuilder: (pg, _) {
-              final pgId = (pg['id'] ?? '').toString();
-              final isCur = pgId == (fb['oauthPageId'] ?? '').toString();
-              final statusCode = (pg['statusCode'] ?? '').toString();
-              final canUse = statusCode != 'no_permission';
-              final igPart = pg['igUsername'] != null && pg['igUsername'].toString().isNotEmpty
-                  ? 'Instagram ${pg['igUsername']} · ${canUse ? "Compatible" : "Sin permisos"}'
-                  : (canUse ? 'Solo Facebook (sin IG vinculado)' : 'No sirve (sin permisos de publicación)');
+                if (_detectedPagesExpanded) ...[
+                  const Divider(height: 1, color: TrimixColors.border),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (uniqueMetaPages.length > 1)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton.icon(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                              ),
+                              onPressed: _busy ? null : _syncAllPages,
+                              icon: const Icon(CupertinoIcons.layers_alt, size: 15),
+                              label: const Text('Separar todas', style: TextStyle(fontSize: 12)),
+                            ),
+                          ),
+                        _buildPortfolioOrgTree<Map<String, dynamic>>(
+                          groups: metaPageGroups,
+                          treePrefix: 'meta_detected',
+                          standaloneKicker: 'SIN PORTAFOLIO ASIGNADO',
+                          isActiveItem: (pg) => (pg['id'] ?? '').toString() == (fb['oauthPageId'] ?? '').toString(),
+                          leafBuilder: (pg, _) {
+                            final pgId = (pg['id'] ?? '').toString();
+                            final isCur = pgId == (fb['oauthPageId'] ?? '').toString();
+                            final statusCode = (pg['statusCode'] ?? '').toString();
+                            final canUse = statusCode != 'no_permission';
+                            final igPart = pg['igUsername'] != null && pg['igUsername'].toString().isNotEmpty
+                                ? 'Instagram ${pg['igUsername']} · ${canUse ? "Compatible" : "Sin permisos"}'
+                                : (canUse ? 'Solo Facebook (sin IG vinculado)' : 'No sirve (sin permisos de publicación)');
 
-              return ListTile(
-                dense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(color: isCur ? TrimixColors.pink : TrimixColors.border),
-                ),
-                tileColor: isCur ? TrimixColors.pink.withValues(alpha: 0.06) : TrimixColors.surface,
-                title: Text(
-                  (pg['name'] ?? 'Página').toString(),
-                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
-                ),
-                subtitle: Text(
-                  igPart,
-                  style: const TextStyle(fontSize: 11.5),
-                ),
-                trailing: isCur
-                    ? const TrimixStatusChip(label: 'Activa', color: TrimixColors.ok)
-                    : TextButton(
-                        onPressed: (!canUse || _busy) ? null : () => _selectMetaPage(pg),
-                        child: Text(canUse ? 'Trabajar aquí' : 'No sirve'),
-                      ),
-              );
-            },
+                            return ListTile(
+                              dense: true,
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                side: BorderSide(color: isCur ? TrimixColors.pink : TrimixColors.border),
+                              ),
+                              tileColor: isCur ? TrimixColors.pink.withValues(alpha: 0.06) : TrimixColors.bg,
+                              title: Text(
+                                (pg['name'] ?? 'Página').toString(),
+                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                              ),
+                              subtitle: Text(
+                                igPart,
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                              trailing: isCur
+                                  ? const TrimixStatusChip(label: 'Activa', color: TrimixColors.ok)
+                                  : TextButton(
+                                      onPressed: (!canUse || _busy) ? null : () => _selectMetaPage(pg),
+                                      child: Text(canUse ? 'Trabajar aquí' : 'No sirve'),
+                                    ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ],
 

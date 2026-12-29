@@ -451,6 +451,8 @@ async function handleOAuthCallback({ platform, query = {}, publicBaseUrl = '' })
       userAccessToken: meta.userAccessToken,
       pageId: meta.primary?.id || '',
       pageName: meta.primary?.name || '',
+      portfolioId: meta.primary?.portfolioId || '',
+      portfolioName: meta.primary?.portfolioName || '',
       pageAccessToken: meta.primary?.canCreateContent ? (meta.primary?.accessToken || '') : '',
       pages: meta.pages,
       diagnostics: meta.diagnostics || null,

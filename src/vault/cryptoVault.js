@@ -174,6 +174,31 @@ function saveBrandCredentials(brandId, patch = {}) {
   return getBrandCredentialSummary(brandId);
 }
 
+function normalizeMetaKey(val) {
+  return String(val || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function metaPageQualityScore(p = {}) {
+  let score = 0;
+  const tasks = Array.isArray(p.tasks) ? p.tasks : [];
+  const canCreate = p.canCreateContent !== undefined
+    ? Boolean(p.canCreateContent)
+    : (Boolean(p.accessToken) && (!tasks.length || tasks.includes('CREATE_CONTENT') || tasks.includes('MANAGE')));
+  if (canCreate) score += 100;
+  if (p.igAccountId) score += 60;
+  if (p.igUsername) score += 20;
+  if (p.accessToken) score += 30;
+  if (p.portfolioName) score += 15;
+  if (p.portfolioId) score += 5;
+  score += Math.min(10, tasks.length);
+  return score;
+}
+
 function dedupeMetaPages(rawPages = []) {
   if (!Array.isArray(rawPages)) return [];
   const byId = new Map();
@@ -204,7 +229,54 @@ function dedupeMetaPages(rawPages = []) {
       });
     }
   }
-  return Array.from(byId.values());
+
+  // Segundo pase: si Meta devuelve varias páginas duplicadas con el mismo nombre exacto
+  // (p. ej. páginas clones/borrador sin Instagram o del mismo portafolio), conservar la mejor
+  // y solo mantener varias si representan cuentas Instagram distintas o portafolios comerciales distintos.
+  const list = Array.from(byId.values());
+  const byName = new Map();
+  for (const p of list) {
+    const nameKey = normalizeMetaKey(p.name);
+    if (!nameKey) continue;
+    if (!byName.has(nameKey)) byName.set(nameKey, []);
+    byName.get(nameKey).push(p);
+  }
+
+  const dropIds = new Set();
+  for (const group of byName.values()) {
+    if (group.length < 2) continue;
+    const sorted = [...group].sort((a, b) => metaPageQualityScore(b) - metaPageQualityScore(a));
+    const kept = [];
+    for (const candidate of sorted) {
+      const candIg = normalizeMetaKey(candidate.igAccountId || candidate.igUsername);
+      const candPort = normalizeMetaKey(candidate.portfolioName);
+      const conflict = kept.find((k) => {
+        const kIg = normalizeMetaKey(k.igAccountId || k.igUsername);
+        const kPort = normalizeMetaKey(k.portfolioName);
+        // Si ambos tienen IG distintos y reales, son marcas distintas
+        if (candIg && kIg && candIg !== kIg) return false;
+        // Si ambos tienen portafolios comerciales distintos y no vacíos, respetar la separación
+        if (candPort && kPort && candPort !== kPort) return false;
+        return true;
+      });
+      if (conflict) {
+        // Enriquecer el ganador si faltaba algún dato del duplicado
+        if (!conflict.portfolioName && candidate.portfolioName) {
+          conflict.portfolioName = candidate.portfolioName;
+          conflict.portfolioId = candidate.portfolioId || conflict.portfolioId || '';
+        }
+        if (!conflict.igAccountId && candidate.igAccountId) {
+          conflict.igAccountId = candidate.igAccountId;
+          conflict.igUsername = candidate.igUsername || conflict.igUsername || '';
+        }
+        dropIds.add(candidate.id);
+      } else {
+        kept.push(candidate);
+      }
+    }
+  }
+
+  return list.filter((p) => !dropIds.has(p.id));
 }
 
 /**

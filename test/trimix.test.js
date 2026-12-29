@@ -2925,3 +2925,61 @@ test('v3.13.0: Portfolio org-chart, 3D celebration overlay, and strict deduplica
   assert.ok(connectDart.includes('_buildPortfolioOrgTree') && connectDart.includes('showTrimixPageConnectedCelebration'), 'Flutter StepConnectView must render portfolio org-chart and trigger 3D celebration');
   assert.ok(uiDart.includes('TrimixPageConnectedCelebrationOverlay') && uiDart.includes('¡Página conectada exitosamente!'), 'Flutter UI must include 3D celebration overlay');
 });
+
+test('v3.14.0: Collapsible connected pages & deep deduplication (eliminates 3x Zarate duplicates and re-pins drifted vaults)', async () => {
+  const { dedupeMetaPages, saveBrandOAuth, clearBrandOAuth } = require('../src/vault/cryptoVault');
+  const { upsertBrand, listBrands } = require('../src/jobs/scheduler');
+
+  // 1) dedupeMetaPages collapses 3 duplicate "Zarate" pages from Meta into 1 strongest entry (keeping IG + portfolio)
+  const metaClean = dedupeMetaPages([
+    { id: 'zar_1', name: 'Zarate', accessToken: 'tok1', tasks: ['CREATE_CONTENT'] },
+    { id: 'zar_2', name: 'Zárate', portfolioId: 'biz_t', portfolioName: 'Tsunami SpA', accessToken: 'tok2', igAccountId: 'ig_zar', igUsername: '@zarateapp', tasks: ['MANAGE'] },
+    { id: 'zar_3', name: 'Zarate', portfolioId: 'biz_t', portfolioName: 'Tsunami SpA', accessToken: '', tasks: [] },
+    { id: 'prep_1', name: 'Preparadores NYC Chile', portfolioId: 'biz_t', portfolioName: 'Tsunami SpA', accessToken: 'tokp', igAccountId: 'ig_prep', igUsername: '@preparadoresnyc', tasks: ['MANAGE'] }
+  ]);
+  assert.equal(metaClean.length, 2, '3 duplicate Zarate Meta pages must collapse to 1 while keeping Preparadores NYC');
+  const zar = metaClean.find((p) => p.id === 'zar_2');
+  assert.ok(zar, 'Strongest Zarate page (with IG + portfolio) must be preserved');
+
+  // 2) Owner with 3 "Zarate" workspaces (different metaPageIds + drifted vault) consolidates to 1 Zarate + keeps distinct Preparadores NYC
+  const reg = registerUser({ name: 'V314 Admin Sim', email: `v314_${Date.now()}@trimix.cl`, password: 'Password123!' });
+  const ownerId = reg.user.id;
+  activatePlanForUser(ownerId, 'agency', { paymentRef: `REF-V314-${Date.now()}`, billingType: 'subscription', autoRenew: true, amountClp: 69990 });
+  try {
+    const z1 = upsertBrand({ id: `z1-${Date.now()}`, name: 'Zarate', metaPageId: 'zar_p1', logoCustom: true, logoUrl: '/api/logos/zar.png' }, ownerId);
+    const z2 = upsertBrand({ id: `z2-${Date.now()}`, name: 'Zarate', metaPageId: 'zar_p2' }, ownerId);
+    const z3 = upsertBrand({ id: `z3-${Date.now()}`, name: 'Zárate', metaPageId: 'zar_p3' }, ownerId);
+    const prep = upsertBrand({ id: `prep-${Date.now()}`, name: 'Preparadores NYC', metaPageId: 'prep_p1' }, ownerId);
+
+    // Simulate z1 having full FB+IG, z2 & z3 only FB, and prep's vault having drifted to Zarate while metaPageId is prep_p1
+    saveBrandOAuth(z1.id, 'facebook', {
+      pageId: 'zar_p1', pageName: 'Zarate', portfolioName: 'Tsunami SpA', pageAccessToken: 'pt_z1',
+      pages: [{ id: 'zar_p1', name: 'Zarate', portfolioName: 'Tsunami SpA', accessToken: 'pt_z1', igAccountId: 'ig_z', igUsername: '@zarateapp', tasks: ['MANAGE'] }]
+    });
+    saveBrandOAuth(z1.id, 'instagram', { mode: 'facebook_graph', accessToken: 'pt_z1', igUserId: 'ig_z', username: '@zarateapp', pageId: 'zar_p1' });
+    saveBrandOAuth(z2.id, 'facebook', { pageId: 'zar_p2', pageName: 'Zarate', portfolioName: 'Tsunami SpA', pageAccessToken: 'pt_z2', pages: [] });
+    saveBrandOAuth(z3.id, 'facebook', { pageId: 'zar_p3', pageName: 'Zárate', pageAccessToken: 'pt_z3', pages: [] });
+    saveBrandOAuth(prep.id, 'facebook', {
+      pageId: 'zar_p1', pageName: 'Zarate', pageAccessToken: 'pt_z1',
+      pages: [
+        { id: 'zar_p1', name: 'Zarate', portfolioName: 'Tsunami SpA', accessToken: 'pt_z1', tasks: ['MANAGE'] },
+        { id: 'prep_p1', name: 'Preparadores NYC', portfolioName: 'Tsunami SpA', accessToken: 'pt_prep', igAccountId: 'ig_p', igUsername: '@preparadoresnyc', tasks: ['MANAGE'] }
+      ]
+    });
+
+    const cleanBrands = listBrands(ownerId);
+    const zarateCount = cleanBrands.filter((b) => /zarate/i.test(String(b.name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, ''))).length;
+    assert.equal(zarateCount, 1, '3 duplicate Zarate workspaces must consolidate into exactly 1');
+    const keptPrep = cleanBrands.find((b) => b.id === prep.id);
+    assert.ok(keptPrep, 'Preparadores NYC workspace with drifted vault must be re-pinned and preserved');
+    for (const b of cleanBrands) clearBrandOAuth(b.id, 'all');
+  } finally {
+    deleteUserAccount(ownerId);
+  }
+
+  // 3) Collapsible UI verification (Web + Flutter)
+  const html = fs.readFileSync(path.join(__dirname, '..', 'docs', 'index.html'), 'utf8');
+  const connectDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'screens', 'step_connect_view.dart'), 'utf8');
+  assert.ok(html.includes('id="accConnectedPages"') && html.includes('id="accDetectedMetaPages"'), 'Web must wrap connected & detected pages in collapsible accordions');
+  assert.ok(connectDart.includes('_connectedPagesExpanded') && connectDart.includes('_detectedPagesExpanded') && connectDart.includes('_collapsedPortfolios'), 'Flutter must support collapsing connected pages, detected pages, and individual portfolios');
+});

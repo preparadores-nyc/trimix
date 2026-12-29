@@ -3,7 +3,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { DATA_DIR, getBrandCredentialSummary, mergeBrandVaultEntry } = require('../vault/cryptoVault');
+const {
+  DATA_DIR,
+  getBrandCredentialSummary,
+  getDecryptedBrandCredentials,
+  selectMetaOAuthPage,
+  mergeBrandVaultEntry
+} = require('../vault/cryptoVault');
 const { generateTrimixBatch } = require('../creative/trimixRenderer');
 const { publishToMetaSuiteHeadless, publishToTikTokHeadless, testBrandConnectionsHeadless } = require('../rpa/socialPublisher');
 const { getPlan, assertPlanAllowsAction } = require('../plans/planCatalog');
@@ -626,27 +632,60 @@ function deduplicateOwnerBrands(ownerId = 'guest') {
 
   let mutated = false;
 
-  // 1) Hidratar metaPageId y metaPortfolioName desde vault si faltaban en el registro
+  // 1) Re-fijar e hidratar metaPageId y metaPortfolioName desde vault
   for (const idx of ownerIndexes) {
     const b = state.brands[idx];
     const sum = getSummary(b.id);
     const vaultPageId = String(sum?.facebook?.oauthPageId || '').trim();
-    const vaultPortfolio = String(sum?.facebook?.oauthPortfolioName || '').trim();
-    if (!b.metaPageId && vaultPageId) {
-      b.metaPageId = vaultPageId;
+    const vaultPageName = String(sum?.facebook?.oauthPageName || '').trim();
+    let vaultPortfolio = String(sum?.facebook?.oauthPortfolioName || '').trim();
+
+    // Si este espacio ya pertenecía a una Página Meta distinta (b.metaPageId) que sigue en el catálogo OAuth,
+    // re-fijar su vault a esa Página para evitar que muestre el nombre de meta.primary (ej. 3 veces "Zarate").
+    if (b.metaPageId && vaultPageId && String(b.metaPageId) !== vaultPageId) {
+      try {
+        const dec = getDecryptedBrandCredentials(b.id);
+        const oFb = dec?.oauth?.facebook;
+        const pinned = Array.isArray(oFb?.pages)
+          ? oFb.pages.find((p) => String(p.id) === String(b.metaPageId))
+          : null;
+        if (pinned) {
+          selectMetaOAuthPage(b.id, String(pinned.id));
+          summaries.delete(b.id);
+        }
+      } catch {}
+    }
+
+    const freshSum = getSummary(b.id);
+    const freshVaultPageId = String(freshSum?.facebook?.oauthPageId || '').trim();
+    const freshVaultPageName = String(freshSum?.facebook?.oauthPageName || '').trim();
+    vaultPortfolio = String(freshSum?.facebook?.oauthPortfolioName || '').trim();
+    if (!vaultPortfolio && freshVaultPageId && Array.isArray(freshSum?.facebook?.oauthPages)) {
+      const matchPg = freshSum.facebook.oauthPages.find((p) => String(p.id) === freshVaultPageId);
+      if (matchPg?.portfolioName) vaultPortfolio = String(matchPg.portfolioName).trim();
+    }
+
+    if (!b.metaPageId && freshVaultPageId) {
+      b.metaPageId = freshVaultPageId;
       mutated = true;
     }
     if (!b.metaPortfolioName && vaultPortfolio) {
       b.metaPortfolioName = vaultPortfolio;
       mutated = true;
     }
+    const curNm = String(b.name || '').trim().toLowerCase();
+    if ((!curNm || ['tu marca aquí', 'tu marca aqui', 'mi marca', 'mi página', 'mi pagina'].includes(curNm)) && (freshVaultPageName || vaultPageName)) {
+      b.name = freshVaultPageName || vaultPageName;
+      mutated = true;
+    }
   }
 
-  // 2) Agrupar duplicados por metaPageId (dos espacios apuntando a la misma Página de Facebook)
+  // 2) Agrupar duplicados por Página Meta efectiva (prioriza oauthPageId real conectado, luego metaPageId)
   const byPageId = new Map();
   for (const idx of ownerIndexes) {
     const b = state.brands[idx];
-    const pid = String(b.metaPageId || '').trim();
+    const sum = getSummary(b.id);
+    const pid = String(sum?.facebook?.oauthPageId || b.metaPageId || '').trim();
     if (!pid) continue;
     if (!byPageId.has(pid)) byPageId.set(pid, []);
     byPageId.get(pid).push(idx);
@@ -697,37 +736,76 @@ function deduplicateOwnerBrands(ownerId = 'guest') {
     }
   }
 
-  // 3) Si hay un espacio con nombre normalizado idéntico donde uno es una copia sin metaPageId (ej. creada manualmente antes de sincronizar Meta)
+  // 2.5) Agrupar duplicados que compartan exactamente la misma cuenta de Instagram conectada
+  const afterPageId = ownerIndexes.filter((idx) => !removedIds.has(state.brands[idx].id));
+  const byIgHandle = new Map();
+  for (const idx of afterPageId) {
+    const b = state.brands[idx];
+    const igKey = normalizeBrandNameKey(getSummary(b.id)?.instagram?.oauthUsername);
+    if (!igKey) continue;
+    if (!byIgHandle.has(igKey)) byIgHandle.set(igKey, []);
+    byIgHandle.get(igKey).push(idx);
+  }
+  for (const groupIdxs of byIgHandle.values()) {
+    if (groupIdxs.length < 2) continue;
+    const sorted = [...groupIdxs].sort((ia, ib) => {
+      const ba = state.brands[ia];
+      const bb = state.brands[ib];
+      return brandRichnessScore(bb, getSummary(bb.id)) - brandRichnessScore(ba, getSummary(ba.id));
+    });
+    const winner = state.brands[sorted[0]];
+    for (let k = 1; k < sorted.length; k++) {
+      const loser = state.brands[sorted[k]];
+      mergeLoserIntoWinner(winner, loser);
+      removedIds.add(loser.id);
+      mutated = true;
+    }
+  }
+
+  // 3) Consolidar duplicados con el mismo nombre visible (oauthPageName o name — ej. 3 "Zarate" en Meta)
+  // Solo se mantienen separados si representan cuentas Instagram reales distintas.
   const remainingIndexes = ownerIndexes.filter((idx) => !removedIds.has(state.brands[idx].id));
   const byName = new Map();
   for (const idx of remainingIndexes) {
     const b = state.brands[idx];
-    const key = normalizeBrandNameKey(b.name);
+    const sum = getSummary(b.id);
+    const displayName = String(sum?.facebook?.oauthPageName || b.name || '').trim();
+    const key = normalizeBrandNameKey(displayName);
     if (!key) continue;
     if (!byName.has(key)) byName.set(key, []);
     byName.get(key).push(idx);
   }
   for (const groupIdxs of byName.values()) {
     if (groupIdxs.length < 2) continue;
-    // Solo consolidar duplicados de nombre cuando al menos uno NO tiene metaPageId distinto
-    const distinctPageIds = new Set(
-      groupIdxs.map((i) => String(state.brands[i].metaPageId || '').trim()).filter(Boolean)
-    );
-    if (distinctPageIds.size > 1) continue;
     const sorted = [...groupIdxs].sort((ia, ib) => {
       const ba = state.brands[ia];
       const bb = state.brands[ib];
-      const hasMetaDiff = (bb.metaPageId ? 1 : 0) - (ba.metaPageId ? 1 : 0);
-      if (hasMetaDiff !== 0) return hasMetaDiff;
-      return brandRichnessScore(bb, getSummary(bb.id)) - brandRichnessScore(ba, getSummary(ba.id));
+      const sa = getSummary(ba.id);
+      const sb = getSummary(bb.id);
+      const readyDiff = ((sb?.facebook?.oauthConnected && sb?.instagram?.oauthConnected) ? 1 : 0)
+        - ((sa?.facebook?.oauthConnected && sa?.instagram?.oauthConnected) ? 1 : 0);
+      if (readyDiff !== 0) return readyDiff;
+      const scoreDiff = brandRichnessScore(bb, sb) - brandRichnessScore(ba, sa);
+      if (scoreDiff !== 0) return scoreDiff;
+      return (bb.metaPageId ? 1 : 0) - (ba.metaPageId ? 1 : 0);
     });
-    const winner = state.brands[sorted[0]];
-    for (let k = 1; k < sorted.length; k++) {
-      const loser = state.brands[sorted[k]];
-      if (!loser.metaPageId || loser.metaPageId === winner.metaPageId) {
-        mergeLoserIntoWinner(winner, loser);
-        removedIds.add(loser.id);
+    const keptIdxs = [];
+    for (const idx of sorted) {
+      const cand = state.brands[idx];
+      const candSum = getSummary(cand.id);
+      const candIg = normalizeBrandNameKey(candSum?.instagram?.oauthUsername);
+      const conflictIdx = keptIdxs.find((kIdx) => {
+        const kSum = getSummary(state.brands[kIdx].id);
+        const kIg = normalizeBrandNameKey(kSum?.instagram?.oauthUsername);
+        if (candIg && kIg && candIg !== kIg) return false;
+        return true;
+      });
+      if (conflictIdx !== undefined) {
+        mergeLoserIntoWinner(state.brands[conflictIdx], cand);
+        removedIds.add(cand.id);
         mutated = true;
+      } else {
+        keptIdxs.push(idx);
       }
     }
   }

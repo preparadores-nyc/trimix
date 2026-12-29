@@ -159,7 +159,7 @@ function readMobileAppVersion() {
       if (m) return m[1].trim();
     }
   } catch {}
-  return '3.13.0';
+  return '3.14.0';
 }
 const MOBILE_APP_VERSION = readMobileAppVersion();
 
@@ -1170,8 +1170,16 @@ function sanitizeBrandForClient(b, includeOwnerHandles = false) {
     ? b.businessDocs.map(({ storedPath, ...rest }) => rest)
     : [];
   const credentials = getBrandCredentialSummary(b.id, { includeOwnerHandles });
-  const hydratedMetaPageId = String(b.metaPageId || credentials?.facebook?.oauthPageId || '').trim();
-  const hydratedPortfolio = String(b.metaPortfolioName || credentials?.facebook?.oauthPortfolioName || '').trim();
+  const hydratedMetaPageId = String(credentials?.facebook?.oauthPageId || b.metaPageId || '').trim();
+  const matchedOAuthPage = hydratedMetaPageId && Array.isArray(credentials?.facebook?.oauthPages)
+    ? credentials.facebook.oauthPages.find((p) => String(p.id) === hydratedMetaPageId)
+    : null;
+  const hydratedPortfolio = String(
+    credentials?.facebook?.oauthPortfolioName ||
+    matchedOAuthPage?.portfolioName ||
+    b.metaPortfolioName ||
+    ''
+  ).trim();
   return {
     ...b,
     metaPageId: hydratedMetaPageId,

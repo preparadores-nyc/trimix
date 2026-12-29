@@ -229,19 +229,28 @@
               <p>Vincula tus cuentas mediante autorización oficial de Meta. Nunca te pediremos contraseñas.</p>
             </header>
 
-            <!-- TUS PÁGINAS CONECTADAS -->
+            <!-- TUS PÁGINAS CONECTADAS (COLAPSABLE) -->
             <div class="section-block">
-              <div class="block-header">
-                <div>
-                  <h3>Tus páginas</h3>
-                  <p class="muted-sub">Cada página mantiene sus propios productos, tema y estilo visual de forma independiente.</p>
+              <details id="accConnectedPages" class="trimix-accordion org-pages-accordion" open>
+                <summary class="trimix-accordion-summary">
+                  <span class="trimix-acc-left">
+                    <strong>Tus páginas conectadas</strong>
+                    <span id="connectedPagesCountBadge" class="trimix-opt-badge">1 página</span>
+                    <span id="connectedPagesActiveSummary" class="org-acc-active-summary"></span>
+                  </span>
+                  <span class="trimix-acc-chevron" aria-hidden="true">▾</span>
+                </summary>
+                <div class="trimix-accordion-body">
+                  <div class="block-header" style="margin-bottom:14px;">
+                    <p class="muted-sub" style="margin:0;">Cada página mantiene sus propios productos, tema y estilo visual de forma independiente.</p>
+                    <div class="inline-actions">
+                      <button type="button" id="btnSyncAllMetaPages" class="btn-subtle btn-sm" style="display:none;">Separar páginas Meta</button>
+                      <button type="button" id="btnAddPageWorkspace" class="btn-subtle btn-sm">+ Agregar página</button>
+                    </div>
+                  </div>
+                  <div id="multiPagesGrid" class="pages-list"></div>
                 </div>
-                <div class="inline-actions">
-                  <button type="button" id="btnSyncAllMetaPages" class="btn-subtle" style="display:none;">Separar páginas Meta</button>
-                  <button type="button" id="btnAddPageWorkspace" class="btn-subtle">+ Agregar página</button>
-                </div>
-              </div>
-              <div id="multiPagesGrid" class="pages-list"></div>
+              </details>
             </div>
 
             <hr class="hairline" />
@@ -287,11 +296,22 @@
               </div>
 
               <div id="metaPageSelectWrap" class="detected-pages-wrap" style="display:none;">
-                <div class="block-header" style="margin-bottom:10px;">
-                  <strong id="metaPagesHeader" style="font-size:13.5px;">Páginas detectadas en tu cuenta</strong>
-                  <button id="btnDisconnectOAuth" type="button" class="text-btn danger">Desvincular OAuth</button>
-                </div>
-                <div id="metaPagesList" class="meta-pages-stack"></div>
+                <details id="accDetectedMetaPages" class="trimix-accordion org-pages-accordion">
+                  <summary class="trimix-accordion-summary">
+                    <span class="trimix-acc-left">
+                      <strong id="metaPagesHeader">Páginas detectadas en tu cuenta</strong>
+                      <span class="trimix-opt-badge">Por portafolio</span>
+                    </span>
+                    <span class="trimix-acc-chevron" aria-hidden="true">▾</span>
+                  </summary>
+                  <div class="trimix-accordion-body">
+                    <div class="block-header" style="margin-bottom:10px;">
+                      <span class="muted-sub" style="font-size:12.5px;">Elige una página para abrir o cambiar a su espacio independiente.</span>
+                      <button id="btnDisconnectOAuth" type="button" class="text-btn danger">Desvincular OAuth</button>
+                    </div>
+                    <div id="metaPagesList" class="meta-pages-stack"></div>
+                  </div>
+                </details>
               </div>
 
               <details class="minimal-details">

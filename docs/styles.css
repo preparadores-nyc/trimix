@@ -4160,15 +4160,43 @@ input:focus, select:focus, textarea:focus {
 /* ========================================================================= */
 /* TRIMIX v3.13 — ORGANIGRAMA CORPORATIVO SUTIL POR PORTAFOLIO COMERCIAL     */
 /* ========================================================================= */
+.org-pages-accordion {
+  border-color: rgba(32, 33, 36, 0.11);
+}
+.org-acc-active-summary {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--pink-deep);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .org-portfolio-stack {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
 }
 .org-portfolio-branch {
   display: flex;
   flex-direction: column;
   gap: 0;
+}
+.org-portfolio-branch > summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.org-portfolio-branch > summary::-webkit-details-marker { display: none; }
+.org-portfolio-chevron {
+  font-size: 12px;
+  color: var(--muted);
+  margin-left: 2px;
+  transition: transform 0.2s ease;
+}
+.org-portfolio-branch[open] .org-portfolio-chevron {
+  transform: rotate(180deg);
+  color: var(--pink);
 }
 .org-portfolio-root {
   display: inline-flex;
@@ -4180,6 +4208,10 @@ input:focus, select:focus, textarea:focus {
   background: linear-gradient(135deg, rgba(250, 245, 248, 0.96) 0%, rgba(245, 243, 255, 0.72) 100%);
   border: 1px solid rgba(236, 72, 153, 0.14);
   position: relative;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+.org-portfolio-root:hover {
+  border-color: rgba(236, 72, 153, 0.30);
 }
 .org-portfolio-root.is-standalone {
   background: var(--surface-tint);
