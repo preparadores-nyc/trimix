@@ -169,6 +169,21 @@
         <div id="wizardProgressFill" class="wizard-progress-fill" style="width:20%;"></div>
       </div>
 
+      <!-- INDICADOR PERMANENTE DEL DÍA / ALCANCE EN ESTUDIO DE CONTENIDO -->
+      <div id="studioWorkingScopeBanner" class="studio-scope-banner" style="display:none;">
+        <div class="studio-scope-left">
+          <span id="studioScopeDot" class="studio-scope-dot"></span>
+          <div>
+            <strong id="studioScopeTitle">Modo General · Día actual (HOY) y configuración del mes</strong>
+            <span id="studioScopeSub">Los ajustes que guardes aplican de forma general a tus publicaciones del mes.</span>
+          </div>
+        </div>
+        <div class="inline-actions">
+          <button type="button" id="btnScopeSaveFinalDay" class="btn-primary btn-sm" style="display:none;">✓ Guardar configuración final del día</button>
+          <button type="button" id="btnScopeBackGeneral" class="btn-subtle btn-sm" style="display:none;">Volver a edición general (todo el mes)</button>
+        </div>
+      </div>
+
       <!-- CONTENIDO DE CADA PÁGINA (UNA SOLA VISTA A LA VEZ) -->
       <main class="page-viewport">
 
@@ -1776,6 +1791,7 @@
                     <option value="dm">Mensaje privado (Inbox)</option>
                     <option value="comment">Comentario en publicación</option>
                   </select>
+                  <button type="button" id="btnCbResetSim" class="btn-subtle btn-sm" style="margin-left:auto;">↻ Nueva conversación</button>
                 </div>
                 <div id="cbSimMessages" class="cb-sim-messages">
                   <div class="cb-bubble bot">¡Hola! Escribe una pregunta de prueba (por ejemplo sobre un producto o precio de tu PDF) para ver cómo responderá tu Chat Bot.</div>

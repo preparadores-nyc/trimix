@@ -253,6 +253,32 @@ class _ChatbotViewState extends State<ChatbotView> {
     }
   }
 
+  String get _simThreadId => 'sim:$_testChannel:$_testMode';
+
+  Future<void> _resetConversation() async {
+    final b = widget.activeBrand;
+    if (b == null || _testing) return;
+    setState(() {
+      _simMessages
+        ..clear()
+        ..add({
+          'role': 'bot',
+          'text': 'Nueva conversación iniciada. Escribe el primer mensaje de un cliente para probar el hilo continuo (sin volver a saludar en los siguientes mensajes).',
+          'meta': 'Simulador IA gratuito · Memoria activa',
+        });
+    });
+    try {
+      await widget.api.testBrandChatbot(
+        b['id'].toString(),
+        message: '',
+        channel: _testChannel,
+        mode: _testMode,
+        threadId: _simThreadId,
+        reset: true,
+      );
+    } catch (_) {}
+  }
+
   Future<void> _sendTest() async {
     final b = widget.activeBrand;
     final msg = _testInputCtrl.text.trim();
@@ -268,14 +294,18 @@ class _ChatbotViewState extends State<ChatbotView> {
         message: msg,
         channel: _testChannel,
         mode: _testMode,
+        threadId: _simThreadId,
       );
       final sources = ((res['matchedSources'] as List<dynamic>?) ?? []).map((e) => e.toString()).toList();
+      final turnNum = res['turnNumber'] ?? 1;
       if (mounted) {
         setState(() {
           _simMessages.add({
             'role': 'bot',
             'text': (res['reply'] ?? '').toString(),
-            'meta': sources.isNotEmpty ? 'Fuentes: ${sources.join(", ")}' : 'IA gratuita Trimix',
+            'meta': sources.isNotEmpty
+                ? 'Turno $turnNum · Fuentes: ${sources.join(", ")}'
+                : 'Turno $turnNum · IA gratuita Trimix',
           });
         });
       }
@@ -696,7 +726,18 @@ class _ChatbotViewState extends State<ChatbotView> {
         const SizedBox(height: 16),
 
         // Probador en vivo del Chat Bot
-        const Text('Probar Chat Bot en vivo', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: TrimixColors.ink)),
+        Row(
+          children: [
+            const Expanded(
+              child: Text('Probar Chat Bot en vivo', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: TrimixColors.ink)),
+            ),
+            TextButton.icon(
+              onPressed: _testing ? null : _resetConversation,
+              icon: const Icon(CupertinoIcons.refresh, size: 14),
+              label: const Text('Nueva conversación', style: TextStyle(fontSize: 12)),
+            ),
+          ],
+        ),
         const SizedBox(height: 8),
         Container(
           padding: const EdgeInsets.all(12),
@@ -743,7 +784,7 @@ class _ChatbotViewState extends State<ChatbotView> {
                 ],
               ),
               const SizedBox(height: 10),
-              ..._simMessages.take(8).map((m) {
+              ...(_simMessages.length > 10 ? _simMessages.sublist(_simMessages.length - 10) : _simMessages).map((m) {
                 final isUser = m['role'] == 'user';
                 return Align(
                   alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,

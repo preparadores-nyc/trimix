@@ -17,7 +17,7 @@ const { execFile } = require('node:child_process');
 const { chromium } = require('playwright-core');
 const { DATA_DIR } = require('../vault/cryptoVault');
 const { resolveTemplateForSlot, resolveTemplateForDay, getTemplateById } = require('./templateCatalog');
-const { buildDailyBatchForBrand, buildBrandGroundedTopics, cleanBrandDomain, cleanBrandWhatsapp } = require('../analyzer/contentStrategy');
+const { buildDailyBatchForBrand, buildBrandGroundedTopics, cleanBrandDomain, cleanBrandWhatsapp, getLocalDateKey } = require('../analyzer/contentStrategy');
 const { buildHtmlFlyer } = require('./htmlTemplates');
 const { renderProReelMp4 } = require('./reelStudioEngine');
 const { buildReelStoryboard, resolveReelStyleForDay } = require('./reelDirector');
@@ -618,23 +618,63 @@ async function generateTrimixBatch({
   imageGenerator = null
 }) {
   fs.mkdirSync(outDir, { recursive: true });
-  const selected = selectBatchTopics(brand, dayOffset, productIndex, customTopic);
+  // Respetar plan personalizado guardado para este día específico del calendario (si existe)
+  const tz = brand?.schedule?.timezone || 'America/Santiago';
+  const dateKey = getLocalDateKey(tz, dayOffset);
+  const savedDayPlan = (dateKey && brand?.calendarConfig?.dayPlans && brand.calendarConfig.dayPlans[dateKey])
+    ? brand.calendarConfig.dayPlans[dateKey]
+    : null;
+  let effectiveBrand = brand;
+  let effectiveCustomCopy = customCopy;
+  if (savedDayPlan && typeof savedDayPlan === 'object') {
+    const ov = savedDayPlan.flyerStyleOverrides || {};
+    effectiveBrand = {
+      ...brand,
+      ...(savedDayPlan.storyTemplateId ? { storyTemplateId: savedDayPlan.storyTemplateId } : {}),
+      ...(savedDayPlan.feedTemplateId ? { feedTemplateId: savedDayPlan.feedTemplateId } : {}),
+      ...(savedDayPlan.storyTemplateId ? { templateRotation: { ...(brand.templateRotation || {}), enabled: false } } : {}),
+      ...(savedDayPlan.reelStyle ? { reelConfig: { ...(brand.reelConfig || {}), style: savedDayPlan.reelStyle, rotation: { ...(brand.reelConfig?.rotation || {}), enabled: false } } } : {}),
+      ...(Object.keys(ov).length ? {
+        flyerStyleConfig: {
+          ...(brand.flyerStyleConfig || {}),
+          ...(ov.logoVariant ? { logoVariant: ov.logoVariant } : {}),
+          ...(ov.logoScale ? { logoScale: ov.logoScale } : {}),
+          ...(ov.fontScale ? { fontScale: ov.fontScale } : {}),
+          ...(ov.colorMode ? { colorVariation: { ...(brand.flyerStyleConfig?.colorVariation || {}), mode: ov.colorMode } } : {})
+        }
+      } : {}),
+      ...(savedDayPlan.productId ? {
+        calendarConfig: {
+          ...(brand.calendarConfig || {}),
+          dateOverrides: { ...(brand.calendarConfig?.dateOverrides || {}), [dateKey]: savedDayPlan.productId }
+        }
+      } : {})
+    };
+    if (!effectiveCustomCopy && (savedDayPlan.copyDraft || savedDayPlan.postDescription)) {
+      effectiveCustomCopy = {
+        ...(savedDayPlan.copyDraft || {}),
+        ...(savedDayPlan.postDescription ? { caption: savedDayPlan.postDescription } : {})
+      };
+    }
+  }
+
+  const selected = selectBatchTopics(effectiveBrand, dayOffset, productIndex, customTopic);
   const { featuredProduct, productOfTheDay, angles, customTopic: activeCustomTopic } = selected;
-  const hasCustomCopy = Boolean(customCopy && typeof customCopy === 'object');
+  const hasCustomCopy = Boolean(effectiveCustomCopy && typeof effectiveCustomCopy === 'object');
   const storyTopics = selected.storyTopics.map((t, i) =>
-    hasCustomCopy && Array.isArray(customCopy.stories) && customCopy.stories[i]
-      ? applyTopicTextOverride(t, customCopy.stories[i])
+    hasCustomCopy && Array.isArray(effectiveCustomCopy.stories) && effectiveCustomCopy.stories[i]
+      ? applyTopicTextOverride(t, effectiveCustomCopy.stories[i])
       : t
   );
-  const feedTopic = (hasCustomCopy && customCopy.feed)
-    ? applyTopicTextOverride(selected.feedTopic, customCopy.feed)
+  const feedTopic = (hasCustomCopy && effectiveCustomCopy.feed)
+    ? applyTopicTextOverride(selected.feedTopic, effectiveCustomCopy.feed)
     : selected.feedTopic;
-  const customReelCopy = (hasCustomCopy && customCopy.reel && typeof customCopy.reel === 'object')
-    ? customCopy.reel
+  const customReelCopy = (hasCustomCopy && effectiveCustomCopy.reel && typeof effectiveCustomCopy.reel === 'object')
+    ? effectiveCustomCopy.reel
     : null;
-  const finalCaption = (hasCustomCopy && typeof customCopy.caption === 'string' && customCopy.caption.trim())
-    ? customCopy.caption.trim()
-    : buildCaption(brand, feedTopic, productOfTheDay, angles);
+  const finalCaption = (hasCustomCopy && typeof effectiveCustomCopy.caption === 'string' && effectiveCustomCopy.caption.trim())
+    ? effectiveCustomCopy.caption.trim()
+    : buildCaption(effectiveBrand, feedTopic, productOfTheDay, angles);
 
   const rawLogoSrc = String(brand?.logoUrl || '').trim();
   const isDefaultTrimixSymbol = !brand?.logoCustom && rawLogoSrc === '/assets/trimix-symbol.png';
@@ -661,9 +701,9 @@ async function generateTrimixBatch({
   };
   const logoDataUri = lightLogoDataUri || darkLogoDataUri;
 
-  const storyRot = resolveTemplateForDay(brand, { format: 'story', dayOffset });
-  const feedRot = resolveTemplateForDay(brand, { format: 'feed', dayOffset });
-  const reelRot = resolveReelStyleForDay(brand, dayOffset);
+  const storyRot = resolveTemplateForDay(effectiveBrand, { format: 'story', dayOffset });
+  const feedRot = resolveTemplateForDay(effectiveBrand, { format: 'feed', dayOffset });
+  const reelRot = resolveReelStyleForDay(effectiveBrand, dayOffset);
   const attachRefData = async (tpl) => {
     if (tpl?.isCustom && tpl.referenceImagePath && fs.existsSync(tpl.referenceImagePath)) {
       const refDataUri = await resolveLogoDataUri(tpl.referenceImagePath);

@@ -1079,7 +1079,8 @@ function upsertBrand(payload, ownerId = 'guest') {
             metaSubscription: { ...(prev.chatbot?.metaSubscription || {}), ...(payload.chatbot?.metaSubscription || {}) },
             stats: { ...(prev.chatbot?.stats || {}), ...(payload.chatbot?.stats || {}) },
             knowledgeDocs: payload.chatbot.knowledgeDocs !== undefined ? payload.chatbot.knowledgeDocs : prev.chatbot?.knowledgeDocs,
-            recentLogs: payload.chatbot.recentLogs !== undefined ? payload.chatbot.recentLogs : prev.chatbot?.recentLogs
+            recentLogs: payload.chatbot.recentLogs !== undefined ? payload.chatbot.recentLogs : prev.chatbot?.recentLogs,
+            conversations: payload.chatbot.conversations !== undefined ? payload.chatbot.conversations : prev.chatbot?.conversations
           }
         : prev.chatbot
     ),

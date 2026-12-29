@@ -16,6 +16,7 @@ class StepStyleView extends StatefulWidget {
   final List<Map<String, dynamic>> reelStyles;
   final Map<String, dynamic>? sharedCopyDraft;
   final bool sharedCopyDirty;
+  final Map<String, dynamic>? workingCalendarDay;
   final void Function(Map<String, dynamic>? draft, bool dirty)? onCopyDraftChanged;
   final Future<void> Function() onRefresh;
   final VoidCallback onBack;
@@ -30,6 +31,7 @@ class StepStyleView extends StatefulWidget {
     required this.reelStyles,
     this.sharedCopyDraft,
     this.sharedCopyDirty = false,
+    this.workingCalendarDay,
     this.onCopyDraftChanged,
     required this.onRefresh,
     required this.onBack,
@@ -485,16 +487,54 @@ class _StepStyleViewState extends State<StepStyleView> {
   }
 
   Future<void> _applyAllStyleChanges() async {
+    final b = widget.activeBrand;
+    final day = widget.workingCalendarDay;
     setState(() => _busy = true);
     try {
-      await _saveFlyerStyleConfig(refreshPreview: false);
-      await _saveReelConfig();
-      if (mounted) {
-        _savedBrandSnapshot = widget.activeBrand != null ? _deepCloneMap(widget.activeBrand!) : null;
-        setState(() {
-          _dirty = false;
-          _msg = '✓ Cambios aplicados en Diseño.';
-        });
+      if (day != null && b != null) {
+        final dateKey = (day['dateKey'] ?? '').toString();
+        final dayOffset = (day['dayOffset'] is num) ? (day['dayOffset'] as num).round() : 0;
+        final existingPlans = (b['calendarConfig']?['dayPlans'] as Map<String, dynamic>?) ?? {};
+        final basePlan = existingPlans[dateKey] is Map
+            ? Map<String, dynamic>.from(existingPlans[dateKey] as Map)
+            : <String, dynamic>{};
+        basePlan['storyTemplateId'] = _activeTplId;
+        basePlan['feedTemplateId'] = _activeTplId;
+        basePlan['reelStyle'] = _reelStyle;
+        basePlan['flyerStyleOverrides'] = {
+          'logoVariant': _logoVariant,
+          'logoScale': double.parse(_logoScale.toStringAsFixed(2)),
+          'fontScale': double.parse(_fontScale.toStringAsFixed(2)),
+          'colorMode': _colorVarMode,
+          'colorFreq': _colorVarFreq,
+          'colorFill': _colorVarFill,
+        };
+        if (_copyDirty && _copyDraft != null) {
+          basePlan['copyDraft'] = _copyDraft;
+        }
+        await widget.api.saveCalendarDayPlan(
+          b['id'].toString(),
+          dateKey: dateKey,
+          dayOffset: dayOffset,
+          dayPlan: basePlan,
+        );
+        await widget.onRefresh();
+        if (mounted) {
+          setState(() {
+            _dirty = false;
+            _msg = '✓ Diseño guardado solo para ${day['label'] ?? dateKey}.';
+          });
+        }
+      } else {
+        await _saveFlyerStyleConfig(refreshPreview: false);
+        await _saveReelConfig();
+        if (mounted) {
+          _savedBrandSnapshot = widget.activeBrand != null ? _deepCloneMap(widget.activeBrand!) : null;
+          setState(() {
+            _dirty = false;
+            _msg = '✓ Cambios aplicados en Diseño (Modo General).';
+          });
+        }
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -512,6 +552,8 @@ class _StepStyleViewState extends State<StepStyleView> {
     super.didUpdateWidget(oldWidget);
     if (widget.activeBrand?['id'] != _loadedBrandId) {
       _sync(widget.activeBrand);
+    } else if (oldWidget.workingCalendarDay?['dateKey'] != widget.workingCalendarDay?['dateKey']) {
+      _scheduleLivePreviewUpdate(immediate: true);
     } else if (_livePreviewUrl.isEmpty && widget.activeBrand != null) {
       _scheduleLivePreviewUpdate(immediate: true);
     }
@@ -698,6 +740,9 @@ class _StepStyleViewState extends State<StepStyleView> {
         prodImgBorderWidth: _prodImgBorderWidth,
         prodImgBorderRadius: _prodImgBorderRadius,
         prodImgBorderColor: _prodImgBorderColor,
+        dayOffset: widget.workingCalendarDay?['dayOffset'] is num
+            ? (widget.workingCalendarDay!['dayOffset'] as num).round()
+            : null,
         revision: _livePreviewRev,
       );
       setState(() {

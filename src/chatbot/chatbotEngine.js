@@ -114,6 +114,26 @@ function sanitizeChatbotConfig(raw = {}) {
       }))
     : [];
 
+  const conversations = {};
+  if (src.conversations && typeof src.conversations === 'object') {
+    const entries = Object.entries(src.conversations).slice(0, 30);
+    for (const [tk, tv] of entries) {
+      if (!tv || typeof tv !== 'object') continue;
+      const msgs = Array.isArray(tv.messages)
+        ? tv.messages.slice(-12).map((m) => ({
+            role: m?.role === 'assistant' ? 'assistant' : 'user',
+            text: String(m?.text || '').slice(0, 600),
+            at: String(m?.at || '')
+          })).filter((m) => m.text)
+        : [];
+      conversations[String(tk).slice(0, 80)] = {
+        activeProductName: String(tv.activeProductName || '').slice(0, 120),
+        lastActiveAt: String(tv.lastActiveAt || ''),
+        messages: msgs
+      };
+    }
+  }
+
   return {
     enabled: Boolean(src.enabled),
     channels,
@@ -140,8 +160,54 @@ function sanitizeChatbotConfig(raw = {}) {
       commentReplies: Math.max(0, Number(st.commentReplies || 0)),
       lastReplyAt: st.lastReplyAt || null
     },
-    recentLogs
+    recentLogs,
+    conversations
   };
+}
+
+function getConversationThread(brand, threadKey) {
+  const cb = sanitizeChatbotConfig(brand?.chatbot);
+  const key = String(threadKey || '').trim().slice(0, 80);
+  if (!key || !cb.conversations[key]) {
+    return { activeProductName: '', messages: [] };
+  }
+  const thread = cb.conversations[key];
+  const lastMs = thread.lastActiveAt ? Date.parse(thread.lastActiveAt) : 0;
+  // Reiniciar hilo solo tras > 24 horas de inactividad
+  if (lastMs && Date.now() - lastMs > 24 * 60 * 60 * 1000) {
+    return { activeProductName: '', messages: [] };
+  }
+  return {
+    activeProductName: thread.activeProductName || '',
+    messages: Array.isArray(thread.messages) ? thread.messages.slice(-10) : []
+  };
+}
+
+function appendConversationTurn(chatbotCfg, threadKey, { userMessage, botReply, activeProductName = '' }) {
+  const cb = sanitizeChatbotConfig(chatbotCfg);
+  const key = String(threadKey || '').trim().slice(0, 80);
+  if (!key) return cb;
+  const prev = cb.conversations[key] || { activeProductName: '', lastActiveAt: '', messages: [] };
+  const nowIso = new Date().toISOString();
+  const nextMsgs = [
+    ...(Array.isArray(prev.messages) ? prev.messages : []),
+    { role: 'user', text: String(userMessage || '').slice(0, 600), at: nowIso },
+    { role: 'assistant', text: String(botReply || '').slice(0, 600), at: nowIso }
+  ].slice(-12);
+
+  const nextConvs = { ...(cb.conversations || {}) };
+  nextConvs[key] = {
+    activeProductName: String(activeProductName || prev.activeProductName || '').slice(0, 120),
+    lastActiveAt: nowIso,
+    messages: nextMsgs
+  };
+  // Mantener como máximo los 30 hilos más recientes
+  const keys = Object.keys(nextConvs);
+  if (keys.length > 30) {
+    keys.sort((a, b) => Date.parse(nextConvs[b]?.lastActiveAt || 0) - Date.parse(nextConvs[a]?.lastActiveAt || 0));
+    for (const oldK of keys.slice(30)) delete nextConvs[oldK];
+  }
+  return { ...cb, conversations: nextConvs };
 }
 
 function sanitizeChatbotForClient(raw = {}) {
@@ -286,38 +352,52 @@ function retrieveRelevantKnowledge(query, brand = {}) {
   };
 }
 
-function buildLocalFreeRagReply({ message, brand, channel = 'facebook', mode = 'dm', retrieval }) {
+function buildLocalFreeRagReply({
+  message,
+  brand,
+  channel = 'facebook',
+  mode = 'dm',
+  retrieval,
+  history = [],
+  activeProduct = null
+}) {
   const brandName = String(brand?.credentials?.facebook?.oauthPageName || brand?.name || 'nuestro equipo').trim();
   const cb = retrieval.chatbot;
   const q = String(message || '').trim();
   const qLow = q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const isFollowUp = Array.isArray(history) && history.length > 0;
 
   const isGreeting = /^(hola|buenas|buenos dias|buenas tardes|buenas noches|hey|hi|alo|saludos)\b/.test(qLow) && q.length <= 42;
+  const isThanksOrBye = /^(gracias|muchas gracias|ok|okay|vale|listo|genial|perfecto gracias|entendido|chao|adios|hasta luego|nos vemos)\b/.test(qLow) && q.length <= 48;
+  const isAffirmativeOrder = /\b(si|sí|dale|quiero|lo quiero|me interesa|como pago|donde pago|hagamoslo|pedirlo|solicitarlo|agendarlo|comenzar|empezar)\b/.test(qLow) && q.length <= 70;
   const asksPrice = /\b(precio|valor|cuanto|cuesta|sale|tarifa|cotizar|cotizacion|promo|oferta)\b/.test(qLow);
-  const asksHowTo = /\b(como|solicitar|pedir|comprar|contratar|agendar|pasos|requisitos|donde)\b/.test(qLow);
-  const asksCatalog = /\b(catalogo|productos|servicios|que ofrecen|que venden|que hacen|lista|menu)\b/.test(qLow);
-  const asksContact = /\b(whatsapp|telefono|numero|correo|web|pagina|link|ubicacion|contacto)\b/.test(qLow);
+  const asksHowTo = /\b(como|solicitar|pedir|comprar|contratar|agendar|pasos|requisitos|donde|necesito|datos)\b/.test(qLow);
+  const asksFeatures = /\b(incluye|trae|ofrece|consiste|sirve|funciona|detalle|detalles|caracteristicas|demora|tiempo|entrega|plazo)\b/.test(qLow);
+  const asksCatalog = /\b(catalogo|productos|servicios|que ofrecen|que venden|que hacen|lista|menu|opciones|otros)\b/.test(qLow);
+  const asksContact = /\b(whatsapp|telefono|numero|correo|web|pagina|link|ubicacion|contacto|enlace)\b/.test(qLow);
 
-  const tonePrefix = cb.tone === 'profesional'
+  const firstTurnGreeting = cb.tone === 'profesional'
     ? `Estimado/a, gracias por contactar a ${brandName}.`
     : cb.tone === 'ventas'
       ? `¡Hola! Qué gusto saludarte desde ${brandName}.`
       : cb.tone === 'soporte'
-        ? `Hola, con gusto te ayudo desde soporte de ${brandName}.`
+        ? `Hola, con gusto te ayudo desde ${brandName}.`
         : `¡Hola! Gracias por escribirnos a ${brandName}.`;
 
   const contactBits = [];
-  if (brand?.website) contactBits.push(`web: ${brand.website}`);
-  if (brand?.whatsapp) contactBits.push(`WhatsApp: ${brand.whatsapp}`);
-  const contactLine = contactBits.length ? ` También puedes escribirnos por ${contactBits.join(' o ')}.` : '';
+  if (brand?.website) contactBits.push(brand.website);
+  if (brand?.whatsapp) contactBits.push(`WhatsApp ${brand.whatsapp}`);
+  const contactLine = contactBits.length ? ` Puedes gestionarlo directo en ${contactBits.join(' o por ')}.` : '';
 
-  // Comentario público: siempre más breve y directo
+  // Determinar el producto de enfoque: nuevo match explícito > producto activo del hilo
+  const focusedProduct = retrieval.matchedProducts[0] || activeProduct || null;
+
+  // Comentario público: siempre breve y directo
   if (mode === 'comment') {
-    if (retrieval.matchedProducts.length) {
-      const p = retrieval.matchedProducts[0];
-      const priceBit = p.price ? ` (${p.price})` : '';
-      const shortDesc = (p.summary || p.description || '').slice(0, 120);
-      return `¡Hola! Sobre ${p.name}${priceBit}: ${shortDesc || 'está disponible para solicitud inmediata.'}${cb.comments.replyInPrivateDm ? ' Te enviamos más detalles por mensaje directo.' : contactLine}`.trim();
+    if (focusedProduct) {
+      const priceBit = focusedProduct.price ? ` (${focusedProduct.price})` : '';
+      const shortDesc = (focusedProduct.summary || focusedProduct.description || '').slice(0, 120);
+      return `¡Hola! Sobre ${focusedProduct.name}${priceBit}: ${shortDesc || 'está disponible para solicitud inmediata.'}${cb.comments.replyInPrivateDm ? ' Te enviamos más detalles por mensaje directo.' : contactLine}`.trim();
     }
     if (asksPrice || asksCatalog) {
       const sample = retrieval.allProducts.slice(0, 2).map((p) => `${p.name}${p.price ? ` (${p.price})` : ''}`).join(', ');
@@ -328,65 +408,118 @@ function buildLocalFreeRagReply({ message, brand, channel = 'facebook', mode = '
     return `¡Hola! Gracias por escribir en ${brandName}. Escríbenos por mensaje directo para atender tu consulta de inmediato.${contactLine}`;
   }
 
-  // Saludo inicial
-  if (isGreeting && !retrieval.matchedProducts.length) {
-    if (cb.welcomeMessage) return cb.welcomeMessage;
-    const topNames = retrieval.allProducts.slice(0, 3).map((p) => `${p.name}${p.price ? ` (${p.price})` : ''}`);
-    const offerPart = topNames.length ? ` Podemos ayudarte con ${topNames.join(', ')} y más.` : '';
-    return `${tonePrefix}${offerPart} ¿Sobre qué producto o servicio te gustaría consultar hoy?`;
+  // Agradecimiento o despedida en conversación en curso (sin reiniciar el pitch)
+  if (isFollowUp && isThanksOrBye && !asksPrice && !asksHowTo && !asksCatalog) {
+    return cb.tone === 'profesional'
+      ? 'Con mucho gusto. Quedo atento si necesitas alguna otra gestión o consulta.'
+      : '¡Con mucho gusto! Aquí quedo atento por si necesitas algo más.';
   }
 
-  // Coincidencia directa con productos del PDF / catálogo
+  // Saludo puro SOLO si es el primer mensaje del hilo
+  if (isGreeting && !isFollowUp && !retrieval.matchedProducts.length) {
+    if (cb.welcomeMessage) return cb.welcomeMessage;
+    return `${firstTurnGreeting} ¿En qué te podemos ayudar hoy?`;
+  }
+
+  // Si vuelve a decir solo "hola" en medio de una conversación activa, responder natural sin reiniciar desde 0
+  if (isGreeting && isFollowUp && !retrieval.matchedProducts.length) {
+    return focusedProduct
+      ? `¡Sigo aquí! ¿Quieres que avancemos con ${focusedProduct.name} o tienes alguna otra duda?`
+      : '¡Sigo por aquí! Cuéntame qué necesitas consultar.';
+  }
+
+  // Seguimiento natural en conversación ya iniciada (NUNCA vuelve a saludar ni repetir todo el folleto)
+  if (isFollowUp) {
+    if (focusedProduct) {
+      if (isAffirmativeOrder || asksHowTo) {
+        const steps = focusedProduct.howToOrder?.length
+          ? `Solo sigue estos pasos: ${focusedProduct.howToOrder.slice(0, 3).join(' → ')}.`
+          : 'Para solicitarlo solo indícanos tus datos por aquí y te guiamos al instante.';
+        return `Perfecto, para pedir ${focusedProduct.name}${focusedProduct.price ? ` (${focusedProduct.price})` : ''}: ${steps}${contactLine}`.trim();
+      }
+      if (asksPrice && !retrieval.matchedProducts.length) {
+        return focusedProduct.price
+          ? `El valor de ${focusedProduct.name} es ${focusedProduct.price}. ¿Te gustaría que te indique cómo solicitarlo?`
+          : `Para ${focusedProduct.name} el valor se confirma según tu caso específico.${contactLine} ¿Quieres que te ayudemos a cotizarlo?`;
+      }
+      if (asksFeatures && !retrieval.matchedProducts.length) {
+        const detail = focusedProduct.features?.length
+          ? focusedProduct.features.slice(0, 4).join(' · ')
+          : (focusedProduct.description || focusedProduct.summary || 'atención personalizada y rápida');
+        return `${focusedProduct.name} incluye: ${detail}. ¿Te gustaría solicitarlo ahora?`;
+      }
+    }
+    if (retrieval.matchedProducts.length) {
+      const p = retrieval.matchedProducts[0];
+      const priceBit = p.price ? ` tiene un valor de ${p.price}` : '';
+      const info = p.summary || p.description || '';
+      const howBit = asksHowTo && p.howToOrder?.length ? ` Para pedirlo: ${p.howToOrder.slice(0, 3).join(' · ')}.` : '';
+      return `Sobre ${p.name}${priceBit}. ${info}${howBit} ¿Quieres avanzar con esta opción?`.replace(/\s{2,}/g, ' ').trim();
+    }
+    if (retrieval.matchedChunks.length) {
+      return `${retrieval.matchedChunks[0].text.slice(0, 340)}\n\n¿Te quedó claro o quieres revisar otro detalle?`;
+    }
+    if ((asksCatalog || asksPrice) && retrieval.allProducts.length) {
+      const list = retrieval.allProducts.slice(0, 5)
+        .map((p) => `• ${p.name}${p.price ? ` — ${p.price}` : ''}`)
+        .join('\n');
+      return `Estas son las opciones disponibles:\n${list}\n\n¿Cuál te interesa revisar en detalle?`;
+    }
+    if (asksContact && contactBits.length) {
+      return `Claro, puedes escribirnos directo por ${contactBits.join(' o ')}.`;
+    }
+    return focusedProduct
+      ? `Entendido. Si quieres avanzar con ${focusedProduct.name} dime qué dato o duda puntual necesitas revisar y te ayudo al momento.${contactLine}`
+      : `Entendido, cuéntame un poco más de detalle sobre lo que buscas para darte la respuesta exacta.${contactLine}`;
+  }
+
+  // Primer turno con consulta concreta sobre un producto
   if (retrieval.matchedProducts.length) {
     const primary = retrieval.matchedProducts[0];
-    const parts = [];
-    parts.push(`${tonePrefix}`);
-    const priceTxt = primary.price ? ` — Valor: ${primary.price}` : '';
-    parts.push(`Sobre **${primary.name}**${priceTxt}: ${primary.summary || primary.description || 'disponible con atención inmediata.'}`);
-
-    if (asksHowTo && primary.howToOrder?.length) {
-      parts.push(`Cómo solicitarlo: ${primary.howToOrder.slice(0, 3).join(' · ')}.`);
-    } else if (primary.features?.length) {
-      parts.push(`Incluye: ${primary.features.slice(0, 3).join(' · ')}.`);
-    }
-
-    if (retrieval.matchedProducts.length > 1 && (asksCatalog || asksPrice)) {
-      const others = retrieval.matchedProducts.slice(1, 3).map((o) => `• ${o.name}${o.price ? ` (${o.price})` : ''}`).join('\n');
-      parts.push(`Otras opciones relacionadas:\n${others}`);
-    }
-    parts.push(`¿Te gustaría que te ayudemos a solicitarlo ahora?${contactLine}`);
-    return parts.join('\n\n').replace(/\*\*/g, '');
+    const priceTxt = primary.price ? ` (${primary.price})` : '';
+    const summaryTxt = primary.summary || primary.description || 'está disponible con atención rápida.';
+    const extraLine = asksHowTo && primary.howToOrder?.length
+      ? `Cómo solicitarlo: ${primary.howToOrder.slice(0, 3).join(' · ')}.`
+      : (primary.features?.length ? `Incluye: ${primary.features.slice(0, 3).join(' · ')}.` : '');
+    return [
+      `${firstTurnGreeting} Sobre ${primary.name}${priceTxt}: ${summaryTxt}`,
+      extraLine,
+      `¿Te gustaría que te indique los pasos para solicitarlo?`
+    ].filter(Boolean).join('\n\n');
   }
 
-  // Coincidencia por fragmentos del PDF
+  // Primer turno con coincidencia en texto del PDF
   if (retrieval.matchedChunks.length) {
-    const excerpt = retrieval.matchedChunks[0].text.slice(0, 340);
-    return `${tonePrefix}\n\nSegún nuestra información oficial: ${excerpt}\n\n¿Necesitas que profundice en algún detalle adicional?${contactLine}`;
+    return `${firstTurnGreeting}\n\n${retrieval.matchedChunks[0].text.slice(0, 340)}\n\n¿Te gustaría saber el precio o cómo solicitarlo?`;
   }
 
-  // Pide catálogo o precios generales
+  // Primer turno pidiendo catálogo o precios generales
   if ((asksCatalog || asksPrice) && retrieval.allProducts.length) {
     const list = retrieval.allProducts.slice(0, 5)
       .map((p) => `• ${p.name}${p.price ? ` — ${p.price}` : ''}`)
       .join('\n');
-    return `${tonePrefix}\n\nEstos son nuestros principales productos y servicios:\n${list}\n\nDime cuál te interesa y te doy todos los detalles.${contactLine}`;
+    return `${firstTurnGreeting}\n\nEstos son nuestros principales servicios:\n${list}\n\n¿Cuál de ellos te interesa?`;
   }
 
   if (asksContact && contactBits.length) {
-    return `${tonePrefix} Puedes contactarnos directamente por ${contactBits.join(' o ')}. ¿En qué te podemos ayudar hoy?`;
+    return `${firstTurnGreeting} Puedes contactarnos directamente en ${contactBits.join(' o ')}. ¿En qué te podemos ayudar hoy?`;
   }
 
-  // Respuesta general cordial cuando no hay coincidencia exacta en el PDF
-  const fallbackOffer = retrieval.allProducts.length
-    ? ` Actualmente contamos con ${retrieval.allProducts.slice(0, 3).map((p) => p.name).join(', ')} entre otros servicios.`
-    : '';
-  return `${tonePrefix}${fallbackOffer} Cuéntame un poco más sobre lo que buscas para darte la respuesta exacta.${contactLine}`;
+  return `${firstTurnGreeting} Cuéntame qué producto o servicio buscas para darte el valor y los detalles exactos.`;
 }
 
-async function callFreeAiProvider({ systemPrompt, userPrompt, fetchImpl = fetch }) {
-  // 1) Google Gemini Free Tier (prioridad #1 si GEMINI_API_KEY está configurada)
+async function callFreeAiProvider({ systemPrompt, messages = [], fetchImpl = fetch }) {
+  const cleanMsgs = Array.isArray(messages) && messages.length
+    ? messages.slice(-10)
+    : [];
+
+  // 1) Google Gemini Free Tier (conversación multi-turno real)
   const gemKey = String(process.env.GEMINI_API_KEY || '').trim();
   if (gemKey) {
+    const gemContents = cleanMsgs.map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: String(m.text || '') }]
+    }));
     for (const model of ['gemini-2.5-flash', 'gemini-2.0-flash']) {
       try {
         const res = await fetchImpl(
@@ -396,7 +529,7 @@ async function callFreeAiProvider({ systemPrompt, userPrompt, fetchImpl = fetch 
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: systemPrompt }] },
-              contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+              contents: gemContents,
               generationConfig: { temperature: 0.35, maxOutputTokens: 320 }
             })
           }
@@ -410,7 +543,15 @@ async function callFreeAiProvider({ systemPrompt, userPrompt, fetchImpl = fetch 
     }
   }
 
-  // 2) Groq Free Tier (llama-3.1-8b-instant — gratis)
+  const openAiMsgs = [
+    { role: 'system', content: systemPrompt },
+    ...cleanMsgs.map((m) => ({
+      role: m.role === 'assistant' ? 'assistant' : 'user',
+      content: String(m.text || '')
+    }))
+  ];
+
+  // 2) Groq Free Tier (llama-3.1-8b-instant — gratis, multi-turno)
   const groqKey = String(process.env.GROQ_API_KEY || '').trim();
   if (groqKey) {
     try {
@@ -424,10 +565,7 @@ async function callFreeAiProvider({ systemPrompt, userPrompt, fetchImpl = fetch 
           model: 'llama-3.1-8b-instant',
           temperature: 0.35,
           max_tokens: 320,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt }
-          ]
+          messages: openAiMsgs
         })
       });
       if (res.ok) {
@@ -438,7 +576,7 @@ async function callFreeAiProvider({ systemPrompt, userPrompt, fetchImpl = fetch 
     } catch {}
   }
 
-  // 3) OpenRouter Free model (si está configurado)
+  // 3) OpenRouter Free model (si está configurado, multi-turno)
   const orKey = String(process.env.OPENROUTER_API_KEY || '').trim();
   if (orKey) {
     try {
@@ -452,10 +590,7 @@ async function callFreeAiProvider({ systemPrompt, userPrompt, fetchImpl = fetch 
           model: 'meta-llama/llama-3.2-3b-instruct:free',
           temperature: 0.35,
           max_tokens: 320,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt }
-          ]
+          messages: openAiMsgs
         })
       });
       if (res.ok) {
@@ -469,8 +604,32 @@ async function callFreeAiProvider({ systemPrompt, userPrompt, fetchImpl = fetch 
   return null;
 }
 
-async function generateChatbotReply({ brand, message, channel = 'facebook', mode = 'dm', senderName = '', fetchImpl = fetch }) {
-  const retrieval = retrieveRelevantKnowledge(message, brand);
+async function generateChatbotReply({
+  brand,
+  message,
+  channel = 'facebook',
+  mode = 'dm',
+  senderName = '',
+  history = [],
+  activeProductName = '',
+  fetchImpl = fetch
+}) {
+  const cleanHistory = Array.isArray(history) ? history.slice(-10) : [];
+  const isFollowUp = cleanHistory.length > 0;
+  // Enriquecer la consulta de búsqueda con el producto activo del hilo si el cliente usa pronombres ("cuánto cuesta", "cómo lo pido")
+  const enrichedQuery = activeProductName && String(message || '').length < 70
+    ? `${message} ${activeProductName}`
+    : message;
+  const retrieval = retrieveRelevantKnowledge(enrichedQuery, brand);
+  const directRetrieval = retrieveRelevantKnowledge(message, brand);
+  const activeProductObj = directRetrieval.matchedProducts[0]
+    || (activeProductName
+        ? retrieval.allProducts.find((p) => String(p.name || '').toLowerCase() === String(activeProductName).toLowerCase())
+        : null)
+    || retrieval.matchedProducts[0]
+    || null;
+  const nextActiveProductName = activeProductObj?.name || activeProductName || '';
+
   const cb = retrieval.chatbot;
   const brandName = String(brand?.credentials?.facebook?.oauthPageName || brand?.name || 'Tu Negocio').trim();
   const toneMeta = CHATBOT_TONES.find((t) => t.id === cb.tone) || CHATBOT_TONES[0];
@@ -497,24 +656,32 @@ async function generateChatbotReply({ brand, message, channel = 'facebook', mode
   if (brand?.whatsapp) kbLines.push(`WhatsApp oficial: ${brand.whatsapp}`);
 
   const systemPrompt = [
-    `Eres el asistente virtual oficial de atención al cliente de "${brandName}".`,
-    `Canal actual: ${channel} (${mode === 'comment' ? 'respuesta a comentario público, sé breve en máximo 2-3 líneas' : 'mensaje directo de bandeja de entrada, máximo 4-5 líneas claras'}).`,
+    `Eres un asesor humano real de atención al cliente de "${brandName}".`,
+    `Canal actual: ${channel} (${mode === 'comment' ? 'respuesta a comentario público, sé breve en máximo 2 líneas' : 'chat directo de conversación natural, máximo 3-4 líneas'}).`,
     `Tono: ${toneMeta.label} (${toneMeta.hint}).`,
+    nextActiveProductName ? `Tema / producto en curso en esta conversación: "${nextActiveProductName}".` : '',
     cb.customInstructions ? `Instrucciones adicionales del dueño: ${cb.customInstructions}` : '',
-    'Reglas obligatorias:',
-    '- Responde SIEMPRE en español natural y sin usar formato Markdown complejo (** ni tablas).',
-    '- Usa únicamente los precios, productos y condiciones presentes en la base de conocimiento; si algo no figura, dilo con honestidad y ofrece conectar con un asesor.',
-    '- Jamás menciones que eres un modelo de lenguaje externo ni el nombre de proveedores de IA.',
-    kbLines.length ? `\nBASE DE CONOCIMIENTO EXCLUSIVA DE ESTA PÁGINA:\n${kbLines.join('\n')}` : '\n(Aún no hay PDF cargado para esta página; ofrece atención cordial y solicita detalles.)'
+    'Reglas obligatorias de conversación natural:',
+    isFollowUp
+      ? '- ESTA CONVERSACIÓN YA ESTÁ EN CURSO: PROHIBIDO volver a saludar ("Hola", "Buenas", "Gracias por escribirnos") y PROHIBIDO repetir la explicación desde cero. Continúa el hilo natural respondiendo puntualmente lo último que dijo el cliente.'
+      : '- Es el primer mensaje: saluda brevemente una sola vez y responde directo sin textos robóticos largos.',
+    '- Responde SIEMPRE en español conversacional natural, sin Markdown (** ni tablas).',
+    '- Usa únicamente los precios, productos y condiciones presentes en la base de conocimiento; si algo no figura, dilo con honestidad.',
+    '- Si el cliente dice "sí", "quiero", "gracias" o pregunta seguimiento ("cuánto sale", "cómo lo pido"), continúa el paso siguiente con sentido común.',
+    kbLines.length ? `\nBASE DE CONOCIMIENTO EXCLUSIVA DE ESTA PÁGINA:\n${kbLines.join('\n')}` : '\n(Aún no hay PDF cargado para esta página; ofrece atención cordial y pide detalles.)'
   ].filter(Boolean).join('\n');
 
-  const userPrompt = `${senderName ? `Cliente (${senderName})` : 'Cliente'} escribió: "${String(message || '').trim()}"`;
+  const multiTurnMessages = [
+    ...cleanHistory.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', text: m.text })),
+    { role: 'user', text: `${senderName && !isFollowUp ? `(${senderName}) ` : ''}${String(message || '').trim()}` }
+  ];
 
-  const aiOut = await callFreeAiProvider({ systemPrompt, userPrompt, fetchImpl });
+  const aiOut = await callFreeAiProvider({ systemPrompt, messages: multiTurnMessages, fetchImpl });
   if (aiOut?.text) {
     return {
       reply: aiOut.text,
       engine: aiOut.engine,
+      activeProductName: nextActiveProductName,
       matchedSources: Array.from(new Set([
         ...retrieval.matchedProducts.map((p) => p.source),
         ...retrieval.matchedChunks.map((c) => c.source)
@@ -523,10 +690,19 @@ async function generateChatbotReply({ brand, message, channel = 'facebook', mode
     };
   }
 
-  const localReply = buildLocalFreeRagReply({ message, brand, channel, mode, retrieval });
+  const localReply = buildLocalFreeRagReply({
+    message,
+    brand,
+    channel,
+    mode,
+    retrieval: directRetrieval.matchedProducts.length ? directRetrieval : retrieval,
+    history: cleanHistory,
+    activeProduct: activeProductObj
+  });
   return {
     reply: localReply,
     engine: 'trimix_rag_free',
+    activeProductName: nextActiveProductName,
     matchedSources: Array.from(new Set([
       ...retrieval.matchedProducts.map((p) => p.source),
       ...retrieval.matchedChunks.map((c) => c.source)
@@ -749,12 +925,22 @@ async function pollBrandChatbotInbox({ brand, dec, onReplyLogged, fetchImpl = fe
         if (createdMs && nowMs - createdMs > maxAgeMs) continue;
         if (!markEventIfNew(`poll:${brand.id}:${msgId}`)) continue;
 
+        const priorMsgs = msgs.slice(1).reverse().map((m) => ({
+          role: (String(m?.from?.id || '') === pageId || (igUserId && String(m?.from?.id || '') === igUserId)) ? 'assistant' : 'user',
+          text: String(m?.message || '').trim()
+        })).filter((m) => m.text);
+        const threadKey = `${target.channel}:${fromId}`;
+        const savedThread = getConversationThread(brand, threadKey);
+        const mergedHistory = priorMsgs.length ? priorMsgs : savedThread.messages;
+
         const ai = await generateChatbotReply({
           brand,
           message: text,
           channel: target.channel,
           mode: 'dm',
           senderName: latest?.from?.name || latest?.from?.username || '',
+          history: mergedHistory,
+          activeProductName: savedThread.activeProductName,
           fetchImpl
         });
 
@@ -764,6 +950,8 @@ async function pollBrandChatbotInbox({ brand, dec, onReplyLogged, fetchImpl = fe
 
         if (typeof onReplyLogged === 'function') {
           onReplyLogged(brand, {
+            threadKey,
+            activeProductName: ai.activeProductName || '',
             channel: target.channel,
             mode: 'dm',
             sender: latest?.from?.username || latest?.from?.name || fromId,
@@ -924,6 +1112,8 @@ module.exports = {
   sanitizeChatbotConfig,
   sanitizeChatbotForClient,
   sanitizeChatbotDoc,
+  getConversationThread,
+  appendConversationTurn,
   retrieveRelevantKnowledge,
   generateChatbotReply,
   verifyMetaWebhookSignature,

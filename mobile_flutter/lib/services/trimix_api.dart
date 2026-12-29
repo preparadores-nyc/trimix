@@ -251,12 +251,14 @@ class TrimixApiClient {
     String? overrideAccent,
     String? overrideDetail,
     String? overrideCta,
+    int? dayOffset,
     int revision = 0,
   }) {
     final qp = <String, String>{
       'format': format,
       'slideIndex': '$slideIndex',
       'brandId': brandId,
+      if (dayOffset != null && dayOffset > 0) 'dayOffset': '$dayOffset',
       'logoVariant': logoVariant,
       'logoScale': logoScale.toStringAsFixed(2),
       'fontScale': fontScale.toStringAsFixed(2),
@@ -615,6 +617,7 @@ class TrimixApiClient {
     required List<String> targets,
     String? customTopic,
     int? productIndex,
+    int? dayOffset,
     Map<String, dynamic>? customCopy,
   }) =>
       _request('POST', '/api/jobs/run', body: {
@@ -623,6 +626,7 @@ class TrimixApiClient {
         'targets': targets,
         if (customTopic != null && customTopic.isNotEmpty) 'customTopic': customTopic,
         if (productIndex != null) 'productIndex': productIndex,
+        if (dayOffset != null && dayOffset > 0) 'dayOffset': dayOffset,
         if (customCopy != null && customCopy.isNotEmpty) 'customCopy': customCopy,
       });
 
@@ -684,6 +688,8 @@ class TrimixApiClient {
     required String message,
     String channel = 'facebook',
     String mode = 'dm',
+    String? threadId,
+    bool reset = false,
   }) =>
       _request(
         'POST',
@@ -692,6 +698,8 @@ class TrimixApiClient {
           'message': message,
           'channel': channel,
           'mode': mode,
+          if (threadId != null && threadId.isNotEmpty) 'threadId': threadId,
+          if (reset) 'reset': true,
         },
         timeout: const Duration(seconds: 40),
       );

@@ -14,6 +14,9 @@ class StepPublishView extends StatefulWidget {
   final String activeReelStyleName;
   final Map<String, dynamic>? sharedCopyDraft;
   final bool sharedCopyDirty;
+  final Map<String, dynamic>? workingCalendarDay;
+  final Future<void> Function()? onSaveFinalWorkingDay;
+  final VoidCallback? onExitWorkingDay;
   final void Function(Map<String, dynamic>? draft, bool dirty)? onCopyDraftChanged;
   final Future<void> Function() onRefresh;
   final VoidCallback onBack;
@@ -28,6 +31,9 @@ class StepPublishView extends StatefulWidget {
     required this.activeReelStyleName,
     this.sharedCopyDraft,
     this.sharedCopyDirty = false,
+    this.workingCalendarDay,
+    this.onSaveFinalWorkingDay,
+    this.onExitWorkingDay,
     this.onCopyDraftChanged,
     required this.onRefresh,
     required this.onBack,
@@ -256,10 +262,14 @@ class _StepPublishViewState extends State<StepPublishView> {
       final effectiveCopy = (widget.sharedCopyDirty && widget.sharedCopyDraft != null)
           ? widget.sharedCopyDraft
           : null;
+      final workingOffset = widget.workingCalendarDay?['dayOffset'] is num
+          ? (widget.workingCalendarDay!['dayOffset'] as num).round()
+          : null;
       final res = await widget.api.runJob(
         brandId: b['id'].toString(),
         mode: mode,
         targets: widget.selectedChannels,
+        dayOffset: workingOffset,
         customCopy: effectiveCopy,
       );
       final job = Map<String, dynamic>.from(res['job'] as Map);
@@ -437,6 +447,12 @@ class _StepPublishViewState extends State<StepPublishView> {
           spacing: 8,
           runSpacing: 8,
           children: [
+            TrimixStatusChip(
+              label: widget.workingCalendarDay != null
+                  ? '📅 ${widget.workingCalendarDay!['label'] ?? widget.workingCalendarDay!['dateKey']}'
+                  : 'Modo General · HOY / todo el mes',
+              color: widget.workingCalendarDay != null ? TrimixColors.pinkDeep : TrimixColors.ok,
+            ),
             TrimixStatusChip(label: (b?['name'] ?? 'Mi Página').toString(), color: TrimixColors.ink),
             TrimixStatusChip(label: 'Flyer: ${widget.activeTemplateName}', color: TrimixColors.pinkDeep),
             TrimixStatusChip(label: 'Reel: ${widget.activeReelStyleName}', color: TrimixColors.violet),
@@ -444,6 +460,52 @@ class _StepPublishViewState extends State<StepPublishView> {
               const TrimixStatusChip(label: 'Textos editados activos', color: TrimixColors.ok),
           ],
         ),
+
+        if (widget.workingCalendarDay != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: TrimixColors.pink.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: TrimixColors.pink.withValues(alpha: 0.4)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Trabajando fecha: ${widget.workingCalendarDay!['label'] ?? widget.workingCalendarDay!['dateKey']}',
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: TrimixColors.pinkDeep),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Genera tu vista previa para este día específico y cuando quedes conforme guarda la configuración final.',
+                  style: TextStyle(fontSize: 12, color: TrimixColors.inkSoft),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        style: FilledButton.styleFrom(backgroundColor: TrimixColors.ok),
+                        onPressed: widget.onSaveFinalWorkingDay == null
+                            ? null
+                            : () => widget.onSaveFinalWorkingDay!(),
+                        icon: const Icon(CupertinoIcons.checkmark_alt_circle_fill, size: 16),
+                        label: const Text('Guardar config. final del día', style: TextStyle(fontSize: 12.2)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      onPressed: widget.onExitWorkingDay,
+                      child: const Text('General', style: TextStyle(fontSize: 12)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
 
         const SizedBox(height: 14),
 

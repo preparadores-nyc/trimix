@@ -10,6 +10,9 @@ class StepTopicsView extends StatefulWidget {
   final Map<String, dynamic>? activeBrand;
   final List<Map<String, dynamic>> contentAngles;
   final List<Map<String, dynamic>> templates;
+  final Map<String, dynamic>? workingCalendarDay;
+  final ValueChanged<Map<String, dynamic>>? onEnterWorkingDay;
+  final VoidCallback? onExitWorkingDay;
   final Future<void> Function() onRefresh;
   final VoidCallback onBack;
   final VoidCallback onNext;
@@ -20,6 +23,9 @@ class StepTopicsView extends StatefulWidget {
     required this.activeBrand,
     required this.contentAngles,
     this.templates = const [],
+    this.workingCalendarDay,
+    this.onEnterWorkingDay,
+    this.onExitWorkingDay,
     required this.onRefresh,
     required this.onBack,
     required this.onNext,
@@ -1767,7 +1773,7 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                   style: FilledButton.styleFrom(backgroundColor: TrimixColors.pink),
                   onPressed: () => _openFullDayEditorSheet(_expandedDayData!),
                   icon: const Icon(CupertinoIcons.pencil_ellipsis_rectangle, size: 16),
-                  label: const Text('Editar día completo', style: TextStyle(fontSize: 12.5)),
+                  label: const Text('Editar textos del día', style: TextStyle(fontSize: 12.2)),
                 ),
               ),
               const SizedBox(width: 8),
@@ -1777,6 +1783,32 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                 label: const Text('Replicar mes', style: TextStyle(fontSize: 12)),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: TrimixColors.pinkDeep,
+                side: BorderSide(color: TrimixColors.pink.withValues(alpha: 0.5)),
+              ),
+              onPressed: () {
+                final dateKey = (_expandedDayData?['dateKey'] ?? day['date'] ?? '').toString();
+                final label = '${day['isToday'] == true ? 'HOY' : (day['weekday'] ?? 'Día')} · ${day['dayLabel'] ?? dateKey}';
+                widget.onEnterWorkingDay?.call({
+                  'dayOffset': _expandedDayOffset ?? 0,
+                  'dateKey': dateKey,
+                  'label': label,
+                  'productName': prodName,
+                });
+                widget.onNext();
+              },
+              icon: const Icon(CupertinoIcons.calendar_badge_plus, size: 16),
+              label: const Text(
+                'Trabajar este día en Tema → Diseño → Publicar',
+                style: TextStyle(fontSize: 12.2, fontWeight: FontWeight.w600),
+              ),
+            ),
           ),
         ],
       ),

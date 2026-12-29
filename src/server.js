@@ -45,6 +45,8 @@ const {
   sanitizeChatbotConfig,
   sanitizeChatbotForClient,
   sanitizeChatbotDoc,
+  getConversationThread,
+  appendConversationTurn,
   generateChatbotReply,
   verifyMetaWebhookSignature,
   subscribePageToChatbotWebhook,
@@ -198,7 +200,7 @@ function readMobileAppVersion() {
       if (m) return m[1].trim();
     }
   } catch {}
-  return '3.17.0';
+  return '3.18.0';
 }
 const MOBILE_APP_VERSION = readMobileAppVersion();
 
@@ -1024,7 +1026,17 @@ async function buildLivePreviewHtmlForRequest(req, tpl) {
   const seedSalt = Number(req.query.seedSalt || 0);
   const rawSlideIdx = Number(req.query.slideIndex || 0);
   const slideIndex = Number.isFinite(rawSlideIdx) && rawSlideIdx >= 0 ? Math.floor(rawSlideIdx) : 0;
-  const topicOverride = {};
+  // Aplicar plan personalizado del día (si existe en calendarConfig.dayPlans[dateKey])
+  const previewDateKey = getLocalDateKey(effectiveBrand?.schedule?.timezone || 'America/Santiago', dayOffset);
+  const dayPlanForPreview = (previewDateKey && effectiveBrand?.calendarConfig?.dayPlans && effectiveBrand.calendarConfig.dayPlans[previewDateKey])
+    ? effectiveBrand.calendarConfig.dayPlans[previewDateKey]
+    : null;
+  const dayCopySlot = dayPlanForPreview?.copyDraft
+    ? (format === 'feed'
+        ? dayPlanForPreview.copyDraft.feed
+        : (Array.isArray(dayPlanForPreview.copyDraft.stories) ? dayPlanForPreview.copyDraft.stories[slideIndex] : null))
+    : null;
+  const topicOverride = dayCopySlot && typeof dayCopySlot === 'object' ? { ...dayCopySlot } : {};
   if (typeof req.query.overrideTag === 'string' && req.query.overrideTag.trim()) topicOverride.tag = req.query.overrideTag.trim();
   if (typeof req.query.overrideHeadline === 'string' && req.query.overrideHeadline.trim()) topicOverride.headline = req.query.overrideHeadline.trim();
   if (typeof req.query.overrideAccent === 'string') topicOverride.accent = req.query.overrideAccent;
@@ -3142,7 +3154,14 @@ app.get('/api/chatbot/webhook', (req, res) => {
 });
 
 function appendBrandChatbotLog(brand, entry) {
-  const cb = sanitizeChatbotConfig(brand.chatbot);
+  let cb = sanitizeChatbotConfig(brand.chatbot);
+  if (entry.threadKey) {
+    cb = appendConversationTurn(cb, entry.threadKey, {
+      userMessage: entry.userMessage,
+      botReply: entry.botReply,
+      activeProductName: entry.activeProductName || ''
+    });
+  }
   const nextStats = {
     totalReplies: (cb.stats?.totalReplies || 0) + 1,
     dmReplies: (cb.stats?.dmReplies || 0) + (entry.mode === 'comment' ? 0 : 1),
@@ -3220,11 +3239,16 @@ app.post('/api/chatbot/webhook', async (req, res) => {
         if (isIg && !match.chatbot.channels.instagram) continue;
         if (!isIg && !match.chatbot.channels.facebook) continue;
 
+        const chName = isIg ? 'instagram' : 'facebook';
+        const threadKey = `${chName}:${senderId}`;
+        const savedThread = getConversationThread(match.brand, threadKey);
         const ai = await generateChatbotReply({
           brand: match.brand,
           message: text,
-          channel: isIg ? 'instagram' : 'facebook',
-          mode: 'dm'
+          channel: chName,
+          mode: 'dm',
+          history: savedThread.messages,
+          activeProductName: savedThread.activeProductName
         });
 
         let delivery = { ok: false, error: 'Sin token de página' };
@@ -3245,14 +3269,16 @@ app.post('/api/chatbot/webhook', async (req, res) => {
           });
         }
         appendBrandChatbotLog(match.brand, {
-          channel: isIg ? 'instagram' : 'facebook',
+          threadKey,
+          activeProductName: ai.activeProductName || '',
+          channel: chName,
           mode: 'dm',
           sender: senderId,
           userMessage: text,
           botReply: ai.reply,
           engine: ai.engine,
           delivered: Boolean(delivery.ok),
-          note: delivery.ok ? 'Enviado por Meta Graph API' : (delivery.error || '')
+          note: delivery.ok ? 'Enviado automáticamente' : 'Pendiente de permisos de mensajería'
         });
         handled.push({ brandId: match.brand.id, channel: isIg ? 'instagram' : 'facebook', mode: 'dm', delivered: Boolean(delivery.ok) });
       }
@@ -3277,11 +3303,15 @@ app.post('/api/chatbot/webhook', async (req, res) => {
             const match = findBrandForMetaWebhook({ whatsappPhoneNumberId: phoneNumberId });
             if (!match || !match.chatbot.channels.whatsapp) continue;
 
+            const waThreadKey = `whatsapp:${fromPhone}`;
+            const waThread = getConversationThread(match.brand, waThreadKey);
             const ai = await generateChatbotReply({
               brand: match.brand,
               message: text,
               channel: 'whatsapp',
-              mode: 'dm'
+              mode: 'dm',
+              history: waThread.messages,
+              activeProductName: waThread.activeProductName
             });
             const delivery = await sendWhatsAppCloudReply({
               phoneNumberId,
@@ -3290,6 +3320,8 @@ app.post('/api/chatbot/webhook', async (req, res) => {
               text: ai.reply
             });
             appendBrandChatbotLog(match.brand, {
+              threadKey: waThreadKey,
+              activeProductName: ai.activeProductName || '',
               channel: 'whatsapp',
               mode: 'dm',
               sender: fromPhone,
@@ -3297,7 +3329,7 @@ app.post('/api/chatbot/webhook', async (req, res) => {
               botReply: ai.reply,
               engine: ai.engine,
               delivered: Boolean(delivery.ok),
-              note: delivery.ok ? 'Enviado por WhatsApp Cloud API' : (delivery.error || '')
+              note: delivery.ok ? 'Enviado por WhatsApp Business' : 'Pendiente configuración WhatsApp'
             });
             handled.push({ brandId: match.brand.id, channel: 'whatsapp', mode: 'dm', delivered: Boolean(delivery.ok) });
           }
@@ -3553,26 +3585,53 @@ app.post('/api/brands/:brandId/chatbot/test', async (req, res) => {
     const actor = resolveActor(req);
     const brand = getBrand(req.params.brandId, actor.ownerId);
     if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
-    const message = String(req.body?.message || '').trim();
-    if (!message) return res.status(400).json({ ok: false, error: 'Escribe un mensaje de prueba.' });
     const channel = ['facebook', 'instagram', 'whatsapp'].includes(String(req.body?.channel || '').toLowerCase())
       ? String(req.body.channel).toLowerCase()
       : 'facebook';
     const mode = String(req.body?.mode || '').toLowerCase() === 'comment' ? 'comment' : 'dm';
+    const threadId = String(req.body?.threadId || `sim:${channel}:${mode}`).trim().slice(0, 80);
+
+    if (req.body?.reset === true) {
+      const cb = sanitizeChatbotConfig(brand.chatbot);
+      const nextConvs = { ...(cb.conversations || {}) };
+      delete nextConvs[threadId];
+      upsertBrand({ id: brand.id, chatbot: { ...cb, conversations: nextConvs } }, actor.ownerId);
+      return res.json({ ok: true, reset: true, threadId });
+    }
+
+    const message = String(req.body?.message || '').trim();
+    if (!message) return res.status(400).json({ ok: false, error: 'Escribe un mensaje de prueba.' });
+
     const enrichedBrand = {
       ...brand,
       credentials: getBrandCredentialSummary(brand.id, { includeOwnerHandles: !actor.isGuest })
     };
+    const savedThread = mode === 'comment'
+      ? { activeProductName: '', messages: [] }
+      : getConversationThread(brand, threadId);
     const out = await generateChatbotReply({
       brand: enrichedBrand,
       message,
       channel,
-      mode
+      mode,
+      history: savedThread.messages,
+      activeProductName: savedThread.activeProductName
     });
+    if (mode !== 'comment') {
+      const updatedCb = appendConversationTurn(brand.chatbot, threadId, {
+        userMessage: message,
+        botReply: out.reply,
+        activeProductName: out.activeProductName || ''
+      });
+      upsertBrand({ id: brand.id, chatbot: updatedCb }, actor.ownerId);
+    }
     res.json({
       ok: true,
       channel,
       mode,
+      threadId,
+      turnNumber: Math.floor((savedThread.messages.length / 2) + 1),
+      activeProductName: out.activeProductName || '',
       reply: out.reply,
       engine: out.engine,
       matchedSources: out.matchedSources,

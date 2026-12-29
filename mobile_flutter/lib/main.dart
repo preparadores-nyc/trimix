@@ -124,6 +124,7 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
   List<String> _selectedChannels = ['instagram', 'facebook'];
   Map<String, dynamic>? _sharedCopyDraft;
   bool _sharedCopyDirty = false;
+  Map<String, dynamic>? _workingCalendarDay; // null = Modo General (HOY / todo el mes); sino {dayOffset, dateKey, label}
 
   List<Map<String, dynamic>> _templates = [];
   List<Map<String, dynamic>> _templateCategories = [];
@@ -296,8 +297,149 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
       _activeBrandId = brandId;
       _sharedCopyDraft = null;
       _sharedCopyDirty = false;
+      _workingCalendarDay = null;
     });
     await _refreshAll();
+  }
+
+  void _enterWorkingCalendarDay(Map<String, dynamic> dayCtx) {
+    setState(() {
+      _workingCalendarDay = Map<String, dynamic>.from(dayCtx);
+    });
+  }
+
+  void _exitWorkingCalendarDay() {
+    setState(() {
+      _workingCalendarDay = null;
+    });
+  }
+
+  Future<void> _saveFinalWorkingCalendarDay() async {
+    final day = _workingCalendarDay;
+    final b = _activeBrand;
+    if (day == null || b == null) return;
+    final dateKey = (day['dateKey'] ?? '').toString();
+    final dayOffset = (day['dayOffset'] is num) ? (day['dayOffset'] as num).round() : 0;
+    final existingPlans = (b['calendarConfig']?['dayPlans'] as Map<String, dynamic>?) ?? {};
+    final curPlan = existingPlans[dateKey] is Map
+        ? Map<String, dynamic>.from(existingPlans[dateKey] as Map)
+        : <String, dynamic>{};
+    if (_sharedCopyDirty && _sharedCopyDraft != null) {
+      curPlan['copyDraft'] = _sharedCopyDraft;
+      if ((_sharedCopyDraft?['caption'] ?? '').toString().isNotEmpty) {
+        curPlan['postDescription'] = _sharedCopyDraft!['caption'].toString();
+      }
+    }
+    curPlan['finalizedAt'] = DateTime.now().toIso8601String();
+    try {
+      await _api.saveCalendarDayPlan(
+        b['id'].toString(),
+        dateKey: dateKey,
+        dayOffset: dayOffset,
+        dayPlan: curPlan,
+      );
+      await _refreshAll();
+      if (!mounted) return;
+      final lbl = (day['label'] ?? dateKey).toString();
+      setState(() {
+        _workingCalendarDay = null;
+        _sharedCopyDraft = null;
+        _sharedCopyDirty = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('✓ Configuración final guardada para $lbl. Volviste a Modo General.'),
+          backgroundColor: TrimixColors.ok,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error al guardar el día: $e'), backgroundColor: TrimixColors.danger),
+      );
+    }
+  }
+
+  Widget _buildWorkingScopeBanner() {
+    if (_tabIndex < 2 || _tabIndex > 4) return const SizedBox.shrink();
+    final day = _workingCalendarDay;
+    final isSpecific = day != null;
+    final label = isSpecific ? (day['label'] ?? day['dateKey'] ?? 'Fecha específica').toString() : '';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      decoration: BoxDecoration(
+        color: isSpecific
+            ? TrimixColors.pink.withValues(alpha: 0.11)
+            : TrimixColors.surface,
+        border: Border(
+          bottom: BorderSide(
+            color: isSpecific ? TrimixColors.pink.withValues(alpha: 0.45) : TrimixColors.border,
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isSpecific ? CupertinoIcons.calendar_today : CupertinoIcons.globe,
+            size: 16,
+            color: isSpecific ? TrimixColors.pinkDeep : TrimixColors.muted,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  isSpecific
+                      ? 'Editando fecha específica: $label'
+                      : 'Modo General · Día actual (HOY) / todo el mes',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.2,
+                    fontWeight: FontWeight.w700,
+                    color: isSpecific ? TrimixColors.pinkDeep : TrimixColors.ink,
+                  ),
+                ),
+                Text(
+                  isSpecific
+                      ? 'Todo cambio en Tema, Diseño y Publicar aplica solo a este día.'
+                      : 'Tus ajustes se aplican de forma general a las publicaciones del mes.',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10.8, color: TrimixColors.muted),
+                ),
+              ],
+            ),
+          ),
+          if (isSpecific) ...[
+            const SizedBox(width: 6),
+            TextButton(
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                foregroundColor: TrimixColors.ok,
+              ),
+              onPressed: _saveFinalWorkingCalendarDay,
+              child: const Text('Guardar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                foregroundColor: TrimixColors.muted,
+              ),
+              onPressed: _exitWorkingCalendarDay,
+              child: const Text('General', style: TextStyle(fontSize: 11.5)),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   void _openAuthSheet() {
@@ -590,85 +732,99 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                     ),
                   ),
                 )
-              : IndexedStack(
-                  index: _tabIndex.clamp(0, 7),
+              : Column(
                   children: [
-                    StepConnectView(
-                      api: _api,
-                      brands: _brands,
-                      activeBrand: activeB,
-                      selectedChannels: _selectedChannels,
-                      onSelectBrand: _selectBrand,
-                      onChannelsChanged: (ch) => setState(() => _selectedChannels = ch),
-                      onRefresh: _refreshAll,
-                      onNext: () => setState(() => _tabIndex = 1),
-                    ),
-                    StepBusinessView(
-                      api: _api,
-                      activeBrand: activeB,
-                      onRefresh: _refreshAll,
-                      onBack: () => setState(() => _tabIndex = 0),
-                      onNext: () => setState(() => _tabIndex = 2),
-                    ),
-                    StepTopicsView(
-                      api: _api,
-                      activeBrand: activeB,
-                      contentAngles: _contentAngles,
-                      templates: _templates,
-                      onRefresh: _refreshAll,
-                      onBack: () => setState(() => _tabIndex = 1),
-                      onNext: () => setState(() => _tabIndex = 3),
-                    ),
-                    StepStyleView(
-                      api: _api,
-                      activeBrand: activeB,
-                      templates: _templates,
-                      templateCategories: _templateCategories,
-                      reelStyles: _reelStyles,
-                      sharedCopyDraft: _sharedCopyDraft,
-                      sharedCopyDirty: _sharedCopyDirty,
-                      onCopyDraftChanged: (draft, dirty) => setState(() {
-                        _sharedCopyDraft = draft;
-                        _sharedCopyDirty = dirty;
-                      }),
-                      onRefresh: _refreshAll,
-                      onBack: () => setState(() => _tabIndex = 2),
-                      onNext: () => setState(() => _tabIndex = 4),
-                    ),
-                    StepPublishView(
-                      api: _api,
-                      activeBrand: activeB,
-                      selectedChannels: _selectedChannels,
-                      activeTemplateName: _activeTemplateName,
-                      activeReelStyleName: _activeReelStyleName,
-                      sharedCopyDraft: _sharedCopyDraft,
-                      sharedCopyDirty: _sharedCopyDirty,
-                      onCopyDraftChanged: (draft, dirty) => setState(() {
-                        _sharedCopyDraft = draft;
-                        _sharedCopyDirty = dirty;
-                      }),
-                      onRefresh: _refreshAll,
-                      onBack: () => setState(() => _tabIndex = 3),
-                      onOpenPlans: () => setState(() => _tabIndex = 5),
-                    ),
-                    PlansView(
-                      api: _api,
-                      plans: _plans,
-                      currentPlan: _plan,
-                      isGuest: _isGuest,
-                      onRequireAuth: _openAuthSheet,
-                    ),
-                    ChatbotView(
-                      api: _api,
-                      brands: _brands,
-                      activeBrand: activeB,
-                      onSelectBrand: _selectBrand,
-                      onRefresh: _refreshAll,
-                    ),
-                    AdsView(
-                      api: _api,
-                      activeBrand: activeB,
-                      onRefresh: _refreshAll,
+                    _buildWorkingScopeBanner(),
+                    Expanded(
+                      child: IndexedStack(
+                        index: _tabIndex.clamp(0, 7),
+                        children: [
+                          StepConnectView(
+                            api: _api,
+                            brands: _brands,
+                            activeBrand: activeB,
+                            selectedChannels: _selectedChannels,
+                            onSelectBrand: _selectBrand,
+                            onChannelsChanged: (ch) => setState(() => _selectedChannels = ch),
+                            onRefresh: _refreshAll,
+                            onNext: () => setState(() => _tabIndex = 1),
+                          ),
+                          StepBusinessView(
+                            api: _api,
+                            activeBrand: activeB,
+                            onRefresh: _refreshAll,
+                            onBack: () => setState(() => _tabIndex = 0),
+                            onNext: () => setState(() => _tabIndex = 2),
+                          ),
+                          StepTopicsView(
+                            api: _api,
+                            activeBrand: activeB,
+                            contentAngles: _contentAngles,
+                            templates: _templates,
+                            workingCalendarDay: _workingCalendarDay,
+                            onEnterWorkingDay: _enterWorkingCalendarDay,
+                            onExitWorkingDay: _exitWorkingCalendarDay,
+                            onRefresh: _refreshAll,
+                            onBack: () => setState(() => _tabIndex = 1),
+                            onNext: () => setState(() => _tabIndex = 3),
+                          ),
+                          StepStyleView(
+                            api: _api,
+                            activeBrand: activeB,
+                            templates: _templates,
+                            templateCategories: _templateCategories,
+                            reelStyles: _reelStyles,
+                            sharedCopyDraft: _sharedCopyDraft,
+                            sharedCopyDirty: _sharedCopyDirty,
+                            workingCalendarDay: _workingCalendarDay,
+                            onCopyDraftChanged: (draft, dirty) => setState(() {
+                              _sharedCopyDraft = draft;
+                              _sharedCopyDirty = dirty;
+                            }),
+                            onRefresh: _refreshAll,
+                            onBack: () => setState(() => _tabIndex = 2),
+                            onNext: () => setState(() => _tabIndex = 4),
+                          ),
+                          StepPublishView(
+                            api: _api,
+                            activeBrand: activeB,
+                            selectedChannels: _selectedChannels,
+                            activeTemplateName: _activeTemplateName,
+                            activeReelStyleName: _activeReelStyleName,
+                            sharedCopyDraft: _sharedCopyDraft,
+                            sharedCopyDirty: _sharedCopyDirty,
+                            workingCalendarDay: _workingCalendarDay,
+                            onSaveFinalWorkingDay: _saveFinalWorkingCalendarDay,
+                            onExitWorkingDay: _exitWorkingCalendarDay,
+                            onCopyDraftChanged: (draft, dirty) => setState(() {
+                              _sharedCopyDraft = draft;
+                              _sharedCopyDirty = dirty;
+                            }),
+                            onRefresh: _refreshAll,
+                            onBack: () => setState(() => _tabIndex = 3),
+                            onOpenPlans: () => setState(() => _tabIndex = 5),
+                          ),
+                          PlansView(
+                            api: _api,
+                            plans: _plans,
+                            currentPlan: _plan,
+                            isGuest: _isGuest,
+                            onRequireAuth: _openAuthSheet,
+                          ),
+                          ChatbotView(
+                            api: _api,
+                            brands: _brands,
+                            activeBrand: activeB,
+                            onSelectBrand: _selectBrand,
+                            onRefresh: _refreshAll,
+                          ),
+                          AdsView(
+                            api: _api,
+                            activeBrand: activeB,
+                            onRefresh: _refreshAll,
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),

@@ -5021,3 +5021,53 @@ input:focus, select:focus, textarea:focus {
   flex-wrap: wrap;
   gap: 10px;
 }
+
+/* ========================================================================= */
+/* TRIMIX v3.18 — BANNER PERMANENTE DE ALCANCE (DÍA ESPECÍFICO VS GENERAL)   */
+/* ========================================================================= */
+.studio-scope-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 10px 24px;
+  background: var(--surface-tint);
+  border-bottom: 1px solid var(--hairline);
+  font-size: 12.5px;
+}
+.studio-scope-banner.is-specific-day {
+  background: linear-gradient(90deg, rgba(236, 72, 153, 0.12) 0%, rgba(139, 92, 246, 0.10) 100%);
+  border-bottom-color: rgba(236, 72, 153, 0.34);
+}
+.studio-scope-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.studio-scope-left strong {
+  display: block;
+  font-size: 13px;
+  color: var(--ink);
+}
+.studio-scope-banner.is-specific-day .studio-scope-left strong {
+  color: var(--pink-deep);
+}
+.studio-scope-left span {
+  display: block;
+  font-size: 11.8px;
+  color: var(--muted);
+}
+.studio-scope-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #64748b;
+  flex-shrink: 0;
+}
+.studio-scope-banner.is-specific-day .studio-scope-dot {
+  background: var(--pink);
+  box-shadow: 0 0 0 4px rgba(236, 72, 153, 0.22);
+}

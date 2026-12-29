@@ -3341,3 +3341,152 @@ test('v3.17.0: Active Chat Bot Inbox Polling (Instagram DM), Clean Customer Requ
     if (prevGroq !== undefined) process.env.GROQ_API_KEY = prevGroq;
   }
 });
+
+test('v3.18.0: Multi-turn Chat Bot memory (no re-greeting, context follow-ups, reset) & Specific Calendar Day vs General Scope across Studio (Web + Flutter)', async () => {
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const reg = registerUser({ name: 'V318 Tester', email: `v318_${Date.now()}@trimix.cl`, password: 'Password123!' });
+  const ownerId = reg.user.id;
+  activatePlanForUser(ownerId, 'pro', { paymentRef: `REF-V318-${Date.now()}`, billingType: 'subscription', autoRenew: true, amountClp: 24990 });
+  const hdrAuth = { Authorization: `Bearer ${reg.token}` };
+  const hdrJson = { ...hdrAuth, 'Content-Type': 'application/json' };
+  const prevGem = process.env.GEMINI_API_KEY;
+  const prevGroq = process.env.GROQ_API_KEY;
+  const prevOr = process.env.OPENROUTER_API_KEY;
+  try {
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GROQ_API_KEY;
+    delete process.env.OPENROUTER_API_KEY;
+
+    const br = await fetch(`${base}/api/brands`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({
+        name: 'Preparadores NYC Chile',
+        website: 'preparadoresnyc.cl',
+        whatsapp: '+56 9 8877 6655',
+        products: [
+          {
+            id: 'p_nac',
+            name: 'Certificado de Nacimiento',
+            price: '$12.500',
+            summary: 'Certificado oficial listo para trámites consulares y apostilla.',
+            howToOrder: ['Envía tu RUT por este chat', 'Paga con enlace seguro', 'Recibe el PDF en minutos']
+          },
+          {
+            id: 'p_mat',
+            name: 'Certificado de Matrimonio',
+            price: '$14.900',
+            summary: 'Emisión oficial en línea.'
+          }
+        ]
+      })
+    }).then((r) => r.json());
+    assert.equal(br.ok, true);
+
+    const threadId = `sim_v318_${Date.now()}`;
+
+    // Turn 1: greets once & answers about Certificado de Nacimiento
+    const t1 = await fetch(`${base}/api/brands/${br.brand.id}/chatbot/test`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({ message: 'Hola, necesito información del Certificado de Nacimiento', channel: 'instagram', mode: 'dm', threadId })
+    }).then((r) => r.json());
+    assert.equal(t1.ok, true);
+    assert.equal(t1.turnNumber, 1);
+    assert.ok(/hola/i.test(t1.reply), 'Turn 1 may greet the customer');
+    assert.ok(t1.reply.includes('12.500'), 'Turn 1 must mention exact price of Certificado de Nacimiento');
+
+    // Turn 2: follow-up asking "¿y cuánto cuesta?" without naming the product again -> MUST NOT re-greet & MUST keep activeProduct!
+    const t2 = await fetch(`${base}/api/brands/${br.brand.id}/chatbot/test`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({ message: '¿Y cuánto sale?', channel: 'instagram', mode: 'dm', threadId })
+    }).then((r) => r.json());
+    assert.equal(t2.ok, true);
+    assert.equal(t2.turnNumber, 2);
+    assert.equal(/^\s*[¡!]?\s*hola\b/i.test(t2.reply), false, 'Turn 2 MUST NOT greet again from scratch');
+    assert.ok(t2.reply.includes('12.500') && /Nacimiento/i.test(t2.reply), 'Turn 2 must remember active product Certificado de Nacimiento and quote $12.500');
+
+    // Turn 3: follow-up "sí, quiero pedirlo" -> gives ordering steps without re-greeting
+    const t3 = await fetch(`${base}/api/brands/${br.brand.id}/chatbot/test`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({ message: 'Sí, perfecto, quiero pedirlo', channel: 'instagram', mode: 'dm', threadId })
+    }).then((r) => r.json());
+    assert.equal(t3.ok, true);
+    assert.equal(t3.turnNumber, 3);
+    assert.equal(/^\s*[¡!]?\s*hola\b/i.test(t3.reply), false, 'Turn 3 MUST NOT greet again');
+    assert.ok(/RUT|paso|pedir|solicitar|enlace/i.test(t3.reply), 'Turn 3 must advance to ordering steps');
+
+    // Turn 4: natural closing "muchas gracias" -> concise closing, no full re-pitch
+    const t4 = await fetch(`${base}/api/brands/${br.brand.id}/chatbot/test`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({ message: 'Muchas gracias!', channel: 'instagram', mode: 'dm', threadId })
+    }).then((r) => r.json());
+    assert.equal(t4.ok, true);
+    assert.equal(t4.turnNumber, 4);
+    assert.equal(/^\s*[¡!]?\s*hola\b/i.test(t4.reply), false, 'Closing turn must not re-greet');
+    assert.ok(/ti|gusto|necesites|escrib/i.test(t4.reply), 'Closing turn must respond naturally');
+
+    // Reset thread works cleanly
+    const tReset = await fetch(`${base}/api/brands/${br.brand.id}/chatbot/test`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({ reset: true, threadId, channel: 'instagram', mode: 'dm' })
+    }).then((r) => r.json());
+    assert.equal(tReset.ok, true);
+    assert.equal(tReset.reset, true);
+
+    // Specific Calendar Day Plan (dayOffset=3) reflects in live template preview HTML
+    const saveDay = await fetch(`${base}/api/brands/${br.brand.id}/calendar/day-plan`, {
+      method: 'PUT',
+      headers: hdrJson,
+      body: JSON.stringify({
+        dayOffset: 3,
+        dayPlan: {
+          productId: 'p_mat',
+          storyTemplateId: 'glass-pink',
+          copyDraft: {
+            stories: [
+              {
+                tag: 'ESPECIAL DIA 3',
+                headline: 'TITULAR FUTURO EXCLUSIVO',
+                accent: 'Solo $14.900 hoy',
+                detailDescription: 'Texto editado exclusivamente para el día 3 del calendario.',
+                ctaLabel: 'RESERVAR DIA 3'
+              }
+            ]
+          }
+        }
+      })
+    }).then((r) => r.json());
+    assert.equal(saveDay.ok, true);
+
+    const prevHtml = await fetch(`${base}/api/templates/glass-pink/preview?format=story&slideIndex=0&brandId=${br.brand.id}&dayOffset=3`, {
+      headers: hdrAuth
+    }).then((r) => r.text());
+    assert.ok(prevHtml.includes('TITULAR FUTURO EXCLUSIVO'), 'Live preview with dayOffset=3 must render custom dayPlan headline');
+
+    // Web & Flutter UI markers for persistent working day vs general scope banner + conversation reset
+    const html = fs.readFileSync(path.join(__dirname, '..', 'docs', 'index.html'), 'utf8');
+    const appJs = fs.readFileSync(path.join(__dirname, '..', 'docs', 'app.js'), 'utf8');
+    const mainDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'main.dart'), 'utf8');
+    const cbDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'screens', 'chatbot_view.dart'), 'utf8');
+    const pubspec = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'pubspec.yaml'), 'utf8');
+
+    assert.ok(html.includes('id="studioWorkingScopeBanner"') && html.includes('id="btnCbResetSim"'), 'Web must include persistent scope banner and Chat Bot reset button');
+    assert.ok(appJs.includes('enterWorkingCalendarDay') && appJs.includes('saveFinalConfigForWorkingDay'), 'Web JS must manage specific day vs general mode');
+    assert.ok(mainDart.includes('_workingCalendarDay') && mainDart.includes('_buildWorkingScopeBanner'), 'Flutter main shell must show persistent working day vs general scope banner');
+    assert.ok(cbDart.includes('Nueva conversación') && cbDart.includes('_resetConversation'), 'Flutter ChatbotView must support resetting multi-turn conversation');
+    assert.ok(pubspec.includes('version: 3.18.0+29'), 'Flutter pubspec must be bumped to 3.18.0+29');
+  } finally {
+    if (prevGem !== undefined) process.env.GEMINI_API_KEY = prevGem;
+    if (prevGroq !== undefined) process.env.GROQ_API_KEY = prevGroq;
+    if (prevOr !== undefined) process.env.OPENROUTER_API_KEY = prevOr;
+    deleteUserAccount(ownerId);
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

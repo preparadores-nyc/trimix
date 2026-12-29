@@ -33,6 +33,7 @@ let reelStyleOptions = [
 ];
 let aiEngineStatus = { enabled: true, primaryModel: 'Trimix HTML Pro (100% Gratis)' };
 let activeView = 'inicio';
+let workingCalendarDay = null; // null = Modo General (HOY / todo el mes); { dayOffset, dateKey, label, isToday, productName } = Día específico
 let lightboxItems = [];
 let lightboxIndex = 0;
 let analysisOptionsSavePromise = Promise.resolve();
@@ -126,6 +127,8 @@ function navigateTo(viewId, pushHash = true) {
   if (target === 'anuncios') {
     loadAdsSection();
   }
+
+  renderStudioWorkingScopeBanner();
 
   closeMobileSidebar();
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -988,6 +991,93 @@ let expandedCalendarDayOffset = null;
 let expandedCalendarDayData = null;
 let expandedCalendarDayTab = 'stories';
 
+function renderStudioWorkingScopeBanner() {
+  const bar = $('studioWorkingScopeBanner');
+  if (!bar) return;
+  const inContentSteps = ['paso-tema', 'paso-estilo', 'paso-publicar'].includes(activeView);
+  if (!inContentSteps) {
+    bar.style.display = 'none';
+    return;
+  }
+  bar.style.display = 'flex';
+  const isDay = Boolean(workingCalendarDay && workingCalendarDay.dateKey);
+  bar.classList.toggle('is-specific-day', isDay);
+  if ($('studioScopeTitle')) {
+    $('studioScopeTitle').textContent = isDay
+      ? `📅 Editando fecha específica: ${workingCalendarDay.label} (${workingCalendarDay.dateKey})`
+      : 'Modo General · Día actual (HOY) y configuración para todo el mes';
+  }
+  if ($('studioScopeSub')) {
+    $('studioScopeSub').textContent = isDay
+      ? 'Todos tus cambios en Tema, Plantilla de flyer y Generar y publicar se guardarán exclusivamente para este día.'
+      : 'Los ajustes que realices aplican de forma general a las publicaciones del mes. Toca un día en el calendario para editar solo esa fecha.';
+  }
+  if ($('btnScopeSaveFinalDay')) $('btnScopeSaveFinalDay').style.display = isDay ? 'inline-flex' : 'none';
+  if ($('btnScopeBackGeneral')) $('btnScopeBackGeneral').style.display = isDay ? 'inline-flex' : 'none';
+}
+
+function enterWorkingCalendarDay({ dayOffset, dateKey, label, isToday = false, productName = '' }) {
+  workingCalendarDay = { dayOffset: Number(dayOffset || 0), dateKey: String(dateKey || ''), label: String(label || dateKey || ''), isToday: Boolean(isToday), productName: String(productName || '') };
+  renderStudioWorkingScopeBanner();
+  if (typeof scheduleLiveDesignPreviewReload === 'function') scheduleLiveDesignPreviewReload(true);
+}
+
+function exitWorkingCalendarDay() {
+  workingCalendarDay = null;
+  renderStudioWorkingScopeBanner();
+  if (typeof scheduleLiveDesignPreviewReload === 'function') scheduleLiveDesignPreviewReload(true);
+}
+
+async function saveFinalConfigForWorkingDay() {
+  if (!workingCalendarDay || !workingCalendarDay.dateKey || !activeBrandId) return;
+  const b = getActiveBrandObj();
+  const existing = (b?.calendarConfig?.dayPlans && b.calendarConfig.dayPlans[workingCalendarDay.dateKey]) || {};
+  const styleCfg = typeof collectFlyerStyleConfigFromDom === 'function' ? collectFlyerStyleConfigFromDom() : {};
+  const reelCfg = typeof collectReelConfigFromDom === 'function' ? collectReelConfigFromDom() : {};
+  const nextPlan = {
+    ...existing,
+    storyTemplateId: b?.storyTemplateId && b.storyTemplateId !== 'ai-auto' ? b.storyTemplateId : (existing.storyTemplateId || ''),
+    feedTemplateId: b?.feedTemplateId && b.feedTemplateId !== 'ai-auto' ? b.feedTemplateId : (existing.feedTemplateId || ''),
+    reelStyle: reelCfg?.style || existing.reelStyle || '',
+    flyerStyleOverrides: {
+      ...(existing.flyerStyleOverrides || {}),
+      logoVariant: styleCfg?.logoVariant || existing.flyerStyleOverrides?.logoVariant || 'auto',
+      logoScale: styleCfg?.logoScale || existing.flyerStyleOverrides?.logoScale || 1,
+      fontScale: styleCfg?.fontScale || existing.flyerStyleOverrides?.fontScale || 1,
+      colorMode: styleCfg?.colorVariation?.mode || existing.flyerStyleOverrides?.colorMode || 'original'
+    },
+    ...(copyDraftDirty && copyDraftState ? {
+      copyDraft: {
+        ...(existing.copyDraft || {}),
+        ...(copyDraftState.stories ? { stories: copyDraftState.stories } : {}),
+        ...(copyDraftState.feed ? { feed: copyDraftState.feed } : {}),
+        ...(copyDraftState.reel ? { reel: copyDraftState.reel } : {})
+      },
+      ...(copyDraftState.caption ? { postDescription: copyDraftState.caption } : {})
+    } : {})
+  };
+  try {
+    await api(`/api/brands/${encodeURIComponent(activeBrandId)}/calendar/day-plan`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        dateKey: workingCalendarDay.dateKey,
+        dayOffset: workingCalendarDay.dayOffset,
+        dayPlan: nextPlan
+      })
+    });
+    const savedLabel = workingCalendarDay.label;
+    await refreshSessionAndBrands();
+    exitWorkingCalendarDay();
+    if ($('schedMsg')) $('schedMsg').textContent = `✓ Configuración final guardada exclusivamente para ${savedLabel}. Volviste a Modo General.`;
+    if ($('contentStrategyMsg')) $('contentStrategyMsg').textContent = `✓ Configuración final guardada exclusivamente para ${savedLabel}. Volviste a Modo General.`;
+  } catch (err) {
+    alert(err.message || 'No se pudo guardar la configuración del día.');
+  }
+}
+
+$('btnScopeSaveFinalDay')?.addEventListener('click', saveFinalConfigForWorkingDay);
+$('btnScopeBackGeneral')?.addEventListener('click', exitWorkingCalendarDay);
+
 function getCalendarDaysCountForView(viewMode) {
   if (viewMode === 'week') return 7;
   if (viewMode === 'month') return 30;
@@ -1190,6 +1280,7 @@ function renderExpandedCalendarDayPanel() {
     <div class="cal-day-actions-footer">
       <div class="inline-actions">
         <button type="button" id="btnCalSaveDayPlan" class="btn-primary btn-sm">Guardar este día</button>
+        <button type="button" id="btnCalFocusFullStudio" class="btn-subtle btn-sm">🎯 Trabajar este día en Tema → Plantilla → Publicar</button>
         <button type="button" id="btnCalReplicateMonth" class="btn-dark btn-sm">✨ Replicar formato y filosofía al resto del mes</button>
         ${d.hasCustomDayPlan ? '<button type="button" id="btnCalResetDayPlan" class="text-btn danger">Restaurar día</button>' : ''}
       </div>
@@ -1271,6 +1362,25 @@ function renderExpandedCalendarDayPanel() {
     if (snap.caption) d.draft.caption = snap.caption;
     renderExpandedCalendarDayPanel();
     if ($('calDayEditorMsg')) $('calDayEditorMsg').textContent = `Plantilla "${preset.name}" cargada en este día. Guarda o replícala al mes.`;
+  });
+
+  $('btnCalFocusFullStudio')?.addEventListener('click', async () => {
+    const plan = collectCurrentDayEdits();
+    try {
+      await api(`/api/brands/${encodeURIComponent(activeBrandId)}/calendar/day-plan`, {
+        method: 'PUT',
+        body: JSON.stringify({ dateKey, dayOffset: expandedCalendarDayOffset, dayPlan: plan })
+      });
+      await refreshSessionAndBrands();
+    } catch {}
+    enterWorkingCalendarDay({
+      dayOffset: expandedCalendarDayOffset,
+      dateKey,
+      label: dayTitle,
+      isToday: Boolean(day.isToday),
+      productName: formatProductWithPrice(day.product) || ''
+    });
+    navigateTo('paso-estilo');
   });
 
   $('btnCalSaveDayPlan')?.addEventListener('click', async () => {
@@ -2696,6 +2806,7 @@ function buildLiveDesignPreviewUrl() {
   const params = new URLSearchParams({
     format: liveDesignFormat,
     brandId: activeBrandId || '',
+    dayOffset: String(workingCalendarDay ? workingCalendarDay.dayOffset : 0),
     logoVariant: cfg.logoVariant,
     logoScale: String(cfg.logoScale),
     fontScale: String(cfg.fontScale),
@@ -4389,6 +4500,7 @@ async function launchJob(mode) {
         brandId: activeBrandId,
         mode,
         targets,
+        dayOffset: workingCalendarDay ? workingCalendarDay.dayOffset : 0,
         ...(topicMode === 'custom' && customScope === 'all_days' && customTopic ? { customTopic } : {}),
         ...(productIndex !== null ? { productIndex } : {}),
         ...(copyDraftDirty && copyDraftState ? { customCopy: copyDraftState } : {})
@@ -5384,8 +5496,42 @@ async function applyTabChanges(tabKey) {
       });
       if ($('contentStrategyMsg')) $('contentStrategyMsg').textContent = '✓ Cambios aplicados en Temas.';
     } else if (tabKey === 'style') {
-      await persistFlyerStyleConfig(false);
-      await persistReelConfig(null, false);
+      if (workingCalendarDay && workingCalendarDay.dateKey) {
+        const existing = (b?.calendarConfig?.dayPlans && b.calendarConfig.dayPlans[workingCalendarDay.dateKey]) || {};
+        const styleCfg = collectFlyerStyleConfigFromDom();
+        const reelCfg = collectReelConfigFromDom();
+        await api(`/api/brands/${encodeURIComponent(activeBrandId)}/calendar/day-plan`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            dateKey: workingCalendarDay.dateKey,
+            dayOffset: workingCalendarDay.dayOffset,
+            dayPlan: {
+              ...existing,
+              storyTemplateId: b.storyTemplateId || existing.storyTemplateId || '',
+              feedTemplateId: b.feedTemplateId || existing.feedTemplateId || '',
+              reelStyle: reelCfg?.style || existing.reelStyle || '',
+              flyerStyleOverrides: {
+                ...(existing.flyerStyleOverrides || {}),
+                logoVariant: styleCfg.logoVariant,
+                logoScale: styleCfg.logoScale,
+                fontScale: styleCfg.fontScale,
+                colorMode: styleCfg.colorVariation?.mode || 'original'
+              },
+              ...(copyDraftDirty && copyDraftState ? {
+                copyDraft: {
+                  ...(existing.copyDraft || {}),
+                  ...(copyDraftState.stories ? { stories: copyDraftState.stories } : {}),
+                  ...(copyDraftState.feed ? { feed: copyDraftState.feed } : {})
+                },
+                ...(copyDraftState.caption ? { postDescription: copyDraftState.caption } : {})
+              } : {})
+            }
+          })
+        });
+      } else {
+        await persistFlyerStyleConfig(false);
+        await persistReelConfig(null, false);
+      }
     } else if (tabKey === 'publish') {
       const enabled = $('schedEnabled')?.value === 'true';
       const timeVal = $('schedTime')?.value || '11:00';
@@ -6599,19 +6745,35 @@ async function runChatbotSimulatorTest() {
   stage.scrollTop = stage.scrollHeight;
 
   try {
+    const threadId = `sim:${channel}:${mode}`;
     const res = await api(`/api/brands/${encodeURIComponent(b.id)}/chatbot/test`, {
       method: 'POST',
-      body: JSON.stringify({ message: msg, channel, mode })
+      body: JSON.stringify({ message: msg, channel, mode, threadId })
     });
     const srcTxt = Array.isArray(res.matchedSources) && res.matchedSources.length
       ? `Fuentes: ${res.matchedSources.join(', ')}`
-      : 'Respuesta IA gratuita Trimix';
+      : 'Conversación continua · IA Trimix';
     waitDiv.innerHTML = `${escHtml(res.reply || '')}<small>${escHtml(srcTxt)}</small>`;
   } catch (err) {
     waitDiv.textContent = `Error: ${err.message}`;
   }
   stage.scrollTop = stage.scrollHeight;
 }
+
+$('btnCbResetSim')?.addEventListener('click', async () => {
+  const b = getActiveBrandObj();
+  const stage = $('cbSimMessages');
+  if (!b) return;
+  const channel = String($('cbTestChannel')?.value || 'facebook');
+  const mode = String($('cbTestMode')?.value || 'dm');
+  await api(`/api/brands/${encodeURIComponent(b.id)}/chatbot/test`, {
+    method: 'POST',
+    body: JSON.stringify({ reset: true, channel, mode, threadId: `sim:${channel}:${mode}` })
+  }).catch(() => {});
+  if (stage) {
+    stage.innerHTML = '<div class="cb-bubble bot">Conversación reiniciada. Escribe el primer mensaje de un cliente para probar un hilo nuevo.</div>';
+  }
+});
 
 $('btnCbSendTest')?.addEventListener('click', runChatbotSimulatorTest);
 $('cbTestInput')?.addEventListener('keydown', (e) => {
