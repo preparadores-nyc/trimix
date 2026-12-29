@@ -79,6 +79,7 @@ function defaultBrands(ownerId = 'guest') {
           posY: 24,
           sizePct: 36,
           frameMode: 'framed',
+          wrapMode: 'tight',
           borderWidth: 6,
           borderRadius: 20,
           borderColor: '#ffffff'

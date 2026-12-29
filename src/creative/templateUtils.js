@@ -19,6 +19,11 @@ const PRODUCT_IMAGE_FRAME_MODES = [
   { id: 'none', label: 'Sin marco (eliminación completa)' }
 ];
 
+const PRODUCT_IMAGE_WRAP_MODES = [
+  { id: 'tight', label: 'Ajuste estrecho (contenido pegado a la imagen)' },
+  { id: 'front', label: 'Al frente (delante de los elementos)' }
+];
+
 const PRODUCT_IMAGE_SIZE_OPTIONS = [
   { id: 'compact', label: 'Compacta (26%)', storyPx: 280, feedPx: 240, pct: 26 },
   { id: 'medium', label: 'Mediana equilibrada (36%)', storyPx: 388, feedPx: 345, pct: 36 },
@@ -75,12 +80,14 @@ function normalizeProductImageConfig(raw = {}, base = {}, isStory = true) {
   const borderColor = /^#[0-9a-fA-F]{3,6}$/.test(String(merged.borderColor || '').trim())
     ? String(merged.borderColor).trim()
     : '#ffffff';
+  const wrapMode = String(merged.wrapMode || '').toLowerCase() === 'front' ? 'front' : 'tight';
 
   return {
     posX,
     posY,
     sizePct,
     frameMode,
+    wrapMode,
     borderWidth,
     borderRadius,
     borderColor
@@ -656,6 +663,7 @@ function buildAutoFitRuntimeScript(fontScale = 1.0, textSizes = null) {
       el.style.maxWidth = el.dataset.origMaxWidth || '';
       el.style.transform = el.dataset.origTransform || '';
       el.style.justifyContent = el.dataset.origJustify || '';
+      el.style.rowGap = el.dataset.origRowGap || '';
       el.removeAttribute('data-trimix-photo-adapted');
     }
   }
@@ -670,6 +678,7 @@ function buildAutoFitRuntimeScript(fontScale = 1.0, textSizes = null) {
     el.dataset.origMaxWidth = el.style.maxWidth || '';
     el.dataset.origTransform = el.style.transform || '';
     el.dataset.origJustify = el.style.justifyContent || '';
+    el.dataset.origRowGap = el.style.rowGap || '';
     el.setAttribute('data-trimix-photo-adapted', '1');
   }
   function rectsOverlap(a, b, margin) {
@@ -681,6 +690,13 @@ function buildAutoFitRuntimeScript(fontScale = 1.0, textSizes = null) {
     var canvas = document.querySelector('.canvas');
     var photoWrap = document.querySelector('.trimix-product-photo-wrap');
     if (!canvas || !photoWrap) return;
+    var wrapMode = photoWrap.getAttribute('data-wrap-mode') || 'tight';
+    if (wrapMode === 'front') {
+      // Modo "Al frente": colocar la imagen por delante de los elementos sin mover el diseño
+      photoWrap.style.zIndex = '65';
+      return;
+    }
+    photoWrap.style.zIndex = '24';
     var cr = canvas.getBoundingClientRect();
     var W = cr.width || 1080;
     var H = cr.height || 1920;
@@ -695,7 +711,8 @@ function buildAutoFitRuntimeScript(fontScale = 1.0, textSizes = null) {
     var pCy = (pTop + pBottom) / 2;
     var relX = pCx / W;
     var relY = pCy / H;
-    var GAP = 24;
+    // Ajuste estrecho: margen mínimo ultra-pegado (8px) para optimización máxima del espacio
+    var GAP = 8;
 
     // 1. Adaptar contenedores de flujo principales ([data-autofit], main, .content, .body, .wrap, .inner, .card-wrap)
     var primaryContainers = canvas.querySelectorAll('[data-autofit], main, .content, .body, .wrap, .inner, .stack, .hero-wrap, .center-col, .main-col');
@@ -707,7 +724,7 @@ function buildAutoFitRuntimeScript(fontScale = 1.0, textSizes = null) {
       var fr = fn.getBoundingClientRect();
       var fBox = { left: fr.left - cr.left, top: fr.top - cr.top, right: fr.right - cr.left, bottom: fr.bottom - cr.top };
       var pBox = { left: pLeft, top: pTop, right: pRight, bottom: pBottom };
-      if (!rectsOverlap(pBox, fBox, 12)) continue;
+      if (!rectsOverlap(pBox, fBox, 4)) continue;
       saveOrigLayout(fn);
       adaptedPrimary = true;
 
@@ -720,23 +737,23 @@ function buildAutoFitRuntimeScript(fontScale = 1.0, textSizes = null) {
       var curPB = parseFloat(cs.paddingBottom) || 0;
       var curPL = parseFloat(cs.paddingLeft) || 0;
       var curPR = parseFloat(cs.paddingRight) || 0;
+      var curRowGap = parseFloat(cs.rowGap) || 0;
+      if (curRowGap > 14) {
+        fn.style.rowGap = Math.max(10, Math.round(curRowGap * 0.72)) + 'px';
+      }
 
       if (relY <= 0.42 && (pRight - pLeft) >= W * 0.34) {
-        // Foto en zona superior: empujar contenido debajo de la foto
         var neededTop = Math.max(curPT, Math.round(pBottom - fBox.top + GAP));
         fn.style.paddingTop = neededTop + 'px';
         fn.style.justifyContent = 'flex-start';
       } else if (relY >= 0.62 && (pRight - pLeft) >= W * 0.34) {
-        // Foto en zona inferior: elevar contenido encima de la foto
         var neededBottom = Math.max(curPB, Math.round(fBox.bottom - pTop + GAP));
         fn.style.paddingBottom = neededBottom + 'px';
         fn.style.justifyContent = 'flex-start';
-      } else if (relX < 0.45 && freeRight >= 280) {
-        // Foto a la izquierda: adaptar texto y gráficas hacia la columna derecha
+      } else if (relX < 0.45 && freeRight >= 240) {
         var neededLeft = Math.max(curPL, Math.round(pRight - fBox.left + GAP));
         fn.style.paddingLeft = neededLeft + 'px';
-      } else if (relX > 0.55 && freeLeft >= 280) {
-        // Foto a la derecha: adaptar texto y gráficas hacia la columna izquierda
+      } else if (relX > 0.55 && freeLeft >= 240) {
         var neededRight = Math.max(curPR, Math.round(fBox.right - pLeft + GAP));
         fn.style.paddingRight = neededRight + 'px';
       } else if (freeBottom >= freeTop) {
@@ -823,16 +840,19 @@ function buildAutoFitRuntimeScript(fontScale = 1.0, textSizes = null) {
     var posY = Math.max(10, Math.min(88, Number(pic.posY != null ? pic.posY : 24)));
     var sizePct = Math.max(16, Math.min(72, Number(pic.sizePct != null ? pic.sizePct : 36)));
     var frameMode = ['framed', 'feathered', 'none'].indexOf(String(pic.frameMode || '')) >= 0 ? String(pic.frameMode) : 'framed';
+    var wrapMode = String(pic.wrapMode || '') === 'front' ? 'front' : 'tight';
     var borderWidth = Math.max(0, Math.min(24, Number(pic.borderWidth != null ? pic.borderWidth : 6)));
     var borderRadius = Math.max(0, Math.min(50, Number(pic.borderRadius != null ? pic.borderRadius : 20)));
     var borderColor = String(pic.borderColor || '#ffffff');
     var boxW = Math.round((W * sizePct) / 100);
     var boxH = Math.min(Math.round(H * 0.48), boxW);
+    wrap.setAttribute('data-wrap-mode', wrapMode);
     wrap.style.left = posX + '%';
     wrap.style.top = posY + '%';
     wrap.style.transform = 'translate(-50%, -50%)';
     wrap.style.width = boxW + 'px';
     wrap.style.height = boxH + 'px';
+    wrap.style.zIndex = wrapMode === 'front' ? '65' : '24';
     var frameBox = wrap.querySelector('.trimix-photo-frame-box');
     var img = wrap.querySelector('img.trimix-product-photo');
     if (frameBox && img) {
@@ -963,7 +983,7 @@ function renderProductPhotoShowcaseHtml(d) {
     imgStyle = 'width:100%;height:100%;object-fit:cover;border-radius:inherit;background:rgba(255,255,255,0.92);display:block;';
   }
 
-  return `<div class="trimix-product-photo-wrap" data-preserve-color="1" data-frame-mode="${esc(cfg.frameMode)}" style="position:absolute;left:${cfg.posX}%;top:${cfg.posY}%;transform:translate(-50%,-50%);width:${boxW}px;height:${boxH}px;z-index:22;opacity:1;visibility:visible;pointer-events:none;">
+  return `<div class="trimix-product-photo-wrap" data-preserve-color="1" data-frame-mode="${esc(cfg.frameMode)}" data-wrap-mode="${esc(cfg.wrapMode)}" style="position:absolute;left:${cfg.posX}%;top:${cfg.posY}%;transform:translate(-50%,-50%);width:${boxW}px;height:${boxH}px;z-index:${cfg.wrapMode === 'front' ? 65 : 24};opacity:1;visibility:visible;pointer-events:none;">
     <div class="trimix-photo-frame-box" style="position:relative;${frameBoxStyle}">
       <img class="trimix-product-photo" data-preserve-color="1" src="${esc(d.productImageDataUri)}" alt="${esc(d.productName || 'Producto')}" style="${imgStyle}" />
     </div>
@@ -1272,6 +1292,7 @@ function wrapHtml(d, extraFonts, styles, bodyHtml, extraScripts = '') {
 
 module.exports = {
   PRODUCT_IMAGE_FRAME_MODES,
+  PRODUCT_IMAGE_WRAP_MODES,
   PRODUCT_IMAGE_SIZE_OPTIONS,
   PRODUCT_IMAGE_POSITION_OPTIONS,
   PRODUCT_IMAGE_FRAME_OPTIONS,

@@ -743,8 +743,9 @@
                     </div>
                   </div>
                   <div class="live-preview-foot">
-                    <button type="button" id="btnShuffleLivePalette" class="btn-subtle btn-sm" style="display:none;">✦ Probar otra paleta</button>
-                    <a id="liveDesignOpenLink" href="#" target="_blank" rel="noopener" class="text-btn">Abrir en pantalla completa ↗</a>
+                    <button type="button" id="btnOpenFullScreenEditor" class="btn-dark btn-sm">⤢ Editar en pantalla completa</button>
+                    <button type="button" id="btnShuffleLivePalette" class="btn-subtle btn-sm" style="display:none;">✦ Otra paleta</button>
+                    <a id="liveDesignOpenLink" href="#" target="_blank" rel="noopener" class="text-btn">Abrir ↗</a>
                   </div>
                 </div>
               </div>
@@ -886,6 +887,13 @@
                           <option value="framed" selected>Con marco (grosor ajustable)</option>
                           <option value="feathered">Sin marco (borde difuminado)</option>
                           <option value="none">Sin marco (eliminación completa)</option>
+                        </select>
+                      </div>
+                      <div class="field-clean">
+                        <label for="prodImgWrapModeSelect">Ajuste con el contenido</label>
+                        <select id="prodImgWrapModeSelect">
+                          <option value="tight" selected>Ajuste estrecho (contenido pegado a la imagen)</option>
+                          <option value="front">Al frente (delante de los elementos)</option>
                         </select>
                       </div>
                     </div>
@@ -1615,6 +1623,53 @@
         <button id="btnSend2FA" type="button" class="btn-primary">Confirmar código</button>
       </div>
     </div>
+  </div>
+
+  <!-- EDITOR EN PANTALLA COMPLETA CON BARRA FLOTANTE TRANSPARENTE (HISTORIAS 9:16 Y POSTS 1:1) -->
+  <div id="fullScreenDesignModal" class="fs-studio-modal" style="display:none;" role="dialog" aria-modal="true" aria-label="Editor en pantalla completa">
+    <div class="fs-studio-topbar">
+      <div class="fs-top-left">
+        <strong id="fsStudioTitle">Estudio en vivo</strong>
+        <div class="fs-fmt-group">
+          <button type="button" id="btnFsFmtStory" class="fs-fmt-pill active" data-fs-fmt="story">Historia 9:16</button>
+          <button type="button" id="btnFsFmtFeed" class="fs-fmt-pill" data-fs-fmt="feed">Post 1:1</button>
+        </div>
+      </div>
+      <div class="fs-top-right">
+        <span id="fsGrabStatusChip" class="fs-grab-chip">Mantén 2s la foto para mover</span>
+        <button type="button" id="btnFsReleaseGrab" class="fs-release-btn" style="display:none;">✓ Fijar foto</button>
+        <button type="button" id="btnCloseFullScreenEditor" class="fs-close-btn">✓ Listo</button>
+      </div>
+    </div>
+
+    <div class="fs-stage-area" id="fsStageArea">
+      <div id="fsCanvasViewport" class="fs-canvas-viewport is-story">
+        <iframe id="fsDesignIframe" class="fs-design-iframe" title="Editor en vivo pantalla completa"></iframe>
+        <div id="fsDragSurface" class="fs-drag-surface">
+          <div id="fsPhotoBox" class="fs-photo-box" style="display:none;">
+            <span id="fsPhotoBadge" class="fs-photo-badge">Mantén 2s para agarrar</span>
+          </div>
+          <div id="fsHoldRing" class="fs-hold-ring" style="display:none;">
+            <svg viewBox="0 0 44 44">
+              <circle class="ring-bg" cx="22" cy="22" r="18"></circle>
+              <circle id="fsHoldRingProg" class="ring-fg" cx="22" cy="22" r="18"></circle>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Panel flotante semitransparente de la herramienta activa -->
+    <div id="fsToolDrawer" class="fs-tool-drawer" style="display:none;"></div>
+
+    <!-- Barra de herramientas flotante transparente (estilo GitHub Mobile) -->
+    <nav class="fs-floating-dock" aria-label="Herramientas de diseño en tiempo real">
+      <button type="button" class="fs-dock-btn" data-fs-tool="photo"><span>🖼</span><small>Foto</small></button>
+      <button type="button" class="fs-dock-btn" data-fs-tool="text"><span>Aa</span><small>Textos</small></button>
+      <button type="button" class="fs-dock-btn" data-fs-tool="colors"><span>🎨</span><small>Colores</small></button>
+      <button type="button" class="fs-dock-btn" data-fs-tool="logo"><span>✦</span><small>Logo</small></button>
+      <button type="button" class="fs-dock-btn" data-fs-tool="template"><span>▦</span><small>Plantilla</small></button>
+    </nav>
   </div>
 
   <script src="/app.js"></script>

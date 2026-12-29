@@ -1497,6 +1497,7 @@ function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
   const posY = Number.isFinite(Number(pic.posY)) ? Number(pic.posY) : 24;
   const sizePct = Number.isFinite(Number(pic.sizePct)) ? Number(pic.sizePct) : 36;
   const frameMode = ['framed', 'feathered', 'none'].includes(String(pic.frameMode || '')) ? String(pic.frameMode) : 'framed';
+  const wrapMode = String(pic.wrapMode || '') === 'front' ? 'front' : 'tight';
   const borderWidth = Number.isFinite(Number(pic.borderWidth)) ? Number(pic.borderWidth) : 6;
   const borderRadius = Number.isFinite(Number(pic.borderRadius)) ? Number(pic.borderRadius) : 20;
   const borderColor = /^#[0-9a-fA-F]{3,6}$/.test(String(pic.borderColor || '')) ? String(pic.borderColor) : '#ffffff';
@@ -1507,6 +1508,7 @@ function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
   if ($('prodImgSizePct')) $('prodImgSizePct').value = String(sizePct);
   if ($('prodImgSizePctVal')) $('prodImgSizePctVal').textContent = `${sizePct}%`;
   if ($('prodImgFrameModeSelect')) $('prodImgFrameModeSelect').value = frameMode;
+  if ($('prodImgWrapModeSelect')) $('prodImgWrapModeSelect').value = wrapMode;
   if ($('prodImgBorderWidth')) $('prodImgBorderWidth').value = String(borderWidth);
   if ($('prodImgBorderWidthVal')) $('prodImgBorderWidthVal').textContent = `${borderWidth}px`;
   if ($('prodImgBorderRadius')) $('prodImgBorderRadius').value = String(borderRadius);
@@ -1998,6 +2000,7 @@ function collectFlyerStyleConfigFromDom() {
       posY: Math.max(10, Math.min(88, Number($('prodImgPosY')?.value || 24))),
       sizePct: Math.max(16, Math.min(72, Number($('prodImgSizePct')?.value || 36))),
       frameMode: $('prodImgFrameModeSelect')?.value || 'framed',
+      wrapMode: $('prodImgWrapModeSelect')?.value === 'front' ? 'front' : 'tight',
       borderWidth: Math.max(0, Math.min(24, Number($('prodImgBorderWidth')?.value || 6))),
       borderRadius: Math.max(0, Math.min(50, Number($('prodImgBorderRadius')?.value || 20))),
       borderColor: $('prodImgBorderColor')?.value || '#ffffff'
@@ -2042,19 +2045,20 @@ function updateLivePhotoDragBoxPosition() {
 }
 
 function pushInstantLiveStyleToIframe() {
-  const ifr = $('liveDesignIframe');
-  if (!ifr || !ifr.contentWindow) return;
   const cfg = collectFlyerStyleConfigFromDom();
   updateLivePhotoDragBoxPosition();
-  try {
-    ifr.contentWindow.postMessage({
-      type: 'trimix-live-style',
-      fontScale: cfg.fontScale,
-      logoScale: cfg.logoScale,
-      textSizes: cfg.textSizes,
-      productImageConfig: cfg.productImageConfig
-    }, '*');
-  } catch {}
+  if (typeof updateFsPhotoOverlayBox === 'function') updateFsPhotoOverlayBox();
+  const payload = {
+    type: 'trimix-live-style',
+    fontScale: cfg.fontScale,
+    logoScale: cfg.logoScale,
+    textSizes: cfg.textSizes,
+    productImageConfig: cfg.productImageConfig
+  };
+  [$('liveDesignIframe'), $('fsDesignIframe')].forEach((ifr) => {
+    if (!ifr || !ifr.contentWindow) return;
+    try { ifr.contentWindow.postMessage(payload, '*'); } catch {}
+  });
 }
 
 function buildLiveDesignPreviewUrl() {
@@ -2076,6 +2080,7 @@ function buildLiveDesignPreviewUrl() {
     prodImgY: String(cfg.productImageConfig.posY),
     prodImgSizePct: String(cfg.productImageConfig.sizePct),
     prodImgFrameMode: cfg.productImageConfig.frameMode,
+    prodImgWrapMode: cfg.productImageConfig.wrapMode,
     prodImgBorderWidth: String(cfg.productImageConfig.borderWidth),
     prodImgBorderRadius: String(cfg.productImageConfig.borderRadius),
     prodImgBorderColor: cfg.productImageConfig.borderColor
@@ -2210,6 +2215,10 @@ function persistFlyerStyleConfig(reloadPreview = true) {
 });
 
 $('prodImgFrameModeSelect')?.addEventListener('change', () => {
+  syncProdPhotoControlsUi();
+  persistFlyerStyleConfig(false);
+});
+$('prodImgWrapModeSelect')?.addEventListener('change', () => {
   syncProdPhotoControlsUi();
   persistFlyerStyleConfig(false);
 });
@@ -4475,4 +4484,491 @@ $('btnDlAndroid')?.addEventListener('click', () => {
     await refreshSessionAndBrands().catch(() => {});
     window.history.replaceState({}, '', '/');
   }
+})();
+
+// ===== EDITOR EN PANTALLA COMPLETA CON BARRA FLOTANTE TRANSPARENTE (HISTORIAS 9:16 Y POSTS 1:1) =====
+let fsModalOpen = false;
+let fsActiveTool = '';
+let fsPhotoGrabbed = false;
+let fsDraggingNow = false;
+let fsHoldTimer = null;
+let fsHoldRaf = null;
+let fsHoldStartMs = 0;
+let fsHoldStartPt = null;
+
+function fitFullScreenIframe() {
+  const modal = $('fullScreenDesignModal');
+  const vp = $('fsCanvasViewport');
+  const ifr = $('fsDesignIframe');
+  const stage = $('fsStageArea');
+  if (!modal || !vp || !ifr || !stage || !fsModalOpen) return;
+  const maxW = Math.max(240, stage.clientWidth - 28);
+  const maxH = Math.max(260, stage.clientHeight - 16);
+  const isFeed = liveDesignFormat === 'feed';
+  const aspect = isFeed ? 1 : (9 / 16);
+  let targetH = maxH;
+  let targetW = targetH * aspect;
+  if (targetW > maxW) {
+    targetW = maxW;
+    targetH = targetW / aspect;
+  }
+  vp.style.width = `${Math.round(targetW)}px`;
+  vp.style.height = `${Math.round(targetH)}px`;
+  ifr.style.width = '1080px';
+  ifr.style.height = isFeed ? '1080px' : '1920px';
+  ifr.style.transform = `scale(${targetW / 1080})`;
+  updateFsPhotoOverlayBox();
+}
+
+window.addEventListener('resize', () => {
+  if (fsModalOpen) fitFullScreenIframe();
+});
+
+function updateFsPhotoOverlayBox() {
+  const box = $('fsPhotoBox');
+  const badge = $('fsPhotoBadge');
+  const surf = $('fsDragSurface');
+  const chip = $('fsGrabStatusChip');
+  const relBtn = $('btnFsReleaseGrab');
+  if (!box || !surf) return;
+  const b = getActiveBrandObj();
+  const hasPhoto = (b?.products || []).some((p) => p?.imageUrl);
+  box.style.display = hasPhoto ? 'flex' : 'none';
+  if (chip) {
+    chip.style.display = hasPhoto ? 'inline-flex' : 'none';
+    chip.textContent = fsPhotoGrabbed
+      ? '✥ Foto tomada · Arrastra para mover'
+      : 'Mantén 2s la foto para agarrar y mover';
+    chip.classList.toggle('is-grabbed', fsPhotoGrabbed);
+  }
+  if (relBtn) relBtn.style.display = (hasPhoto && fsPhotoGrabbed) ? 'inline-flex' : 'none';
+  surf.classList.toggle('is-grabbed', fsPhotoGrabbed);
+  box.classList.toggle('is-grabbed', fsPhotoGrabbed);
+  if (!hasPhoto) return;
+  const posX = Math.max(8, Math.min(92, Number($('prodImgPosX')?.value || 50)));
+  const posY = Math.max(10, Math.min(88, Number($('prodImgPosY')?.value || 24)));
+  const sizePct = Math.max(16, Math.min(72, Number($('prodImgSizePct')?.value || 36)));
+  box.style.left = `${posX}%`;
+  box.style.top = `${posY}%`;
+  box.style.width = `${sizePct}%`;
+  box.style.height = liveDesignFormat === 'feed'
+    ? `${sizePct}%`
+    : `${Math.min(48, Math.round(sizePct * (1080 / 1920)))}%`;
+  if (badge) {
+    badge.textContent = fsPhotoGrabbed ? `✥ Tomada (${posX}%, ${posY}%)` : 'Mantén 2s para agarrar';
+  }
+}
+
+function reloadFullScreenIframe() {
+  const ifr = $('fsDesignIframe');
+  if (!ifr || !fsModalOpen) return;
+  const b = getActiveBrandObj();
+  const activeTplId = b?.storyTemplateId && b.storyTemplateId !== 'ai-auto' ? b.storyTemplateId : 'glass-pink';
+  const tplObj = myTemplates.find((x) => x.id === activeTplId);
+  if ($('fsStudioTitle')) $('fsStudioTitle').textContent = tplObj?.name || activeTplId;
+  if ($('btnFsFmtStory')) $('btnFsFmtStory').classList.toggle('active', liveDesignFormat === 'story');
+  if ($('btnFsFmtFeed')) $('btnFsFmtFeed').classList.toggle('active', liveDesignFormat === 'feed');
+  fitFullScreenIframe();
+  ifr.src = buildLiveDesignPreviewUrl();
+}
+
+function openFullScreenDesignEditor() {
+  const modal = $('fullScreenDesignModal');
+  if (!modal) return;
+  fsModalOpen = true;
+  fsPhotoGrabbed = false;
+  fsDraggingNow = false;
+  fsActiveTool = '';
+  modal.style.display = 'flex';
+  document.body.style.overflow = 'hidden';
+  if ($('fsToolDrawer')) $('fsToolDrawer').style.display = 'none';
+  document.querySelectorAll('[data-fs-tool]').forEach((b) => b.classList.remove('active'));
+  reloadFullScreenIframe();
+}
+
+function closeFullScreenDesignEditor() {
+  const modal = $('fullScreenDesignModal');
+  if (!modal) return;
+  cancelFsHold();
+  fsModalOpen = false;
+  fsPhotoGrabbed = false;
+  fsDraggingNow = false;
+  modal.style.display = 'none';
+  document.body.style.overflow = '';
+  scheduleLiveDesignPreviewReload(true);
+}
+
+function cancelFsHold() {
+  if (fsHoldTimer) { clearTimeout(fsHoldTimer); fsHoldTimer = null; }
+  if (fsHoldRaf) { cancelAnimationFrame(fsHoldRaf); fsHoldRaf = null; }
+  if ($('fsHoldRing')) $('fsHoldRing').style.display = 'none';
+}
+
+function renderFsToolDrawer(tool) {
+  const drawer = $('fsToolDrawer');
+  if (!drawer) return;
+  if (!tool) {
+    drawer.style.display = 'none';
+    drawer.innerHTML = '';
+    return;
+  }
+  const cfg = collectFlyerStyleConfigFromDom();
+  const b = getActiveBrandObj();
+  const activeTplId = b?.storyTemplateId && b.storyTemplateId !== 'ai-auto' ? b.storyTemplateId : 'glass-pink';
+  const tplObj = myTemplates.find((x) => x.id === activeTplId);
+  const slots = Array.isArray(tplObj?.textSlots) && tplObj.textSlots.length ? tplObj.textSlots : ALL_TEXT_SLOTS_FALLBACK;
+
+  let bodyHtml = '';
+  if (tool === 'photo') {
+    const pic = cfg.productImageConfig;
+    bodyHtml = `
+      <div class="fs-drawer-head">
+        <strong>Foto de producto (mantén 2s para mover)</strong>
+        <button type="button" class="fs-drawer-close" data-fs-close-drawer>Ocultar</button>
+      </div>
+      <div class="fs-drawer-grid">
+        <div>
+          <label>Tamaño de imagen: <span id="fsLblSize">${pic.sizePct}%</span></label>
+          <input type="range" min="16" max="72" step="1" value="${pic.sizePct}" id="fsRngSize" />
+        </div>
+        <div>
+          <label>Ajuste con el contenido</label>
+          <select id="fsSelWrap">
+            <option value="tight" ${pic.wrapMode !== 'front' ? 'selected' : ''}>Ajuste estrecho (pegado a la imagen)</option>
+            <option value="front" ${pic.wrapMode === 'front' ? 'selected' : ''}>Al frente (delante de elementos)</option>
+          </select>
+        </div>
+        <div>
+          <label>Marco de la imagen</label>
+          <select id="fsSelFrame">
+            <option value="framed" ${pic.frameMode === 'framed' ? 'selected' : ''}>Con marco (grosor ajustable)</option>
+            <option value="feathered" ${pic.frameMode === 'feathered' ? 'selected' : ''}>Sin marco (borde difuminado)</option>
+            <option value="none" ${pic.frameMode === 'none' ? 'selected' : ''}>Sin marco (eliminación completa)</option>
+          </select>
+        </div>
+        ${pic.frameMode === 'framed' ? `
+          <div>
+            <label>Grosor del borde: <span id="fsLblBw">${pic.borderWidth}px</span></label>
+            <input type="range" min="0" max="24" step="1" value="${pic.borderWidth}" id="fsRngBw" />
+          </div>
+          <div>
+            <label>Color del borde</label>
+            <input type="color" value="${escHtml(pic.borderColor || '#ffffff')}" id="fsColBorder" style="height:34px;width:64px;padding:2px;" />
+          </div>
+        ` : ''}
+        ${pic.frameMode !== 'feathered' ? `
+          <div>
+            <label>Esquinas redondeadas: <span id="fsLblBr">${pic.borderRadius}%</span></label>
+            <input type="range" min="0" max="50" step="2" value="${pic.borderRadius}" id="fsRngBr" />
+          </div>
+        ` : ''}
+      </div>
+    `;
+  } else if (tool === 'text') {
+    bodyHtml = `
+      <div class="fs-drawer-head">
+        <strong>Tamaños de textos (${slots.length} bloques)</strong>
+        <button type="button" class="fs-drawer-close" data-fs-close-drawer>Ocultar</button>
+      </div>
+      <div class="fs-drawer-grid">
+        <div>
+          <label>Escala general: <span id="fsLblFont">${Math.round(cfg.fontScale * 100)}%</span></label>
+          <input type="range" min="65" max="165" step="5" value="${Math.round(cfg.fontScale * 100)}" id="fsRngFont" />
+        </div>
+        ${slots.map((s) => {
+          const pct = Math.round((Number(cfg.textSizes?.[s.id]) || 1.0) * 100);
+          return `<div>
+            <label>${escHtml(s.label)}: <span id="fsLblSlot_${escHtml(s.id)}">${pct}%</span></label>
+            <input type="range" min="55" max="185" step="5" value="${pct}" data-fs-slot="${escHtml(s.id)}" />
+          </div>`;
+        }).join('')}
+      </div>
+    `;
+  } else if (tool === 'colors') {
+    const cv = cfg.colorVariation;
+    bodyHtml = `
+      <div class="fs-drawer-head">
+        <strong>Paletas y degradados en tiempo real</strong>
+        <button type="button" class="fs-drawer-close" data-fs-close-drawer>Ocultar</button>
+      </div>
+      <div class="fs-drawer-grid">
+        <div>
+          <label>Modo de color</label>
+          <select id="fsSelColMode">
+            <option value="original" ${cv.mode !== 'random' ? 'selected' : ''}>Colores originales</option>
+            <option value="random" ${cv.mode === 'random' ? 'selected' : ''}>48 paletas aleatorias Pro</option>
+          </select>
+        </div>
+        <div>
+          <label>Acabado</label>
+          <select id="fsSelColFill">
+            <option value="gradient" ${cv.fillMode === 'gradient' ? 'selected' : ''}>Degradado: color a otro color</option>
+            <option value="gradient_transparent" ${cv.fillMode === 'gradient_transparent' ? 'selected' : ''}>Degradado: color a transparente</option>
+            <option value="solid" ${cv.fillMode === 'solid' ? 'selected' : ''}>Color fijo uniforme</option>
+          </select>
+        </div>
+        ${cv.mode === 'random' ? `
+          <div style="display:flex;align-items:flex-end;">
+            <button type="button" id="fsBtnNextPal" class="fs-release-btn" style="background:#ec4899;width:100%;">✦ Probar otra paleta aleatoria</button>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  } else if (tool === 'logo') {
+    bodyHtml = `
+      <div class="fs-drawer-head">
+        <strong>Logo en el flyer</strong>
+        <button type="button" class="fs-drawer-close" data-fs-close-drawer>Ocultar</button>
+      </div>
+      <div class="fs-drawer-grid">
+        <div>
+          <label>Versión del logo</label>
+          <select id="fsSelLogoVar">
+            <option value="auto" ${cfg.logoVariant === 'auto' ? 'selected' : ''}>Automático (Light / Dark)</option>
+            <option value="light" ${cfg.logoVariant === 'light' ? 'selected' : ''}>Siempre Logo Light</option>
+            <option value="dark" ${cfg.logoVariant === 'dark' ? 'selected' : ''}>Siempre Logo Dark</option>
+            <option value="none" ${cfg.logoVariant === 'none' ? 'selected' : ''}>Sin logo</option>
+          </select>
+        </div>
+        <div>
+          <label>Tamaño del logo: <span id="fsLblLogo">${Math.round(cfg.logoScale * 100)}%</span></label>
+          <input type="range" min="60" max="180" step="5" value="${Math.round(cfg.logoScale * 100)}" id="fsRngLogo" />
+        </div>
+      </div>
+    `;
+  } else if (tool === 'template') {
+    bodyHtml = `
+      <div class="fs-drawer-head">
+        <strong>Cambiar plantilla en vivo</strong>
+        <button type="button" class="fs-drawer-close" data-fs-close-drawer>Ocultar</button>
+      </div>
+      <select id="fsSelTpl">
+        ${myTemplates.map((t) => `<option value="${escHtml(t.id)}" ${t.id === activeTplId ? 'selected' : ''}>${escHtml(t.name)} (${escHtml(t.badge || 'PRO')})</option>`).join('')}
+      </select>
+    `;
+  }
+
+  drawer.innerHTML = bodyHtml;
+  drawer.style.display = 'block';
+
+  drawer.querySelector('[data-fs-close-drawer]')?.addEventListener('click', () => {
+    fsActiveTool = '';
+    document.querySelectorAll('[data-fs-tool]').forEach((b) => b.classList.remove('active'));
+    renderFsToolDrawer('');
+  });
+
+  // Bindings instantáneos sincronizados con los controles principales
+  $('fsRngSize')?.addEventListener('input', (e) => {
+    if ($('prodImgSizePct')) $('prodImgSizePct').value = e.target.value;
+    if ($('prodImgSizePctVal')) $('prodImgSizePctVal').textContent = `${e.target.value}%`;
+    if ($('fsLblSize')) $('fsLblSize').textContent = `${e.target.value}%`;
+    pushInstantLiveStyleToIframe();
+  });
+  $('fsRngSize')?.addEventListener('change', () => persistFlyerStyleConfig(false));
+
+  $('fsSelWrap')?.addEventListener('change', (e) => {
+    if ($('prodImgWrapModeSelect')) $('prodImgWrapModeSelect').value = e.target.value;
+    persistFlyerStyleConfig(false);
+  });
+  $('fsSelFrame')?.addEventListener('change', (e) => {
+    if ($('prodImgFrameModeSelect')) $('prodImgFrameModeSelect').value = e.target.value;
+    syncProdPhotoControlsUi();
+    persistFlyerStyleConfig(false);
+    renderFsToolDrawer('photo');
+  });
+  $('fsRngBw')?.addEventListener('input', (e) => {
+    if ($('prodImgBorderWidth')) $('prodImgBorderWidth').value = e.target.value;
+    if ($('prodImgBorderWidthVal')) $('prodImgBorderWidthVal').textContent = `${e.target.value}px`;
+    if ($('fsLblBw')) $('fsLblBw').textContent = `${e.target.value}px`;
+    pushInstantLiveStyleToIframe();
+  });
+  $('fsRngBw')?.addEventListener('change', () => persistFlyerStyleConfig(false));
+  $('fsColBorder')?.addEventListener('input', (e) => {
+    if ($('prodImgBorderColor')) $('prodImgBorderColor').value = e.target.value;
+    pushInstantLiveStyleToIframe();
+  });
+  $('fsColBorder')?.addEventListener('change', () => persistFlyerStyleConfig(false));
+  $('fsRngBr')?.addEventListener('input', (e) => {
+    if ($('prodImgBorderRadius')) $('prodImgBorderRadius').value = e.target.value;
+    if ($('prodImgBorderRadiusVal')) $('prodImgBorderRadiusVal').textContent = `${e.target.value}%`;
+    if ($('fsLblBr')) $('fsLblBr').textContent = `${e.target.value}%`;
+    pushInstantLiveStyleToIframe();
+  });
+  $('fsRngBr')?.addEventListener('change', () => persistFlyerStyleConfig(false));
+
+  $('fsRngFont')?.addEventListener('input', (e) => {
+    if ($('flyerFontScale')) $('flyerFontScale').value = e.target.value;
+    if ($('flyerFontScaleVal')) $('flyerFontScaleVal').textContent = `${e.target.value}%`;
+    if ($('fsLblFont')) $('fsLblFont').textContent = `${e.target.value}%`;
+    pushInstantLiveStyleToIframe();
+  });
+  $('fsRngFont')?.addEventListener('change', () => persistFlyerStyleConfig(false));
+
+  drawer.querySelectorAll('[data-fs-slot]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const sid = inp.dataset.fsSlot;
+      if ($(`slotSlider_${sid}`)) $(`slotSlider_${sid}`).value = inp.value;
+      if ($(`slotVal_${sid}`)) $(`slotVal_${sid}`).textContent = `${inp.value}%`;
+      if ($(`fsLblSlot_${sid}`)) $(`fsLblSlot_${sid}`).textContent = `${inp.value}%`;
+      pushInstantLiveStyleToIframe();
+    });
+    inp.addEventListener('change', () => persistFlyerStyleConfig(false));
+  });
+
+  $('fsSelColMode')?.addEventListener('change', (e) => {
+    if ($('colorVariationModeSelect')) $('colorVariationModeSelect').value = e.target.value;
+    persistFlyerStyleConfig(true);
+    reloadFullScreenIframe();
+    renderFsToolDrawer('colors');
+  });
+  $('fsSelColFill')?.addEventListener('change', (e) => {
+    if ($('colorVariationFillSelect')) $('colorVariationFillSelect').value = e.target.value;
+    persistFlyerStyleConfig(true);
+    reloadFullScreenIframe();
+  });
+  $('fsBtnNextPal')?.addEventListener('click', () => {
+    liveDesignSeedSalt += 1;
+    reloadFullScreenIframe();
+  });
+
+  $('fsSelLogoVar')?.addEventListener('change', (e) => {
+    if ($('flyerLogoVariant')) $('flyerLogoVariant').value = e.target.value;
+    persistFlyerStyleConfig(true);
+    reloadFullScreenIframe();
+  });
+  $('fsRngLogo')?.addEventListener('input', (e) => {
+    if ($('flyerLogoScale')) $('flyerLogoScale').value = e.target.value;
+    if ($('flyerLogoScaleVal')) $('flyerLogoScaleVal').textContent = `${e.target.value}%`;
+    if ($('fsLblLogo')) $('fsLblLogo').textContent = `${e.target.value}%`;
+    pushInstantLiveStyleToIframe();
+  });
+  $('fsRngLogo')?.addEventListener('change', () => persistFlyerStyleConfig(false));
+
+  $('fsSelTpl')?.addEventListener('change', async (e) => {
+    const nextTpl = e.target.value;
+    if (!nextTpl || !activeBrandId) return;
+    const idx = brands.findIndex((x) => x.id === activeBrandId);
+    if (idx >= 0) brands[idx] = { ...brands[idx], storyTemplateId: nextTpl, feedTemplateId: nextTpl };
+    await api('/api/brands', {
+      method: 'POST',
+      body: JSON.stringify({ id: activeBrandId, storyTemplateId: nextTpl, feedTemplateId: nextTpl })
+    }).catch(() => {});
+    renderDynamicTextSlotsForActiveTemplate(nextTpl, brands[idx]?.flyerStyleConfig?.textSizes || {});
+    reloadFullScreenIframe();
+  });
+}
+
+$('btnOpenFullScreenEditor')?.addEventListener('click', openFullScreenDesignEditor);
+$('liveDesignViewport')?.addEventListener('click', (ev) => {
+  if (photoDragModeActive) return;
+  openFullScreenDesignEditor();
+});
+$('btnCloseFullScreenEditor')?.addEventListener('click', closeFullScreenDesignEditor);
+
+document.querySelectorAll('[data-fs-fmt]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    liveDesignFormat = btn.dataset.fsFmt === 'feed' ? 'feed' : 'story';
+    if ($('btnLiveFmtStory')) $('btnLiveFmtStory').classList.toggle('active', liveDesignFormat === 'story');
+    if ($('btnLiveFmtFeed')) $('btnLiveFmtFeed').classList.toggle('active', liveDesignFormat === 'feed');
+    reloadFullScreenIframe();
+  });
+});
+
+document.querySelectorAll('[data-fs-tool]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const tool = btn.dataset.fsTool || '';
+    fsActiveTool = fsActiveTool === tool ? '' : tool;
+    document.querySelectorAll('[data-fs-tool]').forEach((b) => b.classList.toggle('active', b.dataset.fsTool === fsActiveTool));
+    renderFsToolDrawer(fsActiveTool);
+  });
+});
+
+$('btnFsReleaseGrab')?.addEventListener('click', () => {
+  fsPhotoGrabbed = false;
+  fsDraggingNow = false;
+  updateFsPhotoOverlayBox();
+  persistFlyerStyleConfig(false);
+});
+
+// Mantener presionado 2 segundos sobre la imagen -> queda tomada para arrastrar libremente
+(function initFsTwoSecondGrabDrag() {
+  const surf = $('fsDragSurface');
+  const ring = $('fsHoldRing');
+  const ringProg = $('fsHoldRingProg');
+  if (!surf) return;
+
+  const movePhotoToPointer = (ev) => {
+    const rect = surf.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const xPct = Math.max(8, Math.min(92, Math.round(((ev.clientX - rect.left) / rect.width) * 100)));
+    const yPct = Math.max(10, Math.min(88, Math.round(((ev.clientY - rect.top) / rect.height) * 100)));
+    if ($('prodImgPosX')) $('prodImgPosX').value = String(xPct);
+    if ($('prodImgPosXVal')) $('prodImgPosXVal').textContent = `${xPct}%`;
+    if ($('prodImgPosY')) $('prodImgPosY').value = String(yPct);
+    if ($('prodImgPosYVal')) $('prodImgPosYVal').textContent = `${yPct}%`;
+    pushInstantLiveStyleToIframe();
+  };
+
+  const animateRing = () => {
+    const elapsed = performance.now() - fsHoldStartMs;
+    const pct = Math.min(1, elapsed / 2000);
+    if (ringProg) ringProg.style.strokeDashoffset = String(113.1 * (1 - pct));
+    if (pct < 1 && fsHoldTimer) {
+      fsHoldRaf = requestAnimationFrame(animateRing);
+    }
+  };
+
+  surf.addEventListener('pointerdown', (ev) => {
+    const b = getActiveBrandObj();
+    const hasPhoto = (b?.products || []).some((p) => p?.imageUrl);
+    if (!hasPhoto) return;
+
+    if (fsPhotoGrabbed) {
+      fsDraggingNow = true;
+      surf.setPointerCapture?.(ev.pointerId);
+      movePhotoToPointer(ev);
+      return;
+    }
+
+    const rect = surf.getBoundingClientRect();
+    fsHoldStartPt = { x: ev.clientX, y: ev.clientY };
+    fsHoldStartMs = performance.now();
+    if (ring) {
+      ring.style.left = `${ev.clientX - rect.left}px`;
+      ring.style.top = `${ev.clientY - rect.top}px`;
+      ring.style.display = 'block';
+    }
+    if (ringProg) ringProg.style.strokeDashoffset = '113.1';
+    surf.setPointerCapture?.(ev.pointerId);
+
+    fsHoldTimer = setTimeout(() => {
+      fsHoldTimer = null;
+      if (ring) ring.style.display = 'none';
+      fsPhotoGrabbed = true;
+      fsDraggingNow = true;
+      updateFsPhotoOverlayBox();
+    }, 2000);
+    fsHoldRaf = requestAnimationFrame(animateRing);
+  });
+
+  surf.addEventListener('pointermove', (ev) => {
+    if (fsPhotoGrabbed && fsDraggingNow) {
+      movePhotoToPointer(ev);
+      return;
+    }
+    if (fsHoldTimer && fsHoldStartPt) {
+      const dist = Math.hypot(ev.clientX - fsHoldStartPt.x, ev.clientY - fsHoldStartPt.y);
+      if (dist > 26) cancelFsHold();
+    }
+  });
+
+  const endPointer = () => {
+    cancelFsHold();
+    if (fsDraggingNow) {
+      fsDraggingNow = false;
+      persistFlyerStyleConfig(false);
+    }
+  };
+  surf.addEventListener('pointerup', endPointer);
+  surf.addEventListener('pointercancel', endPointer);
 })();

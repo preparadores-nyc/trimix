@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/trimix_api.dart';
 import '../widgets/trimix_ui.dart';
+import 'fullscreen_flyer_editor.dart';
 
 class StepStyleView extends StatefulWidget {
   final TrimixApiClient api;
@@ -79,6 +80,7 @@ class _StepStyleViewState extends State<StepStyleView> {
   int _prodImgY = 24;
   int _prodImgSizePct = 36;
   String _prodImgFrameMode = 'framed';
+  String _prodImgWrapMode = 'tight';
   int _prodImgBorderWidth = 6;
   int _prodImgBorderRadius = 20;
   String _prodImgBorderColor = '#ffffff';
@@ -194,6 +196,7 @@ class _StepStyleViewState extends State<StepStyleView> {
     _prodImgSizePct = ((pic['sizePct'] is num) ? (pic['sizePct'] as num).round() : 36).clamp(16, 72);
     final rawFm = (pic['frameMode'] ?? '').toString();
     _prodImgFrameMode = const ['framed', 'feathered', 'none'].contains(rawFm) ? rawFm : 'framed';
+    _prodImgWrapMode = (pic['wrapMode'] ?? '').toString() == 'front' ? 'front' : 'tight';
     _prodImgBorderWidth = ((pic['borderWidth'] is num) ? (pic['borderWidth'] as num).round() : 6).clamp(0, 24);
     _prodImgBorderRadius = ((pic['borderRadius'] is num) ? (pic['borderRadius'] as num).round() : 20).clamp(0, 50);
     final rawBc = (pic['borderColor'] ?? '#ffffff').toString();
@@ -318,6 +321,7 @@ class _StepStyleViewState extends State<StepStyleView> {
         prodImgY: _prodImgY,
         prodImgSizePct: _prodImgSizePct,
         prodImgFrameMode: _prodImgFrameMode,
+        prodImgWrapMode: _prodImgWrapMode,
         prodImgBorderWidth: _prodImgBorderWidth,
         prodImgBorderRadius: _prodImgBorderRadius,
         prodImgBorderColor: _prodImgBorderColor,
@@ -364,6 +368,7 @@ class _StepStyleViewState extends State<StepStyleView> {
             'posY': _prodImgY,
             'sizePct': _prodImgSizePct,
             'frameMode': _prodImgFrameMode,
+            'wrapMode': _prodImgWrapMode,
             'borderWidth': _prodImgBorderWidth,
             'borderRadius': _prodImgBorderRadius,
             'borderColor': _prodImgBorderColor,
@@ -565,35 +570,62 @@ class _StepStyleViewState extends State<StepStyleView> {
     }
   }
 
-  void _openFullLivePreview() {
-    if (_livePreviewUrl.isEmpty) return;
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: Colors.black,
-        insetPadding: const EdgeInsets.all(14),
-        child: Stack(
-          children: [
-            InteractiveViewer(
-              minScale: 1.0,
-              maxScale: 3.5,
-              child: Center(
-                child: Image.network(_livePreviewUrl, fit: BoxFit.contain),
-              ),
-            ),
-            Positioned(
-              top: 8,
-              right: 8,
-              child: IconButton.filled(
-                style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
-                onPressed: () => Navigator.pop(ctx),
-                icon: const Icon(Icons.close_rounded),
-              ),
-            ),
-          ],
+  Future<void> _openFullLivePreview() async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    final res = await Navigator.of(context).push<FullscreenFlyerEditorResult>(
+      MaterialPageRoute<FullscreenFlyerEditorResult>(
+        fullscreenDialog: true,
+        builder: (_) => FullscreenFlyerEditor(
+          api: widget.api,
+          activeBrand: b,
+          templates: widget.templates,
+          textSlots: _activeTemplateTextSlots,
+          initialFormat: _liveFormat,
+          initialTemplateId: _activeTplId,
+          logoVariant: _logoVariant,
+          logoScale: _logoScale,
+          fontScale: _fontScale,
+          textSizes: _textSizes,
+          colorMode: _colorVarMode,
+          colorFreq: _colorVarFreq,
+          colorFill: _colorVarFill,
+          gradientColors: _resolvedFlyerGradColors,
+          seedSalt: _liveSeedSalt,
+          prodImgX: _prodImgX,
+          prodImgY: _prodImgY,
+          prodImgSizePct: _prodImgSizePct,
+          prodImgFrameMode: _prodImgFrameMode,
+          prodImgWrapMode: _prodImgWrapMode,
+          prodImgBorderWidth: _prodImgBorderWidth,
+          prodImgBorderRadius: _prodImgBorderRadius,
+          prodImgBorderColor: _prodImgBorderColor,
+          onRefreshBrand: widget.onRefresh,
         ),
       ),
     );
+    if (res != null && mounted) {
+      setState(() {
+        _liveFormat = res.format;
+        _logoVariant = res.logoVariant;
+        _logoScale = res.logoScale;
+        _fontScale = res.fontScale;
+        _textSizes = Map<String, double>.from(res.textSizes);
+        _colorVarMode = res.colorMode;
+        _colorVarFreq = res.colorFreq;
+        _colorVarFill = res.colorFill;
+        _liveSeedSalt = res.seedSalt;
+        _prodImgX = res.prodImgX;
+        _prodImgY = res.prodImgY;
+        _prodImgSizePct = res.prodImgSizePct;
+        _prodImgFrameMode = res.prodImgFrameMode;
+        _prodImgWrapMode = res.prodImgWrapMode;
+        _prodImgBorderWidth = res.prodImgBorderWidth;
+        _prodImgBorderRadius = res.prodImgBorderRadius;
+        _prodImgBorderColor = res.prodImgBorderColor;
+      });
+      _scheduleLivePreviewUpdate(immediate: true, overrideTplId: res.templateId);
+    }
   }
 
   Widget _buildLivePreviewCard() {
@@ -803,9 +835,9 @@ class _StepStyleViewState extends State<StepStyleView> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(_dragPhotoMode ? CupertinoIcons.move : CupertinoIcons.zoom_in, size: 12, color: Colors.white),
+                                Icon(_dragPhotoMode ? CupertinoIcons.move : CupertinoIcons.fullscreen, size: 12, color: Colors.white),
                                 const SizedBox(width: 4),
-                                Text(_dragPhotoMode ? 'Arrastra' : 'Ampliar', style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w500)),
+                                Text(_dragPhotoMode ? 'Arrastra' : 'Editar pantalla completa', style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600)),
                               ],
                             ),
                           ),
@@ -1424,6 +1456,22 @@ class _StepStyleViewState extends State<StepStyleView> {
                 onChanged: (v) {
                   if (v != null) {
                     setState(() => _prodImgFrameMode = v);
+                    _saveFlyerStyleConfig();
+                  }
+                },
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: _prodImgWrapMode,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Ajuste con el contenido'),
+                items: const [
+                  DropdownMenuItem(value: 'tight', child: Text('Ajuste estrecho (contenido pegado a la imagen)')),
+                  DropdownMenuItem(value: 'front', child: Text('Al frente (delante de los elementos)')),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() => _prodImgWrapMode = v);
                     _saveFlyerStyleConfig();
                   }
                 },

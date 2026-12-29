@@ -104,6 +104,7 @@ const {
 } = require('./creative/templateTextSlots');
 const {
   PRODUCT_IMAGE_FRAME_MODES,
+  PRODUCT_IMAGE_WRAP_MODES,
   PRODUCT_IMAGE_SIZE_OPTIONS,
   PRODUCT_IMAGE_POSITION_OPTIONS,
   PRODUCT_IMAGE_FRAME_OPTIONS,
@@ -154,7 +155,7 @@ function readMobileAppVersion() {
       if (m) return m[1].trim();
     }
   } catch {}
-  return '3.9.2';
+  return '3.10.0';
 }
 const MOBILE_APP_VERSION = readMobileAppVersion();
 
@@ -935,6 +936,7 @@ async function buildLivePreviewHtmlForRequest(req, tpl) {
   if (req.query.prodImgY !== undefined && Number.isFinite(Number(req.query.prodImgY))) fsc.productImageConfig.posY = Number(req.query.prodImgY);
   if (req.query.prodImgSizePct !== undefined && Number.isFinite(Number(req.query.prodImgSizePct))) fsc.productImageConfig.sizePct = Number(req.query.prodImgSizePct);
   if (req.query.prodImgFrameMode) fsc.productImageConfig.frameMode = String(req.query.prodImgFrameMode);
+  if (req.query.prodImgWrapMode) fsc.productImageConfig.wrapMode = String(req.query.prodImgWrapMode);
   if (req.query.prodImgBorderWidth !== undefined && Number.isFinite(Number(req.query.prodImgBorderWidth))) fsc.productImageConfig.borderWidth = Number(req.query.prodImgBorderWidth);
   if (req.query.prodImgBorderRadius !== undefined && Number.isFinite(Number(req.query.prodImgBorderRadius))) fsc.productImageConfig.borderRadius = Number(req.query.prodImgBorderRadius);
   if (req.query.prodImgBorderColor) fsc.productImageConfig.borderColor = String(req.query.prodImgBorderColor);
@@ -1843,6 +1845,7 @@ app.get('/api/flyer-customization-options', (_req, res) => {
     productImagePositions: PRODUCT_IMAGE_POSITION_OPTIONS,
     productImageFrames: PRODUCT_IMAGE_FRAME_MODES,
     productImageFrameModes: PRODUCT_IMAGE_FRAME_MODES,
+    productImageWrapModes: PRODUCT_IMAGE_WRAP_MODES,
     colorVariationModes: COLOR_VARIATION_MODES,
     colorVariationFrequencies: COLOR_VARIATION_FREQUENCIES,
     colorFillModes: COLOR_FILL_MODES,

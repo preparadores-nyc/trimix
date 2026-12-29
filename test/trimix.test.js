@@ -2585,9 +2585,11 @@ test('v3.9.0: manual product photo positioning + auto reflow + framed/feathered/
     template: TEMPLATES[0],
     format: 'story',
     productImageDataUri: sampleImg,
-    productImageConfig: { posX: 25, posY: 60, sizePct: 32, frameMode: 'none' }
+    productImageConfig: { posX: 25, posY: 60, sizePct: 32, frameMode: 'none', wrapMode: 'front' }
   });
   assert.ok(htmlNone.includes('border:none;padding:0;background:transparent;box-shadow:none'));
+  assert.ok(htmlNone.includes('data-wrap-mode="front"'));
+  assert.ok(htmlFramed.includes('data-wrap-mode="tight"'));
 
   // 4) Full HTTP flow: upload product photo -> auto-saved in account Media Library -> create folder -> move image -> remove from product (stays in library!) -> re-assign from library -> delete folder & image
   const server = http.createServer(app);
