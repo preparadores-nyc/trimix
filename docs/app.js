@@ -2796,6 +2796,20 @@ function renderReelCustomizer(b) {
     $('reelColorBadge').className = `badge ${(rRand || rcv.fillMode === 'solid' || rGrad.length >= 2) ? 'ok' : ''}`;
   }
 
+  const activeStyleObj = reelStyleOptions.find((x) => x.id === activeStyle);
+  if ($('reelStyleSelectedDesc')) {
+    $('reelStyleSelectedDesc').textContent = rotEnabled
+      ? 'Reel Rotativo activo: selecciona abajo qué estilos quieres rotar cada día.'
+      : (activeStyleObj?.desc || '');
+  }
+
+  // Mostrar la grilla de tarjetas SOLO cuando Reel Rotativo está activado (evita duplicar el dropdown de estilos)
+  grid.style.display = rotEnabled ? 'grid' : 'none';
+  if (!rotEnabled) {
+    grid.innerHTML = '';
+    return;
+  }
+
   grid.innerHTML = reelStyleOptions.map((opt) => {
     const isSel = !rotEnabled && opt.id === activeStyle;
     const inRot = rotEnabled && rotSet.has(opt.id);

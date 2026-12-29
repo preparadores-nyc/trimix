@@ -708,52 +708,6 @@ class _StepPublishViewState extends State<StepPublishView> {
           ),
         ),
 
-        if (widget.workingCalendarDay != null) ...[
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: TrimixColors.pink.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: TrimixColors.pink.withValues(alpha: 0.4)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Trabajando fecha: ${widget.workingCalendarDay!['label'] ?? widget.workingCalendarDay!['dateKey']}',
-                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: TrimixColors.pinkDeep),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Guarda los cambios realizados en este día o descártalos para volver.',
-                  style: TextStyle(fontSize: 12, color: TrimixColors.inkSoft),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: TrimixColors.ok),
-                        onPressed: widget.onSaveFinalWorkingDay == null
-                            ? null
-                            : () => widget.onSaveFinalWorkingDay!(),
-                        icon: const Icon(CupertinoIcons.checkmark_alt_circle_fill, size: 16),
-                        label: const Text('Guardar día', style: TextStyle(fontSize: 12.2)),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton(
-                      onPressed: widget.onExitWorkingDay,
-                      child: const Text('Descartar', style: TextStyle(fontSize: 12, color: TrimixColors.danger)),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-
         const SizedBox(height: 14),
 
         Row(

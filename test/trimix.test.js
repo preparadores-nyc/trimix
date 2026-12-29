@@ -1190,8 +1190,10 @@ test('Mutually exclusive topic modes (auto / custom all_days / custom per_day), 
   assert.equal(indexHtml.includes('id="visualProgressCard"'), true, 'UI must render visualProgressCard');
   assert.equal(indexHtml.includes('id="mediaLightboxModal"'), true, 'UI must include interactive lightbox modal');
   assert.equal(indexHtml.includes('id="btnStartSchedule"'), true, 'UI must offer Start Daily Schedule button at the end');
-  assert.equal(indexHtml.includes('id="btnPublishFinal"'), true, 'UI must offer Publish Now button at the end');
-  assert.equal(indexHtml.includes('id="reelStylesGrid"'), true, 'UI must include independent Reel styles selector');
+  assert.equal(indexHtml.includes('id="btnPublish"'), true, 'UI must offer single Publish Now button');
+  assert.equal(indexHtml.includes('id="btnPublishFinal"'), false, 'Duplicate bottom Publish button must be removed');
+  assert.equal(indexHtml.includes('id="btnSaveReelConfig"'), false, 'Duplicate Save Reel Config button must be removed');
+  assert.equal(indexHtml.includes('id="reelStylesGrid"'), true, 'UI must include Reel styles grid for rotation mode');
   assert.equal(indexHtml.includes('id="reelCustomPrompt"'), true, 'UI must include custom Reel prompt textarea');
   assert.equal(indexHtml.includes('id="sumReelStyleName"'), true, 'UI Paso 5 summary must show active Reel style');
   assert.equal(indexHtml.includes('id="btnTplPrev"'), true, 'UI must include horizontal carousel Prev button');
@@ -3480,7 +3482,7 @@ test('v3.18.0: Multi-turn Chat Bot memory (no re-greeting, context follow-ups, r
     assert.ok(appJs.includes('enterWorkingCalendarDay') && appJs.includes('saveFinalConfigForWorkingDay'), 'Web JS must manage specific day vs general mode');
     assert.ok(mainDart.includes('_workingCalendarDay') && mainDart.includes('_buildWorkingScopeBanner'), 'Flutter main shell must show persistent working day vs general scope banner');
     assert.ok(cbDart.includes('Nueva conversación') && cbDart.includes('_resetConversation'), 'Flutter ChatbotView must support resetting multi-turn conversation');
-    assert.ok(/version:\s*3\.(18|19|20)\.\d+\+\d+/.test(pubspec), 'Flutter pubspec must be bumped to >= 3.18.0');
+    assert.ok(/version:\s*3\.(18|19|20|21)\.\d+\+\d+/.test(pubspec), 'Flutter pubspec must be bumped to >= 3.18.0');
   } finally {
     if (prevGem !== undefined) process.env.GEMINI_API_KEY = prevGem;
     if (prevGroq !== undefined) process.env.GROQ_API_KEY = prevGroq;
@@ -3620,9 +3622,10 @@ test('v3.19.0: Day-only scope banner (Save/Discard), 10s custom Reel video, Per-
     assert.equal(mainDart.includes('Modo General · Día actual'), false, 'Flutter must not show Modo General banner');
     assert.ok(mainDart.includes('1 · ESTUDIO DE DISEÑO') && mainDart.includes('2 · CHAT BOT IA') && mainDart.includes('3 · ANUNCIOS META'), 'Flutter Drawer must organize 3 major services');
     assert.ok(adsDart.includes('Desconectar administrador de anuncios') && adsDart.includes('_editAd'), 'Flutter AdsView must support editing ads and disconnecting at bottom');
-    assert.ok(pubspec.includes('version: 3.20.0+31'), 'Flutter pubspec must be 3.20.0+31');
+    assert.ok(pubspec.includes('version: 3.21.0+32'), 'Flutter pubspec must be 3.21.0+32');
     const styleDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'screens', 'step_style_view.dart'), 'utf8');
     assert.equal(styleDart.includes('_buildSocialCaptionBody'), false, 'Flutter StepStyleView must remove redundant standalone Descripción para redes panel');
+    assert.equal(styleDart.includes('Guardar ajustes de Reel'), false, 'Flutter StepStyleView must remove redundant Save Reel button');
     assert.ok(styleDart.includes("'id': 'caption'"), 'Flutter StepStyleView copy editor must retain Descripción tab');
   } finally {
     deleteUserAccount(ownerId);

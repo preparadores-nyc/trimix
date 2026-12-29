@@ -2205,28 +2205,39 @@ class _StepStyleViewState extends State<StepStyleView> {
                     if (v != null) _saveReelConfig(v);
                   },
           ),
+          Builder(builder: (_) {
+            final cur = widget.reelStyles.firstWhere(
+              (s) => s['id'].toString() == _reelStyle,
+              orElse: () => widget.reelStyles.first,
+            );
+            final desc = (cur['desc'] ?? '').toString();
+            if (desc.isEmpty) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(desc, style: const TextStyle(fontSize: 12, color: TrimixColors.muted, height: 1.35)),
+            );
+          }),
           const SizedBox(height: 12),
         ],
 
-        SizedBox(
-          height: 130,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            physics: const BouncingScrollPhysics(),
-            itemCount: widget.reelStyles.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 10),
-            itemBuilder: (_, idx) {
-              final st = widget.reelStyles[idx];
-              final id = st['id'].toString();
-              final isSel = !_reelRotEnabled && id == _reelStyle;
-              final inRot = _reelRotEnabled && _reelRotStyles.contains(id);
-              final isOn = isSel || inRot;
-              final accentColor = inRot ? const Color(0xFF7C3AED) : TrimixColors.pink;
-              return GestureDetector(
-                onTap: _busy
-                    ? null
-                    : () {
-                        if (_reelRotEnabled) {
+        // Mostrar tarjetas horizontales de selección múltiple SOLO cuando Reel Rotativo está activo (evita duplicar el dropdown)
+        if (_reelRotEnabled) ...[
+          SizedBox(
+            height: 130,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: widget.reelStyles.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              itemBuilder: (_, idx) {
+                final st = widget.reelStyles[idx];
+                final id = st['id'].toString();
+                final inRot = _reelRotStyles.contains(id);
+                const accentColor = Color(0xFF7C3AED);
+                return GestureDetector(
+                  onTap: _busy
+                      ? null
+                      : () {
                           final next = List<String>.from(_reelRotStyles);
                           if (next.contains(id)) {
                             next.remove(id);
@@ -2234,61 +2245,56 @@ class _StepStyleViewState extends State<StepStyleView> {
                             next.add(id);
                           }
                           _saveReelConfig(null, true, next);
-                        } else {
-                          _saveReelConfig(id);
-                        }
-                      },
-                child: Container(
-                  width: 210,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: isOn ? accentColor.withValues(alpha: 0.09) : TrimixColors.surface,
-                    borderRadius: BorderRadius.circular(15),
-                    border: Border.all(
-                      color: isOn ? accentColor : TrimixColors.border,
-                      width: isOn ? 2 : 1,
+                        },
+                  child: Container(
+                    width: 210,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: inRot ? accentColor.withValues(alpha: 0.09) : TrimixColors.surface,
+                      borderRadius: BorderRadius.circular(15),
+                      border: Border.all(
+                        color: inRot ? accentColor : TrimixColors.border,
+                        width: inRot ? 2 : 1,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                (st['name'] ?? id).toString(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            TrimixStatusChip(
+                              label: inRot ? 'Rot #${_reelRotStyles.indexOf(id) + 1}' : '+',
+                              color: inRot ? TrimixColors.ok : TrimixColors.pink,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Expanded(
+                          child: Text(
+                            (st['desc'] ?? '').toString(),
+                            maxLines: 4,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted, height: 1.32),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              (st['name'] ?? id).toString(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          TrimixStatusChip(
-                            label: _reelRotEnabled
-                                ? (inRot ? 'Rot #${_reelRotStyles.indexOf(id) + 1}' : '+')
-                                : (isSel ? 'Activo' : (st['badge'] ?? 'Reel').toString()),
-                            color: isOn ? TrimixColors.ok : TrimixColors.pink,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Expanded(
-                        child: Text(
-                          (st['desc'] ?? '').toString(),
-                          maxLines: 4,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted, height: 1.32),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
-        ),
-
-        const SizedBox(height: 14),
+          const SizedBox(height: 14),
+        ],
 
         // OPCIONAL REEL 1 (COLAPSADO): PALETAS DE COLOR DEL REEL (48 PALETAS · DEGRADADO O COLOR FIJO)
         TrimixCollapsibleCard(
@@ -2571,12 +2577,6 @@ class _StepStyleViewState extends State<StepStyleView> {
                   setState(() => _reelCaptions = v);
                   _saveReelConfig();
                 },
-              ),
-              const SizedBox(height: 6),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : () => _saveReelConfig(),
-                icon: const Icon(CupertinoIcons.checkmark_alt, size: 17),
-                label: const Text('Guardar ajustes de Reel'),
               ),
             ],
           ),

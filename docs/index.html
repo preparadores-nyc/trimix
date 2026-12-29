@@ -1220,12 +1220,13 @@
                 </div>
               </div>
 
-              <div class="field-clean" style="margin-bottom:14px;">
+              <div class="field-clean" style="margin-bottom:10px;">
                 <label for="reelStyleSelect">Estilo predeterminado del Video Reel</label>
                 <select id="reelStyleSelect"></select>
+                <p id="reelStyleSelectedDesc" class="muted-sub" style="margin:6px 0 0;font-size:12.5px;"></p>
               </div>
 
-              <div id="reelStylesGrid" class="reel-styles-grid"></div>
+              <div id="reelStylesGrid" class="reel-styles-grid" style="display:none;"></div>
 
               <!-- OPCIONAL REEL 1: PALETAS DE COLOR DEL VIDEO REEL (48 PALETAS · DEGRADADO O FIJO · COLAPSADO) -->
               <details class="trimix-accordion" id="accReelColors" style="margin-top:16px;">
@@ -1350,10 +1351,7 @@
                     </label>
                   </div>
 
-                  <div class="inline-actions" style="margin-top:14px;">
-                    <button type="button" id="btnSaveReelConfig" class="btn-dark btn-sm">Guardar ajustes de Reel</button>
-                    <span id="reelConfigMsg" class="feedback-line" style="margin-top:0;"></span>
-                  </div>
+                  <span id="reelConfigMsg" class="feedback-line" style="margin-top:8px;"></span>
                 </div>
               </details>
 
@@ -1481,7 +1479,7 @@
 
             <div class="launch-actions">
               <button id="btnPreview" type="button" class="btn-subtle">Generar vista previa</button>
-              <button id="btnPublish" type="button" class="btn-primary">Publicar 3 Historias + 1 Reel</button>
+              <button id="btnPublish" type="button" class="btn-primary">Publicar ahora</button>
             </div>
 
             <!-- TARJETA VISUAL MODERNA DE PROGRESO (SIN PANTALLA NEGRA DE PROGRAMADOR) -->
@@ -1553,12 +1551,12 @@
 
             <hr class="hairline" style="margin-top:36px;" />
 
-            <!-- CIERRE FINAL: PUBLICAR AHORA O INICIAR PROGRAMACIÓN DIARIA -->
+            <!-- PROGRAMACIÓN DIARIA AUTOMÁTICA -->
             <div class="section-block final-launch-panel">
               <div class="block-header">
                 <div>
-                  <h3 id="schedBrandTitle">Finalizar: publica ahora o inicia tu programación diaria</h3>
-                  <p class="muted-sub">Cuando estés conforme con tus vistas previas, publica de inmediato o activa la publicación automática diaria para esta página.</p>
+                  <h3 id="schedBrandTitle">Programación diaria automática</h3>
+                  <p class="muted-sub">Elige la hora para que Trimix diseñe y publique cada día automáticamente en esta página.</p>
                 </div>
                 <span id="schedStatusBadge" class="badge">Modo manual</span>
               </div>
@@ -1585,7 +1583,6 @@
                 </div>
                 <input id="schedEnabled" type="hidden" value="false" />
                 <div class="inline-actions" style="align-self:end;">
-                  <button id="btnPublishFinal" type="button" class="btn-primary">Publicar ahora</button>
                   <button id="btnStartSchedule" type="button" class="btn-dark">Iniciar programación diaria</button>
                   <button id="btnPauseSchedule" type="button" class="btn-subtle" style="display:none;">Pausar programación</button>
                 </div>
@@ -1648,9 +1645,9 @@
               <p>Conecta cada página por separado para responder automáticamente mensajes de la bandeja de entrada de Meta Business Suite (Facebook, Instagram y WhatsApp) y comentarios en tus publicaciones usando tu PDF como base de conocimiento.</p>
             </header>
 
-            <!-- SELECTOR ORDENADO DE PÁGINAS CONECTADAS (AISLADO POR PÁGINA) -->
+            <!-- SELECTOR ORDENADO DE PÁGINAS CONECTADAS (COLAPSADO POR DEFECTO) -->
             <div class="section-block">
-              <details id="accChatbotPages" class="trimix-accordion org-pages-accordion" open>
+              <details id="accChatbotPages" class="trimix-accordion org-pages-accordion">
                 <summary class="trimix-accordion-summary">
                   <span class="trimix-acc-left">
                     <strong>Selecciona la página para configurar su Chat Bot</strong>

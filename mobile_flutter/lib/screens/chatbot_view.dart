@@ -29,7 +29,7 @@ class ChatbotView extends StatefulWidget {
 class _ChatbotViewState extends State<ChatbotView> {
   bool _busy = false;
   bool _testing = false;
-  bool _pagesExpanded = true;
+  bool _pagesExpanded = false;
   bool _personalityExpanded = false;
   bool _historyExpanded = false;
 
