@@ -2052,7 +2052,7 @@ class _StepStyleViewState extends State<StepStyleView> {
           ),
         ),
 
-        // OPCIONAL 6 (COLAPSADO): VER Y EDITAR TEXTOS ANTES DE GENERAR (MOVIDO A DISEÑO)
+        // OPCIONAL 6 (COLAPSADO): VER Y EDITAR TEXTOS ANTES DE GENERAR (INCLUYE PESTAÑA DESCRIPCIÓN)
         TrimixCollapsibleCard(
           title: 'Ver y editar textos antes de generar',
           badge: _copyDirty ? 'Editado' : 'Plantillas · Tonos · 1-20 Hist.',
@@ -2061,16 +2061,7 @@ class _StepStyleViewState extends State<StepStyleView> {
           child: _buildCopyEditorBody(),
         ),
 
-        // OPCIONAL 7 (COLAPSADO): DESCRIPCIÓN PARA REDES (MOVIDO A DISEÑO)
-        TrimixCollapsibleCard(
-          title: 'Descripción para redes',
-          badge: _copyDirty ? 'Editada · Lista' : 'Instagram y Facebook · Opcional',
-          badgeColor: _copyDirty ? TrimixColors.ok : TrimixColors.muted,
-          icon: CupertinoIcons.text_bubble,
-          child: _buildSocialCaptionBody(),
-        ),
-
-        // OPCIONAL 8 (COLAPSADO): PLANTILLAS GUARDADAS DE DISEÑO DE FLYER (NIVEL CUENTA)
+        // OPCIONAL 7 (COLAPSADO): PLANTILLAS GUARDADAS DE DISEÑO DE FLYER (NIVEL CUENTA)
         TrimixPresetTemplateCard(
           api: widget.api,
           activeBrand: widget.activeBrand,
@@ -2627,65 +2618,6 @@ class _StepStyleViewState extends State<StepStyleView> {
     );
   }
 
-  Widget _buildSocialCaptionBody() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 8),
-        const Text(
-          'Revisa o edita la descripción que acompañará tu publicación en Instagram y Facebook antes de generar o publicar.',
-          style: TextStyle(fontSize: 12, color: TrimixColors.muted, height: 1.4),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 6,
-          children: [
-            FilledButton.tonal(
-              onPressed: _copyLoading ? null : () => _loadCopyDraft(resetDirty: false),
-              child: const Text('Cargar sugerida', style: TextStyle(fontSize: 12)),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: TrimixColors.pink),
-              onPressed: _copyLoading ? null : _applyToneSuggestedFill,
-              child: const Text('Llenado por tono', style: TextStyle(fontSize: 12)),
-            ),
-            OutlinedButton.icon(
-              onPressed: () {
-                if (_captionCtrl.text.trim().isEmpty) return;
-                Clipboard.setData(ClipboardData(text: _captionCtrl.text));
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Descripción copiada al portapapeles')),
-                );
-              },
-              icon: const Icon(CupertinoIcons.doc_on_clipboard, size: 14),
-              label: const Text('Copiar', style: TextStyle(fontSize: 12)),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _captionCtrl,
-          maxLines: 6,
-          style: const TextStyle(fontSize: 13, height: 1.42),
-          decoration: const InputDecoration(
-            labelText: 'Texto de la publicación',
-            hintText: 'Toca "Cargar sugerida" para ver y editar tu descripción para redes...',
-          ),
-          onChanged: (v) {
-            _copyDraft ??= <String, dynamic>{'stories': <dynamic>[], 'caption': v};
-            _copyDraft!['caption'] = v;
-            setState(() {
-              _copyDirty = true;
-              _dirty = true;
-            });
-            _notifyCopyChanged();
-          },
-        ),
-      ],
-    );
-  }
-
   Widget _buildCopyEditorBody() {
     final storiesList = (_copyDraft?['stories'] as List<dynamic>?) ?? [];
     final storyCount = storiesList.isNotEmpty ? storiesList.length : 3;
@@ -2693,6 +2625,7 @@ class _StepStyleViewState extends State<StepStyleView> {
       for (var i = 0; i < storyCount; i++) {'id': 'story${i + 1}', 'label': 'Hist. ${i + 1}'},
       {'id': 'feed', 'label': 'Post 1:1'},
       {'id': 'reel', 'label': 'Reel'},
+      {'id': 'caption', 'label': 'Descripción'},
     ];
     if (!tabs.any((t) => t['id'] == _copyTab)) _copyTab = 'story1';
 
@@ -2837,6 +2770,40 @@ class _StepStyleViewState extends State<StepStyleView> {
                   onChanged: (v) => (scenes[i] as Map<String, dynamic>)['body'] = v,
                 ),
               ],
+          ],
+        );
+      } else if (_copyTab == 'caption') {
+        activeFields = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _captionCtrl,
+              maxLines: 6,
+              style: const TextStyle(fontSize: 13, height: 1.42),
+              decoration: const InputDecoration(
+                labelText: 'Descripción para redes (Instagram y Facebook)',
+              ),
+              onChanged: (v) {
+                _copyDraft!['caption'] = v;
+                setState(() {
+                  _copyDirty = true;
+                  _dirty = true;
+                });
+                _notifyCopyChanged();
+              },
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () {
+                if (_captionCtrl.text.trim().isEmpty) return;
+                Clipboard.setData(ClipboardData(text: _captionCtrl.text));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Descripción copiada al portapapeles')),
+                );
+              },
+              icon: const Icon(CupertinoIcons.doc_on_clipboard, size: 14),
+              label: const Text('Copiar descripción', style: TextStyle(fontSize: 12)),
+            ),
           ],
         );
       }

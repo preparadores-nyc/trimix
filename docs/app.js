@@ -5649,61 +5649,7 @@ $('btnDlAndroid')?.addEventListener('click', () => {
 // =========================================================================
 // DESCRIPCIÓN PARA REDES EN PESTAÑA DISEÑO + BARRA APLICAR/DESCARTAR + REESTABLECER POR PESTAÑA
 // =========================================================================
-function syncDesignCaptionFromDraft() {
-  const ta = $('designCaptionTextarea');
-  if (!ta) return;
-  const txt = String(copyDraftState?.caption || '');
-  if (ta.value !== txt) ta.value = txt;
-  if ($('designCaptionBadge')) {
-    $('designCaptionBadge').textContent = copyDraftDirty ? 'Editada · Lista para publicar' : (txt ? 'Lista · Editable' : 'Instagram y Facebook · Opcional');
-  }
-}
-
-$('accSocialCaption')?.addEventListener('toggle', () => {
-  if ($('accSocialCaption')?.open && (!copyDraftState || copyDraftBrandId !== activeBrandId)) {
-    loadCopyDraftFromServer({ resetDirty: false });
-  } else if ($('accSocialCaption')?.open) {
-    syncDesignCaptionFromDraft();
-  }
-});
-
-$('designCaptionTextarea')?.addEventListener('input', () => {
-  const val = $('designCaptionTextarea')?.value || '';
-  if (!copyDraftState) {
-    copyDraftState = { stories: [], feed: null, reel: null, caption: val };
-    copyDraftBrandId = activeBrandId;
-  } else {
-    copyDraftState.caption = val;
-  }
-  markCopyDraftDirty('Descripción para redes actualizada.');
-  if ($('designCaptionBadge')) $('designCaptionBadge').textContent = 'Editada · Lista para publicar';
-  markTabDirty('style');
-});
-
-$('btnLoadDesignCaption')?.addEventListener('click', async () => {
-  if ($('designCaptionStatus')) $('designCaptionStatus').textContent = 'Cargando descripción sugerida...';
-  await loadCopyDraftFromServer({ resetDirty: false });
-  syncDesignCaptionFromDraft();
-  if ($('designCaptionStatus')) $('designCaptionStatus').textContent = 'Descripción sugerida cargada para esta página.';
-});
-
-$('btnSuggestDesignCaption')?.addEventListener('click', async () => {
-  if ($('designCaptionStatus')) $('designCaptionStatus').textContent = 'Generando descripción con el tono elegido...';
-  $('btnSuggestCopyByTone')?.click();
-  setTimeout(() => {
-    syncDesignCaptionFromDraft();
-    if ($('designCaptionStatus')) $('designCaptionStatus').textContent = 'Descripción regenerada según el tono activo.';
-  }, 900);
-});
-
-$('btnCopyDesignCaption')?.addEventListener('click', async () => {
-  const txt = $('designCaptionTextarea')?.value || '';
-  if (!txt) return;
-  try {
-    await navigator.clipboard.writeText(txt);
-    if ($('designCaptionStatus')) $('designCaptionStatus').textContent = '✓ Descripción copiada al portapapeles.';
-  } catch {}
-});
+function syncDesignCaptionFromDraft() {}
 
 // ---- Descripción del producto (Post cuadrado y Video Reel) colapsada en Paso 3 "Tema y calendario" ----
 $('accTopicProductDesc')?.addEventListener('toggle', async () => {

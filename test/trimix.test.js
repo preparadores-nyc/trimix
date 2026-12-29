@@ -2773,9 +2773,8 @@ test('v3.11.0: Diseño accordions, per-tab Aplicar/Descartar/Reestablecer factor
     const styleStart = html.indexOf('id="view-paso-estilo"');
     const pubStart = html.indexOf('id="view-paso-publicar"');
     const copyPanelIdx = html.indexOf('id="copyEditorPanel"');
-    const captionAccIdx = html.indexOf('id="accSocialCaption"');
     assert.ok(copyPanelIdx > styleStart && copyPanelIdx < pubStart, 'copyEditorPanel must be inside Paso 4 (Diseño)');
-    assert.ok(captionAccIdx > styleStart && captionAccIdx < pubStart, 'accSocialCaption must be inside Paso 4 (Diseño)');
+    assert.equal(html.includes('id="accSocialCaption"'), false, 'Redundant accSocialCaption must be removed from Paso 4 (caption lives inside copyEditorPanel)');
     for (const tabKey of ['connect', 'business', 'topics', 'style', 'publish']) {
       assert.ok(html.includes(`data-reset-tab="${tabKey}"`), `Tab ${tabKey} must have small Reestablecer button`);
       assert.ok(html.includes(`data-tab-apply="${tabKey}"`), `Tab ${tabKey} must have Aplicar button`);
@@ -3481,7 +3480,7 @@ test('v3.18.0: Multi-turn Chat Bot memory (no re-greeting, context follow-ups, r
     assert.ok(appJs.includes('enterWorkingCalendarDay') && appJs.includes('saveFinalConfigForWorkingDay'), 'Web JS must manage specific day vs general mode');
     assert.ok(mainDart.includes('_workingCalendarDay') && mainDart.includes('_buildWorkingScopeBanner'), 'Flutter main shell must show persistent working day vs general scope banner');
     assert.ok(cbDart.includes('Nueva conversación') && cbDart.includes('_resetConversation'), 'Flutter ChatbotView must support resetting multi-turn conversation');
-    assert.ok(/version:\s*3\.(18|19)\.\d+\+\d+/.test(pubspec), 'Flutter pubspec must be bumped to >= 3.18.0');
+    assert.ok(/version:\s*3\.(18|19|20)\.\d+\+\d+/.test(pubspec), 'Flutter pubspec must be bumped to >= 3.18.0');
   } finally {
     if (prevGem !== undefined) process.env.GEMINI_API_KEY = prevGem;
     if (prevGroq !== undefined) process.env.GROQ_API_KEY = prevGroq;
@@ -3621,7 +3620,10 @@ test('v3.19.0: Day-only scope banner (Save/Discard), 10s custom Reel video, Per-
     assert.equal(mainDart.includes('Modo General · Día actual'), false, 'Flutter must not show Modo General banner');
     assert.ok(mainDart.includes('1 · ESTUDIO DE DISEÑO') && mainDart.includes('2 · CHAT BOT IA') && mainDart.includes('3 · ANUNCIOS META'), 'Flutter Drawer must organize 3 major services');
     assert.ok(adsDart.includes('Desconectar administrador de anuncios') && adsDart.includes('_editAd'), 'Flutter AdsView must support editing ads and disconnecting at bottom');
-    assert.ok(pubspec.includes('version: 3.19.0+30'), 'Flutter pubspec must be 3.19.0+30');
+    assert.ok(pubspec.includes('version: 3.20.0+31'), 'Flutter pubspec must be 3.20.0+31');
+    const styleDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'screens', 'step_style_view.dart'), 'utf8');
+    assert.equal(styleDart.includes('_buildSocialCaptionBody'), false, 'Flutter StepStyleView must remove redundant standalone Descripción para redes panel');
+    assert.ok(styleDart.includes("'id': 'caption'"), 'Flutter StepStyleView copy editor must retain Descripción tab');
   } finally {
     deleteUserAccount(ownerId);
     await new Promise((resolve) => server.close(resolve));
