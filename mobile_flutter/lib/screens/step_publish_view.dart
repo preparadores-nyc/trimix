@@ -52,7 +52,7 @@ class _StepPublishViewState extends State<StepPublishView> {
   String _schedMsg = '';
   String _loadedBrandId = '';
 
-  // Editor opcional de textos antes de generar (3 Historias + Feed + Reel + Descripción)
+  // Editor avanzado de textos antes de generar (1-20 Historias + Post + Reel + Descripción + Plantillas + Tonos)
   bool _copyExpanded = false;
   bool _copyLoading = false;
   bool _copyDirty = false;
@@ -60,6 +60,19 @@ class _StepPublishViewState extends State<StepPublishView> {
   String _copyStatus = '';
   int _copyRevision = 0;
   Map<String, dynamic>? _copyDraft;
+  String _selectedTone = 'moderno';
+  String _selectedCopyTplId = '';
+  List<Map<String, dynamic>> _copyTemplates = [];
+
+  static const List<Map<String, String>> _toneOptions = [
+    {'id': 'moderno', 'label': 'Moderno y Fresco'},
+    {'id': 'atrevido', 'label': 'Atrevido y Disruptivo'},
+    {'id': 'corporativo', 'label': 'Corporativo y Ejecutivo'},
+    {'id': 'clasico', 'label': 'Clásico y Confiable'},
+    {'id': 'cercano', 'label': 'Cercano y Humano'},
+    {'id': 'urgente', 'label': 'Directo / Oferta Urgente'},
+    {'id': 'elegante', 'label': 'Elegante / Premium'},
+  ];
 
   @override
   void initState() {
@@ -119,6 +132,23 @@ class _StepPublishViewState extends State<StepPublishView> {
     } catch (_) {}
   }
 
+  Future<void> _loadCopyTemplates() async {
+    try {
+      final res = await widget.api.listCopyTemplates();
+      final list = ((res['templates'] as List<dynamic>?) ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      if (!mounted) return;
+      setState(() {
+        _copyTemplates = list;
+        if (!_copyTemplates.any((t) => t['id'].toString() == _selectedCopyTplId)) {
+          _selectedCopyTplId = '';
+        }
+      });
+    } catch (_) {}
+  }
+
   Future<void> _loadCopyDraft({bool resetDirty = true}) async {
     final b = widget.activeBrand;
     if (b == null) return;
@@ -127,16 +157,22 @@ class _StepPublishViewState extends State<StepPublishView> {
       _copyStatus = 'Cargando textos sugeridos para tus flyers y Video Reel...';
     });
     try {
-      final res = await widget.api.previewBatchCopy(brandId: b['id'].toString());
+      final rawCnt = (b['dailyStoriesProductCount'] is num) ? (b['dailyStoriesProductCount'] as num).round() : 1;
+      final res = await widget.api.previewBatchCopy(
+        brandId: b['id'].toString(),
+        dailyStoriesProductCount: rawCnt.clamp(1, 20),
+      );
+      await _loadCopyTemplates();
       final raw = res['draft'];
       if (raw is Map && mounted) {
         final normalized = _deepCloneMap(raw);
         final prodName = (normalized['featuredProduct']?['name'] ?? 'tu tema actual').toString();
+        final stCount = (normalized['stories'] is List) ? (normalized['stories'] as List).length : 3;
         setState(() {
           _copyDraft = normalized;
           if (resetDirty) _copyDirty = false;
           _copyRevision += 1;
-          _copyStatus = 'Textos cargados para "$prodName". Edita solo lo que quieras cambiar (opcional).';
+          _copyStatus = 'Textos cargados ($stCount Historias + Post + Reel) para "$prodName".';
         });
       }
     } catch (e) {
@@ -146,6 +182,263 @@ class _StepPublishViewState extends State<StepPublishView> {
     } finally {
       if (mounted) setState(() => _copyLoading = false);
     }
+  }
+
+  Future<void> _applyToneSuggestedFill() async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    setState(() {
+      _copyLoading = true;
+      _copyStatus = 'Generando llenado sugerido en tono "$_selectedTone"...';
+    });
+    try {
+      final rawCnt = (b['dailyStoriesProductCount'] is num) ? (b['dailyStoriesProductCount'] as num).round() : 1;
+      final res = await widget.api.suggestBatchCopy(
+        brandId: b['id'].toString(),
+        tone: _selectedTone,
+        dailyStoriesProductCount: rawCnt.clamp(1, 20),
+      );
+      final raw = res['draft'];
+      if (raw is Map && mounted) {
+        setState(() {
+          _copyDraft = _deepCloneMap(raw);
+          _copyDirty = true;
+          _copyRevision += 1;
+          _copyStatus = 'Llenado sugerido aplicado en tono "$_selectedTone". Revisa o guarda como plantilla.';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _copyStatus = 'Error aplicando tono: $e');
+    } finally {
+      if (mounted) setState(() => _copyLoading = false);
+    }
+  }
+
+  Future<void> _saveCurrentCopyAsTemplate() async {
+    if (_copyDraft == null) await _loadCopyDraft(resetDirty: false);
+    if (_copyDraft == null || !mounted) return;
+    final b = widget.activeBrand;
+    final nameCtrl = TextEditingController(
+      text: '${(b?['name'] ?? 'Mi plantilla').toString()} · $_selectedTone',
+    );
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Guardar plantilla de textos'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Podrás invocar esta plantilla en cualquier página de tu cuenta.',
+              style: TextStyle(fontSize: 12.5, color: TrimixColors.muted),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: nameCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(labelText: 'Nombre de la plantilla'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
+        ],
+      ),
+    );
+    if (ok != true || nameCtrl.text.trim().isEmpty) return;
+    try {
+      final res = await widget.api.saveCopyTemplate(
+        name: nameCtrl.text.trim(),
+        tone: _selectedTone,
+        sourceBrandName: (b?['name'] ?? '').toString(),
+        copy: _copyDraft!,
+      );
+      await _loadCopyTemplates();
+      final savedId = (res['template']?['id'] ?? '').toString();
+      if (mounted) {
+        setState(() {
+          if (savedId.isNotEmpty) _selectedCopyTplId = savedId;
+          _copyStatus = 'Plantilla "${nameCtrl.text.trim()}" guardada en tu cuenta (reutilizable en cualquier página).';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _copyStatus = e.toString());
+    }
+  }
+
+  void _invokeSelectedCopyTemplate() {
+    if (_selectedCopyTplId.isEmpty) return;
+    final match = _copyTemplates.where((t) => t['id'].toString() == _selectedCopyTplId).toList();
+    if (match.isEmpty) return;
+    final tpl = match.first;
+    final tplCopy = tpl['copy'];
+    if (tplCopy is! Map) return;
+    final cloned = _deepCloneMap(tplCopy);
+    final curCount = (_copyDraft?['stories'] is List) ? (_copyDraft!['stories'] as List).length : 3;
+    final stories = (cloned['stories'] is List) ? List<dynamic>.from(cloned['stories'] as List) : <dynamic>[];
+    if (stories.isNotEmpty && stories.length < curCount) {
+      final baseLen = stories.length;
+      while (stories.length < curCount) {
+        final dup = _deepCloneMap(stories[stories.length % baseLen] as Map);
+        dup['index'] = stories.length + 1;
+        stories.add(dup);
+      }
+      cloned['stories'] = stories;
+    }
+    setState(() {
+      _copyDraft = {
+        ...(_copyDraft ?? {}),
+        if (cloned['stories'] != null) 'stories': cloned['stories'],
+        if (cloned['feed'] != null) 'feed': cloned['feed'],
+        if (cloned['reel'] != null) 'reel': cloned['reel'],
+        if (cloned['caption'] != null) 'caption': cloned['caption'],
+      };
+      final tplTone = (tpl['tone'] ?? '').toString();
+      if (_toneOptions.any((o) => o['id'] == tplTone)) _selectedTone = tplTone;
+      _copyDirty = true;
+      _copyRevision += 1;
+      _copyStatus = 'Plantilla "${tpl['name']}" aplicada a esta página.';
+    });
+  }
+
+  Future<void> _deleteSelectedCopyTemplate() async {
+    if (_selectedCopyTplId.isEmpty) return;
+    try {
+      await widget.api.deleteCopyTemplate(_selectedCopyTplId);
+      await _loadCopyTemplates();
+      if (mounted) {
+        setState(() => _copyStatus = 'Plantilla de textos eliminada de tu cuenta.');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _copyStatus = e.toString());
+    }
+  }
+
+  Map<String, dynamic>? _activeFlyerSlot() {
+    final draft = _copyDraft;
+    if (draft == null) return null;
+    if (_copyTab == 'feed' && draft['feed'] is Map<String, dynamic>) {
+      return draft['feed'] as Map<String, dynamic>;
+    }
+    final stories = (draft['stories'] as List<dynamic>?) ?? [];
+    if (_copyTab.startsWith('story')) {
+      final idx = (int.tryParse(_copyTab.replaceFirst('story', '')) ?? 1) - 1;
+      if (idx >= 0 && idx < stories.length && stories[idx] is Map<String, dynamic>) {
+        return stories[idx] as Map<String, dynamic>;
+      }
+    }
+    return stories.isNotEmpty && stories.first is Map<String, dynamic>
+        ? stories.first as Map<String, dynamic>
+        : null;
+  }
+
+  void _copySlotTextsInto(Map<String, dynamic> src, Map<String, dynamic> dst) {
+    dst['tag'] = (src['tag'] ?? '').toString();
+    dst['headline'] = (src['headline'] ?? '').toString();
+    dst['accent'] = (src['accent'] ?? '').toString();
+    dst['detailDescription'] = (src['detailDescription'] ?? '').toString();
+    dst['ctaLabel'] = (src['ctaLabel'] ?? '').toString();
+    final srcCards = (src['cards'] as List<dynamic>?) ?? [];
+    dst['cards'] = srcCards
+        .whereType<Map>()
+        .map((c) => <String, dynamic>{
+              'title': (c['title'] ?? '').toString(),
+              'desc': (c['desc'] ?? '').toString(),
+            })
+        .toList();
+  }
+
+  void _syncToAllStories() {
+    final src = _activeFlyerSlot();
+    final draft = _copyDraft;
+    if (src == null || draft == null) return;
+    final stories = (draft['stories'] as List<dynamic>?) ?? [];
+    for (final st in stories) {
+      if (st is Map<String, dynamic>) _copySlotTextsInto(src, st);
+    }
+    setState(() {
+      _copyDirty = true;
+      _copyRevision += 1;
+      _copyStatus = 'Mismos textos aplicados a las ${stories.length} Historias.';
+    });
+  }
+
+  void _syncToAllFiles() {
+    final src = _activeFlyerSlot();
+    final draft = _copyDraft;
+    if (src == null || draft == null) return;
+    final stories = (draft['stories'] as List<dynamic>?) ?? [];
+    for (final st in stories) {
+      if (st is Map<String, dynamic>) _copySlotTextsInto(src, st);
+    }
+    if (draft['feed'] is Map<String, dynamic>) {
+      _copySlotTextsInto(src, draft['feed'] as Map<String, dynamic>);
+    }
+    if (draft['reel'] is Map<String, dynamic>) {
+      final reel = draft['reel'] as Map<String, dynamic>;
+      final scenes = (reel['scenes'] as List<dynamic>?) ?? [];
+      final srcCards = (src['cards'] as List<dynamic>?) ?? [];
+      for (var i = 0; i < scenes.length; i++) {
+        if (scenes[i] is Map<String, dynamic>) {
+          final sc = scenes[i] as Map<String, dynamic>;
+          sc['kicker'] = (src['tag'] ?? sc['kicker'] ?? '').toString();
+          sc['headline'] = i == 0
+              ? (src['headline'] ?? '').toString()
+              : (i < srcCards.length && srcCards[i] is Map ? (srcCards[i]['title'] ?? src['accent'] ?? '').toString() : (src['accent'] ?? src['headline'] ?? '').toString());
+          sc['body'] = i == 0
+              ? (src['detailDescription'] ?? '').toString()
+              : (i < srcCards.length && srcCards[i] is Map ? (srcCards[i]['desc'] ?? src['detailDescription'] ?? '').toString() : (src['detailDescription'] ?? '').toString());
+        }
+      }
+      reel['ctaLabel'] = (src['ctaLabel'] ?? reel['ctaLabel'] ?? '').toString();
+    }
+    setState(() {
+      _copyDirty = true;
+      _copyRevision += 1;
+      _copyStatus = 'Mismos textos aplicados a todos los archivos (${stories.length} Historias + Post + Reel).';
+    });
+  }
+
+  void _propagateFieldToAllFlyers({String field = '', int? cardIndex, String cardField = '', required String value}) {
+    final draft = _copyDraft;
+    if (draft == null) return;
+    final stories = (draft['stories'] as List<dynamic>?) ?? [];
+    final targets = <Map<String, dynamic>>[
+      ...stories.whereType<Map<String, dynamic>>(),
+      if (draft['feed'] is Map<String, dynamic>) draft['feed'] as Map<String, dynamic>,
+    ];
+    for (final t in targets) {
+      if (cardIndex != null && cardField.isNotEmpty) {
+        final cards = (t['cards'] is List) ? List<dynamic>.from(t['cards'] as List) : <dynamic>[];
+        while (cards.length <= cardIndex) {
+          cards.add(<String, dynamic>{'title': '', 'desc': ''});
+        }
+        if (cards[cardIndex] is Map<String, dynamic>) {
+          (cards[cardIndex] as Map<String, dynamic>)[cardField] = value;
+        }
+        t['cards'] = cards;
+      } else if (field.isNotEmpty) {
+        t[field] = value;
+      }
+    }
+    if (draft['reel'] is Map<String, dynamic>) {
+      final reel = draft['reel'] as Map<String, dynamic>;
+      if (field == 'ctaLabel') reel['ctaLabel'] = value;
+      final scenes = (reel['scenes'] as List<dynamic>?) ?? [];
+      for (final sc in scenes) {
+        if (sc is Map<String, dynamic>) {
+          if (field == 'headline') sc['headline'] = value;
+          if (field == 'detailDescription') sc['body'] = value;
+        }
+      }
+    }
+    HapticFeedback.lightImpact();
+    setState(() {
+      _copyDirty = true;
+      _copyStatus = 'Campo aplicado a los demás flyers (${targets.length} piezas).';
+    });
   }
 
   Map<String, dynamic> _deepCloneMap(Map raw) {
@@ -358,14 +651,18 @@ class _StepPublishViewState extends State<StepPublishView> {
   }
 
   Widget _buildCopyEditorCard() {
-    const tabs = <Map<String, String>>[
-      {'id': 'story1', 'label': 'Historia 1'},
-      {'id': 'story2', 'label': 'Historia 2'},
-      {'id': 'story3', 'label': 'Historia 3'},
-      {'id': 'feed', 'label': 'Flyer Feed'},
+    final storiesList = (_copyDraft?['stories'] as List<dynamic>?) ?? [];
+    final storyCount = storiesList.isNotEmpty ? storiesList.length : 3;
+    final tabs = <Map<String, String>>[
+      for (var i = 0; i < storyCount; i++)
+        {'id': 'story${i + 1}', 'label': 'Historia ${i + 1}'},
+      {'id': 'feed', 'label': 'Post 1:1'},
       {'id': 'reel', 'label': 'Video Reel'},
       {'id': 'caption', 'label': 'Descripción'},
     ];
+    if (!tabs.any((t) => t['id'] == _copyTab)) {
+      _copyTab = 'story1';
+    }
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -407,14 +704,14 @@ class _StepPublishViewState extends State<StepPublishView> {
                             ),
                             const SizedBox(width: 6),
                             TrimixStatusChip(
-                              label: _copyDirty ? 'Editado' : 'Opcional',
+                              label: _copyDirty ? 'Editado' : 'Plantillas · Tonos',
                               color: _copyDirty ? TrimixColors.ok : TrimixColors.pinkDeep,
                             ),
                           ],
                         ),
                         const SizedBox(height: 2),
                         const Text(
-                          '3 Historias, Flyer Feed, Video Reel y descripción',
+                          'Plantillas guardables, llenado por tono y sincronización entre flyers',
                           style: TextStyle(fontSize: 12, color: TrimixColors.muted),
                         ),
                       ],
@@ -435,6 +732,128 @@ class _StepPublishViewState extends State<StepPublishView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // 1) Plantillas de textos guardadas a nivel de cuenta (cualquier página)
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    margin: const EdgeInsets.only(bottom: 10),
+                    decoration: BoxDecoration(
+                      color: TrimixColors.tint,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: TrimixColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Plantillas de textos de tu cuenta (reutilizables en cualquier página)',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+                        ),
+                        const SizedBox(height: 6),
+                        DropdownButtonFormField<String>(
+                          initialValue: _selectedCopyTplId.isEmpty ? '' : _selectedCopyTplId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                          items: [
+                            const DropdownMenuItem(value: '', child: Text('Elegir plantilla guardada...')),
+                            for (final tpl in _copyTemplates)
+                              DropdownMenuItem(
+                                value: tpl['id'].toString(),
+                                child: Text(
+                                  '${tpl['name']} (${tpl['storiesCount'] ?? 3} hist.)',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: (v) => setState(() => _selectedCopyTplId = v ?? ''),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            FilledButton.tonal(
+                              onPressed: _selectedCopyTplId.isEmpty ? null : _invokeSelectedCopyTemplate,
+                              child: const Text('Invocar', style: TextStyle(fontSize: 12)),
+                            ),
+                            FilledButton(
+                              style: FilledButton.styleFrom(backgroundColor: TrimixColors.ink),
+                              onPressed: _copyLoading ? null : _saveCurrentCopyAsTemplate,
+                              child: const Text('Guardar plantilla', style: TextStyle(fontSize: 12)),
+                            ),
+                            if (_selectedCopyTplId.isNotEmpty)
+                              TextButton(
+                                onPressed: _deleteSelectedCopyTemplate,
+                                child: const Text('Eliminar', style: TextStyle(fontSize: 12, color: TrimixColors.danger)),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // 2) Llenado sugerido por tono
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    margin: const EdgeInsets.only(bottom: 10),
+                    decoration: BoxDecoration(
+                      color: TrimixColors.tint,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: TrimixColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Llenado sugerido por tono',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: DropdownButtonFormField<String>(
+                                initialValue: _selectedTone,
+                                isExpanded: true,
+                                decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
+                                items: _toneOptions
+                                    .map((t) => DropdownMenuItem(value: t['id']!, child: Text(t['label']!, style: const TextStyle(fontSize: 13))))
+                                    .toList(),
+                                onChanged: (v) {
+                                  if (v != null) setState(() => _selectedTone = v);
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            FilledButton(
+                              style: FilledButton.styleFrom(backgroundColor: TrimixColors.pink),
+                              onPressed: _copyLoading ? null : _applyToneSuggestedFill,
+                              child: const Text('Llenar', style: TextStyle(fontSize: 12.5)),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // 3) Botones rápidos: mismos textos a todas las Historias o a todos los archivos
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      ActionChip(
+                        avatar: const Icon(Icons.copy_all_rounded, size: 15, color: TrimixColors.pinkDeep),
+                        label: const Text('Mismos textos a todas las Historias', style: TextStyle(fontSize: 11.5)),
+                        onPressed: _copyDraft == null ? null : _syncToAllStories,
+                      ),
+                      ActionChip(
+                        avatar: const Icon(Icons.layers_rounded, size: 15, color: TrimixColors.violet),
+                        label: const Text('Mismos textos a todos los archivos', style: TextStyle(fontSize: 11.5)),
+                        onPressed: _copyDraft == null ? null : _syncToAllFiles,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+
                   SizedBox(
                     height: 34,
                     child: ListView.separated(
@@ -513,46 +932,83 @@ class _StepPublishViewState extends State<StepPublishView> {
       required String label,
       required String initialValue,
       required ValueChanged<String> onChanged,
+      VoidCallback? onPropagate,
       int maxLines = 1,
     }) {
       return Padding(
         padding: const EdgeInsets.only(bottom: 10),
-        child: TextFormField(
-          key: ValueKey('$_loadedBrandId-$_copyRevision-$_copyTab-$keyId'),
-          initialValue: initialValue,
-          maxLines: maxLines,
-          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w400, color: TrimixColors.ink),
-          decoration: InputDecoration(labelText: label),
-          onChanged: (v) {
-            onChanged(v);
-            _markCopyDirty();
-          },
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: TextFormField(
+                key: ValueKey('$_loadedBrandId-$_copyRevision-$_copyTab-$keyId'),
+                initialValue: initialValue,
+                maxLines: maxLines,
+                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w400, color: TrimixColors.ink),
+                decoration: InputDecoration(labelText: label),
+                onChanged: (v) {
+                  onChanged(v);
+                  _markCopyDirty();
+                },
+              ),
+            ),
+            if (onPropagate != null) ...[
+              const SizedBox(width: 6),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                    minimumSize: const Size(0, 38),
+                    side: BorderSide(color: TrimixColors.pink.withValues(alpha: 0.35)),
+                    foregroundColor: TrimixColors.pinkDeep,
+                  ),
+                  onPressed: onPropagate,
+                  child: const Text('En todos', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                ),
+              ),
+            ],
+          ],
         ),
       );
     }
 
     Widget flyerEditor(Map<String, dynamic> slot) {
       final cards = (slot['cards'] as List<dynamic>?) ?? [];
+      final prodName = (slot['productName'] ?? '').toString();
+      final prodPrice = (slot['productPrice'] ?? '').toString();
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (prodName.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Producto: $prodName${prodPrice.isNotEmpty ? ' · $prodPrice' : ''}',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: TrimixColors.pinkDeep),
+              ),
+            ),
           textInput(
             keyId: 'tag',
             label: 'Etiqueta superior',
             initialValue: (slot['tag'] ?? '').toString(),
             onChanged: (v) => slot['tag'] = v,
+            onPropagate: () => _propagateFieldToAllFlyers(field: 'tag', value: (slot['tag'] ?? '').toString()),
           ),
           textInput(
             keyId: 'headline',
             label: 'Título principal',
             initialValue: (slot['headline'] ?? '').toString(),
             onChanged: (v) => slot['headline'] = v,
+            onPropagate: () => _propagateFieldToAllFlyers(field: 'headline', value: (slot['headline'] ?? '').toString()),
           ),
           textInput(
             keyId: 'accent',
             label: 'Subtítulo / Acento destacado',
             initialValue: (slot['accent'] ?? '').toString(),
             onChanged: (v) => slot['accent'] = v,
+            onPropagate: () => _propagateFieldToAllFlyers(field: 'accent', value: (slot['accent'] ?? '').toString()),
           ),
           textInput(
             keyId: 'detail',
@@ -560,19 +1016,21 @@ class _StepPublishViewState extends State<StepPublishView> {
             initialValue: (slot['detailDescription'] ?? '').toString(),
             maxLines: 2,
             onChanged: (v) => slot['detailDescription'] = v,
+            onPropagate: () => _propagateFieldToAllFlyers(field: 'detailDescription', value: (slot['detailDescription'] ?? '').toString()),
           ),
           textInput(
             keyId: 'cta',
             label: 'Botón / CTA',
             initialValue: (slot['ctaLabel'] ?? '').toString(),
             onChanged: (v) => slot['ctaLabel'] = v,
+            onPropagate: () => _propagateFieldToAllFlyers(field: 'ctaLabel', value: (slot['ctaLabel'] ?? '').toString()),
           ),
           if (cards.isNotEmpty) ...[
             const Padding(
               padding: EdgeInsets.only(top: 4, bottom: 8),
               child: Text(
-                'Puntos destacados',
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: TrimixColors.inkSoft),
+                'Puntos destacados (toca "En todos" para copiar ese campo a los demás flyers)',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: TrimixColors.inkSoft),
               ),
             ),
             for (var i = 0; i < cards.length; i++)
@@ -582,12 +1040,22 @@ class _StepPublishViewState extends State<StepPublishView> {
                   label: 'Punto ${i + 1} · Título',
                   initialValue: (cards[i]['title'] ?? '').toString(),
                   onChanged: (v) => (cards[i] as Map<String, dynamic>)['title'] = v,
+                  onPropagate: () => _propagateFieldToAllFlyers(
+                    cardIndex: i,
+                    cardField: 'title',
+                    value: (cards[i]['title'] ?? '').toString(),
+                  ),
                 ),
                 textInput(
                   keyId: 'c_d_$i',
                   label: 'Punto ${i + 1} · Detalle',
                   initialValue: (cards[i]['desc'] ?? '').toString(),
                   onChanged: (v) => (cards[i] as Map<String, dynamic>)['desc'] = v,
+                  onPropagate: () => _propagateFieldToAllFlyers(
+                    cardIndex: i,
+                    cardField: 'desc',
+                    value: (cards[i]['desc'] ?? '').toString(),
+                  ),
                 ),
               ],
           ],
@@ -595,10 +1063,10 @@ class _StepPublishViewState extends State<StepPublishView> {
       );
     }
 
-    if (_copyTab == 'story1' || _copyTab == 'story2' || _copyTab == 'story3') {
-      final idx = int.parse(_copyTab.replaceAll('story', '')) - 1;
+    if (_copyTab.startsWith('story')) {
+      final idx = (int.tryParse(_copyTab.replaceFirst('story', '')) ?? 1) - 1;
       final stories = (draft['stories'] as List<dynamic>?) ?? [];
-      if (idx < stories.length && stories[idx] is Map<String, dynamic>) {
+      if (idx >= 0 && idx < stories.length && stories[idx] is Map<String, dynamic>) {
         return flyerEditor(stories[idx] as Map<String, dynamic>);
       }
       return const SizedBox.shrink();
@@ -697,11 +1165,13 @@ class _StepPublishViewState extends State<StepPublishView> {
 
     final mediaItems = <Map<String, String>>[];
     if (manifest != null && jobId.isNotEmpty) {
-      for (final raw in (manifest['stories'] as List<dynamic>?) ?? []) {
+      final mStories = (manifest['stories'] as List<dynamic>?) ?? [];
+      final totalStories = mStories.isNotEmpty ? mStories.length : 3;
+      for (final raw in mStories) {
         final s = raw as Map<String, dynamic>;
         mediaItems.add({
           'type': 'image',
-          'badge': 'Historia ${s['index']}/3',
+          'badge': 'Historia ${s['index']}/$totalStories',
           'title': (s['title'] ?? 'Historia 9:16').toString(),
           'url': widget.api.resolveUrl('/api/batches/$jobId/${s['fileName']}'),
         });
@@ -710,8 +1180,8 @@ class _StepPublishViewState extends State<StepPublishView> {
         final f = manifest['feedFlyer'] as Map<String, dynamic>;
         mediaItems.add({
           'type': 'image',
-          'badge': 'Feed 4:5',
-          'title': (f['title'] ?? 'Flyer Feed').toString(),
+          'badge': 'Post 1:1',
+          'title': (f['title'] ?? 'Post Cuadrado 1:1').toString(),
           'url': widget.api.resolveUrl('/api/batches/$jobId/${f['fileName']}'),
         });
       }

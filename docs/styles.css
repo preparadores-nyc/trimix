@@ -2590,3 +2590,127 @@ input:focus, select:focus, textarea:focus {
     grid-template-columns: 1fr;
   }
 }
+
+.flyer-text-sizes-bar {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+}
+.flyer-text-sizes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.flyer-text-sizes-head strong {
+  display: block;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+.flyer-text-sizes-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 900px) {
+  .flyer-text-sizes-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .flyer-text-sizes-grid { grid-template-columns: 1fr; }
+}
+
+.copy-power-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 12px;
+  background: #f8f9fa;
+  border: 1px solid #e8eaed;
+  border-radius: 12px;
+}
+@media (max-width: 820px) {
+  .copy-power-bar { grid-template-columns: 1fr; }
+}
+.copy-power-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.copy-power-group label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #3c4043;
+}
+.copy-power-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.copy-power-inline select {
+  flex: 1;
+  min-width: 150px;
+}
+.copy-sync-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #e8eaed;
+}
+.copy-sync-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #5f6368;
+}
+.copy-editor-tabs {
+  max-width: 100%;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  padding-bottom: 4px;
+}
+.copy-tab {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.copy-field-row-inline {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.copy-field-row-inline input,
+.copy-field-row-inline textarea {
+  flex: 1;
+  min-width: 0;
+}
+.btn-propagate-field {
+  flex-shrink: 0;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(236, 72, 153, 0.28);
+  background: rgba(236, 72, 153, 0.08);
+  color: var(--pink-deep);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .14s ease, color .14s ease;
+}
+.btn-propagate-field:hover {
+  background: var(--pink);
+  color: #ffffff;
+  border-color: var(--pink);
+}
+.btn-propagate-field.copied {
+  background: #16a34a;
+  color: #ffffff;
+  border-color: #16a34a;
+}

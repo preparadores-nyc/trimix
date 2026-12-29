@@ -372,17 +372,57 @@ class TrimixApiClient {
   Future<Map<String, dynamic>> deleteCustomTemplate(String templateId) =>
       _request('DELETE', '/api/templates/custom/${Uri.encodeComponent(templateId)}');
 
-  // ---- Lotes (Vistas previas / Publicación) y Planes ----
+  // ---- Lotes (Vistas previas / Publicación), Plantillas de Textos, Tonos y Planes ----
   Future<Map<String, dynamic>> previewBatchCopy({
     required String brandId,
     String? customTopic,
     int? productIndex,
+    int? dailyStoriesProductCount,
   }) =>
       _request('POST', '/api/jobs/preview-copy', body: {
         'brandId': brandId,
         if (customTopic != null && customTopic.isNotEmpty) 'customTopic': customTopic,
         if (productIndex != null) 'productIndex': productIndex,
+        if (dailyStoriesProductCount != null) 'dailyStoriesProductCount': dailyStoriesProductCount,
       });
+
+  Future<Map<String, dynamic>> listCopyTones() => _request('GET', '/api/copy-tones');
+
+  Future<Map<String, dynamic>> suggestBatchCopy({
+    required String brandId,
+    required String tone,
+    String? customTopic,
+    int? productIndex,
+    int? dailyStoriesProductCount,
+  }) =>
+      _request('POST', '/api/jobs/suggest-copy', body: {
+        'brandId': brandId,
+        'tone': tone,
+        if (customTopic != null && customTopic.isNotEmpty) 'customTopic': customTopic,
+        if (productIndex != null) 'productIndex': productIndex,
+        if (dailyStoriesProductCount != null) 'dailyStoriesProductCount': dailyStoriesProductCount,
+      });
+
+  Future<Map<String, dynamic>> listCopyTemplates() => _request('GET', '/api/copy-templates');
+
+  Future<Map<String, dynamic>> saveCopyTemplate({
+    required String name,
+    required Map<String, dynamic> copy,
+    String tone = '',
+    String sourceBrandName = '',
+  }) =>
+      _request('POST', '/api/copy-templates', body: {
+        'name': name,
+        'tone': tone,
+        'sourceBrandName': sourceBrandName,
+        'copy': copy,
+      });
+
+  Future<Map<String, dynamic>> renameCopyTemplate(String templateId, String name) =>
+      _request('PATCH', '/api/copy-templates/${Uri.encodeComponent(templateId)}', body: {'name': name});
+
+  Future<Map<String, dynamic>> deleteCopyTemplate(String templateId) =>
+      _request('DELETE', '/api/copy-templates/${Uri.encodeComponent(templateId)}');
 
   Future<Map<String, dynamic>> runJob({
     required String brandId,

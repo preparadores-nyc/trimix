@@ -953,6 +953,17 @@ function renderContentAndTopicTab(b) {
   if ($('radioModeCustom')) $('radioModeCustom').checked = topicMode === 'custom';
   if ($('radioScopeAll')) $('radioScopeAll').checked = customScope === 'all_days';
   if ($('radioScopePerDay')) $('radioScopePerDay').checked = customScope === 'per_day';
+  if ($('dailyStoriesCountSelect')) {
+    const cnt = Math.max(1, Math.min(20, Number(b.dailyStoriesProductCount || 1)));
+    const selEl = $('dailyStoriesCountSelect');
+    if (![...selEl.options].some((o) => Number(o.value) === cnt)) {
+      const opt = document.createElement('option');
+      opt.value = String(cnt);
+      opt.textContent = `${cnt} productos distintos al día (${cnt} Historias)`;
+      selEl.appendChild(opt);
+    }
+    selEl.value = String(cnt);
+  }
 
   if ($('customTopicInput')) $('customTopicInput').value = b.customTopic || '';
   if ($('contentCustomPrompt')) $('contentCustomPrompt').value = b.contentCustomPrompt || '';
@@ -1276,12 +1287,25 @@ function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
     return;
   }
 
-  const fsc = b?.flyerStyleConfig || { logoVariant: 'auto', logoScale: 1.0, fontScale: 1.0 };
+  const fsc = b?.flyerStyleConfig || { logoVariant: 'auto', logoScale: 1.0, fontScale: 1.0, textSizes: {} };
+  const ts = fsc.textSizes || {};
   if ($('flyerLogoVariant')) $('flyerLogoVariant').value = fsc.logoVariant || 'auto';
   if ($('flyerLogoScale')) $('flyerLogoScale').value = String(Math.round((Number(fsc.logoScale) || 1.0) * 100));
   if ($('flyerLogoScaleVal')) $('flyerLogoScaleVal').textContent = `${Math.round((Number(fsc.logoScale) || 1.0) * 100)}%`;
   if ($('flyerFontScale')) $('flyerFontScale').value = String(Math.round((Number(fsc.fontScale) || 1.0) * 100));
   if ($('flyerFontScaleVal')) $('flyerFontScaleVal').textContent = `${Math.round((Number(fsc.fontScale) || 1.0) * 100)}%`;
+  const sizePairs = [
+    ['flyerSizeTitle', 'flyerSizeTitleVal', ts.title],
+    ['flyerSizeAccent', 'flyerSizeAccentVal', ts.accent],
+    ['flyerSizeDetail', 'flyerSizeDetailVal', ts.detail],
+    ['flyerSizePoints', 'flyerSizePointsVal', ts.points],
+    ['flyerSizeCta', 'flyerSizeCtaVal', ts.cta]
+  ];
+  for (const [inpId, valId, rawVal] of sizePairs) {
+    const pct = Math.round((Number(rawVal) || 1.0) * 100);
+    if ($(inpId)) $(inpId).value = String(pct);
+    if ($(valId)) $(valId).textContent = `${pct}%`;
+  }
 
   grid.innerHTML = filtered.map((t) => {
     const isSel = !rotEnabled && activeTplId === t.id;
@@ -1651,10 +1675,22 @@ function persistFlyerStyleConfig() {
   const cfg = {
     logoVariant: $('flyerLogoVariant')?.value || 'auto',
     logoScale: Number($('flyerLogoScale')?.value || 100) / 100,
-    fontScale: Number($('flyerFontScale')?.value || 100) / 100
+    fontScale: Number($('flyerFontScale')?.value || 100) / 100,
+    textSizes: {
+      title: Number($('flyerSizeTitle')?.value || 100) / 100,
+      accent: Number($('flyerSizeAccent')?.value || 100) / 100,
+      detail: Number($('flyerSizeDetail')?.value || 100) / 100,
+      points: Number($('flyerSizePoints')?.value || 100) / 100,
+      cta: Number($('flyerSizeCta')?.value || 100) / 100
+    }
   };
   if ($('flyerLogoScaleVal')) $('flyerLogoScaleVal').textContent = `${Math.round(cfg.logoScale * 100)}%`;
   if ($('flyerFontScaleVal')) $('flyerFontScaleVal').textContent = `${Math.round(cfg.fontScale * 100)}%`;
+  if ($('flyerSizeTitleVal')) $('flyerSizeTitleVal').textContent = `${Math.round(cfg.textSizes.title * 100)}%`;
+  if ($('flyerSizeAccentVal')) $('flyerSizeAccentVal').textContent = `${Math.round(cfg.textSizes.accent * 100)}%`;
+  if ($('flyerSizeDetailVal')) $('flyerSizeDetailVal').textContent = `${Math.round(cfg.textSizes.detail * 100)}%`;
+  if ($('flyerSizePointsVal')) $('flyerSizePointsVal').textContent = `${Math.round(cfg.textSizes.points * 100)}%`;
+  if ($('flyerSizeCtaVal')) $('flyerSizeCtaVal').textContent = `${Math.round(cfg.textSizes.cta * 100)}%`;
   const idx = brands.findIndex((x) => x.id === activeBrandId);
   if (idx >= 0) brands[idx] = { ...brands[idx], flyerStyleConfig: cfg };
   const req = api('/api/brands', {
@@ -1664,12 +1700,41 @@ function persistFlyerStyleConfig() {
   flyerStyleSavePromise = req;
   return req;
 }
-['flyerLogoVariant', 'flyerLogoScale', 'flyerFontScale'].forEach((id) => {
+[
+  ['flyerLogoVariant', null],
+  ['flyerLogoScale', 'flyerLogoScaleVal'],
+  ['flyerFontScale', 'flyerFontScaleVal'],
+  ['flyerSizeTitle', 'flyerSizeTitleVal'],
+  ['flyerSizeAccent', 'flyerSizeAccentVal'],
+  ['flyerSizeDetail', 'flyerSizeDetailVal'],
+  ['flyerSizePoints', 'flyerSizePointsVal'],
+  ['flyerSizeCta', 'flyerSizeCtaVal']
+].forEach(([id, valId]) => {
   $(id)?.addEventListener('input', () => {
-    if ($('flyerLogoScaleVal') && $('flyerLogoScale')) $('flyerLogoScaleVal').textContent = `${$('flyerLogoScale').value}%`;
-    if ($('flyerFontScaleVal') && $('flyerFontScale')) $('flyerFontScaleVal').textContent = `${$('flyerFontScale').value}%`;
+    if (valId && $(valId) && $(id)) $(valId).textContent = `${$(id).value}%`;
   });
   $(id)?.addEventListener('change', persistFlyerStyleConfig);
+});
+$('btnResetTextSizes')?.addEventListener('click', () => {
+  ['flyerFontScale', 'flyerSizeTitle', 'flyerSizeAccent', 'flyerSizeDetail', 'flyerSizePoints', 'flyerSizeCta'].forEach((id) => {
+    if ($(id)) $(id).value = '100';
+  });
+  persistFlyerStyleConfig();
+});
+$('dailyStoriesCountSelect')?.addEventListener('change', async () => {
+  if (!activeBrandId) return;
+  const cnt = Math.max(1, Math.min(20, Number($('dailyStoriesCountSelect').value || 1)));
+  const idx = brands.findIndex((x) => x.id === activeBrandId);
+  if (idx >= 0) brands[idx] = { ...brands[idx], dailyStoriesProductCount: cnt };
+  await api('/api/brands', {
+    method: 'POST',
+    body: JSON.stringify({ id: activeBrandId, dailyStoriesProductCount: cnt })
+  }).catch(() => {});
+  copyDraftState = null;
+  if ($('copyEditorPanel')?.open) {
+    loadCopyDraftFromServer({ resetDirty: true });
+  }
+  updateLaunchSummary();
 });
 $('reelCustomPrompt')?.addEventListener('input', updateLaunchSummary);
 document.querySelectorAll('[data-reel-preset]').forEach((btn) => {
@@ -1963,12 +2028,14 @@ $('btnSaveContentStrategy')?.addEventListener('click', async () => {
   const customScope = getSelectedCustomScope();
   const customTopic = $('customTopicInput')?.value?.trim() || '';
   const dailyCustomTopics = collectPerDayPlannerFromDom();
+  const dailyStoriesProductCount = Math.max(1, Math.min(20, Number($('dailyStoriesCountSelect')?.value || 1)));
   try {
     await api('/api/brands', {
       method: 'POST',
       body: JSON.stringify({
         id: activeBrandId,
         topicMode,
+        dailyStoriesProductCount,
         customScope,
         customTopic,
         dailyCustomTopics,
@@ -1977,7 +2044,9 @@ $('btnSaveContentStrategy')?.addEventListener('click', async () => {
       })
     });
     $('contentStrategyMsg').textContent = topicMode === 'auto'
-      ? 'Modo automático guardado: tus productos rotarán día a día.'
+      ? (dailyStoriesProductCount > 1
+        ? `Guardado: ${dailyStoriesProductCount} productos distintos cada día en Historias (Post Cuadrado y Reel destacan 1 producto).`
+        : 'Modo automático guardado: tus productos rotarán día a día.')
       : customScope === 'per_day'
         ? 'Planificación diaria guardada para esta página.'
         : (customTopic ? `Tema diario guardado: "${customTopic}".` : 'Configuración guardada.');
@@ -2626,12 +2695,13 @@ function renderBatchPreviews(job, { scrollIntoView = false } = {}) {
 
   const stamp = Date.now();
   const items = [];
+  const totalStories = (m.stories || []).length || 3;
   for (const s of m.stories || []) {
     items.push({
       type: 'image',
-      badge: `Historia ${s.index}/3`,
-      title: `Historia ${s.index}/3 · ${s.title || 'Flyer 9:16'}`,
-      subtitle: 'Formato vertical 9:16 para Instagram y Facebook Stories',
+      badge: `Historia ${s.index}/${totalStories}`,
+      title: `Historia ${s.index}/${totalStories} · ${s.title || 'Flyer 9:16'}`,
+      subtitle: s.productName ? `Producto: ${s.productName}${s.productPrice ? ` (${s.productPrice})` : ''} · Formato 9:16` : 'Formato vertical 9:16 para Instagram y Facebook Stories',
       fileName: s.fileName,
       url: `${API_BASE}/api/batches/${job.id}/${s.fileName}?t=${stamp}`
     });
@@ -2639,9 +2709,9 @@ function renderBatchPreviews(job, { scrollIntoView = false } = {}) {
   if (m.feedFlyer) {
     items.push({
       type: 'image',
-      badge: 'Feed 4:5',
-      title: `Flyer Feed · ${m.feedFlyer.title || 'Publicación 4:5'}`,
-      subtitle: 'Formato retrato 4:5 para el Feed',
+      badge: 'Post 1:1',
+      title: `Post Cuadrado · ${m.feedFlyer.title || 'Publicación 1:1'}`,
+      subtitle: 'Formato cuadrado 1:1 para el Feed (1 producto principal)',
       fileName: m.feedFlyer.fileName,
       url: `${API_BASE}/api/batches/${job.id}/${m.feedFlyer.fileName}?t=${stamp}`
     });
@@ -2794,6 +2864,7 @@ async function launchJob(mode) {
       const checkedAngles = [...document.querySelectorAll('#contentAnglesGrid input[type="checkbox"]:checked')].map((i) => i.value);
       const patch = {
         topicMode,
+        dailyStoriesProductCount: Math.max(1, Math.min(20, Number($('dailyStoriesCountSelect')?.value || b.dailyStoriesProductCount || 1))),
         customScope,
         customTopic,
         dailyCustomTopics,
@@ -2863,71 +2934,227 @@ $('btnCopyCaption')?.addEventListener('click', async () => {
 });
 
 // =========================================================================
-// EDITOR OPCIONAL DE TEXTOS PRE-GENERACIÓN (3 HISTORIAS + FEED + REEL + CAPTION)
+// EDITOR AVANZADO DE TEXTOS PRE-GENERACIÓN (1-20 HISTORIAS + POST + REEL + CAPTION
+// + PLANTILLAS GUARDABLES A NIVEL DE CUENTA + TONOS + PROPAGACIÓN INLINE)
 // =========================================================================
 let copyDraftState = null;
 let copyDraftDirty = false;
 let copyDraftTab = 'story1';
 let copyDraftBrandId = '';
+let accountCopyTemplates = [];
 
-function markCopyDraftDirty() {
+function markCopyDraftDirty(msg = '') {
   copyDraftDirty = true;
   if ($('copyEditorStatus')) {
-    $('copyEditorStatus').textContent = 'Textos personalizados activos: se usarán exactamente tus textos al generar.';
+    $('copyEditorStatus').textContent = msg || 'Textos personalizados activos: se usarán exactamente tus textos al generar.';
   }
+}
+
+function renderCopyTemplateDropdown() {
+  const sel = $('copyTemplateSelect');
+  if (!sel) return;
+  const prev = sel.value || '';
+  sel.innerHTML = [
+    '<option value="">Selecciona una plantilla guardada...</option>',
+    ...accountCopyTemplates.map((t) => {
+      const meta = [
+        t.tone ? `tono ${t.tone}` : '',
+        t.storiesCount ? `${t.storiesCount} hist.` : ''
+      ].filter(Boolean).join(' · ');
+      return `<option value="${escHtml(t.id)}">${escHtml(t.name)}${meta ? ` (${escHtml(meta)})` : ''}</option>`;
+    })
+  ].join('');
+  if (prev && accountCopyTemplates.some((t) => t.id === prev)) sel.value = prev;
+  const hasSel = Boolean(sel.value);
+  if ($('btnRenameCopyTemplate')) $('btnRenameCopyTemplate').style.display = hasSel ? 'inline-flex' : 'none';
+  if ($('btnDeleteCopyTemplate')) $('btnDeleteCopyTemplate').style.display = hasSel ? 'inline-flex' : 'none';
+}
+
+async function loadAccountCopyTemplates() {
+  try {
+    const res = await api('/api/copy-templates');
+    accountCopyTemplates = Array.isArray(res.templates) ? res.templates : [];
+    renderCopyTemplateDropdown();
+  } catch {}
+}
+
+function renderCopyEditorTabs() {
+  const tabsWrap = $('copyEditorTabs');
+  if (!tabsWrap) return;
+  const stories = Array.isArray(copyDraftState?.stories) && copyDraftState.stories.length
+    ? copyDraftState.stories
+    : [{ index: 1 }, { index: 2 }, { index: 3 }];
+  const validIds = new Set([...stories.map((_, i) => `story${i + 1}`), 'feed', 'reel', 'caption']);
+  if (!validIds.has(copyDraftTab)) copyDraftTab = 'story1';
+
+  const storyButtons = stories.map((st, i) => {
+    const id = `story${i + 1}`;
+    const shortProd = st?.productName && stories.length > 3 ? ` · ${st.productName.slice(0, 14)}` : '';
+    return `<button type="button" class="copy-tab ${copyDraftTab === id ? 'active' : ''}" data-copy-tab="${id}">Historia ${i + 1}${escHtml(shortProd)}</button>`;
+  }).join('');
+
+  tabsWrap.innerHTML = `
+    ${storyButtons}
+    <button type="button" class="copy-tab ${copyDraftTab === 'feed' ? 'active' : ''}" data-copy-tab="feed">Post Cuadrado</button>
+    <button type="button" class="copy-tab ${copyDraftTab === 'reel' ? 'active' : ''}" data-copy-tab="reel">Video Reel</button>
+    <button type="button" class="copy-tab ${copyDraftTab === 'caption' ? 'active' : ''}" data-copy-tab="caption">Descripción</button>
+  `;
+}
+
+function propagateSingleFieldToAllFlyers({ field = '', cardIdx = null, cfield = '', value = '' }) {
+  if (!copyDraftState) return;
+  const stories = Array.isArray(copyDraftState.stories) ? copyDraftState.stories : [];
+  const allTargets = [...stories, ...(copyDraftState.feed ? [copyDraftState.feed] : [])];
+
+  for (const t of allTargets) {
+    if (!t || typeof t !== 'object') continue;
+    if (cardIdx !== null && cfield) {
+      if (!Array.isArray(t.cards)) t.cards = [];
+      while (t.cards.length <= cardIdx) t.cards.push({ title: '', desc: '' });
+      t.cards[cardIdx][cfield] = value;
+    } else if (field) {
+      t[field] = value;
+    }
+  }
+  if (copyDraftState.reel && field === 'ctaLabel') {
+    copyDraftState.reel.ctaLabel = value;
+  }
+  if (copyDraftState.reel && Array.isArray(copyDraftState.reel.scenes)) {
+    if (field === 'headline') copyDraftState.reel.scenes.forEach((sc) => { sc.headline = value; });
+    if (field === 'detailDescription') copyDraftState.reel.scenes.forEach((sc) => { sc.body = value; });
+  }
+  markCopyDraftDirty(`Campo copiado a los demás flyers (${allTargets.length} piezas actualizadas).`);
+}
+
+function getActiveFlyerSlotObj() {
+  if (!copyDraftState) return null;
+  if (copyDraftTab === 'feed') return copyDraftState.feed || null;
+  if (copyDraftTab.startsWith('story')) {
+    const idx = Number(copyDraftTab.replace('story', '')) - 1;
+    return copyDraftState.stories?.[idx] || copyDraftState.stories?.[0] || null;
+  }
+  return copyDraftState.stories?.[0] || copyDraftState.feed || null;
+}
+
+function cloneFlyerTextsInto(source, dest) {
+  if (!source || !dest) return;
+  dest.tag = source.tag || '';
+  dest.headline = source.headline || '';
+  dest.accent = source.accent || '';
+  dest.detailDescription = source.detailDescription || '';
+  dest.ctaLabel = source.ctaLabel || '';
+  dest.cards = (Array.isArray(source.cards) ? source.cards : []).map((c) => ({
+    title: c?.title || '',
+    desc: c?.desc || ''
+  }));
+}
+
+function syncCurrentTextsToAllStories() {
+  if (!copyDraftState) return;
+  const src = getActiveFlyerSlotObj();
+  if (!src) return;
+  const stories = Array.isArray(copyDraftState.stories) ? copyDraftState.stories : [];
+  for (const st of stories) cloneFlyerTextsInto(src, st);
+  markCopyDraftDirty(`Mismos textos aplicados a las ${stories.length} Historias.`);
+  renderCopyEditorFields();
+}
+
+function syncCurrentTextsToAllFiles() {
+  if (!copyDraftState) return;
+  const src = getActiveFlyerSlotObj();
+  if (!src) return;
+  const stories = Array.isArray(copyDraftState.stories) ? copyDraftState.stories : [];
+  for (const st of stories) cloneFlyerTextsInto(src, st);
+  if (copyDraftState.feed) cloneFlyerTextsInto(src, copyDraftState.feed);
+  if (copyDraftState.reel && Array.isArray(copyDraftState.reel.scenes)) {
+    copyDraftState.reel.scenes = copyDraftState.reel.scenes.map((sc, i) => ({
+      ...sc,
+      kicker: src.tag || sc.kicker,
+      headline: i === 0 ? (src.headline || sc.headline) : (src.cards?.[i]?.title || src.accent || src.headline || sc.headline),
+      body: i === 0 ? (src.detailDescription || sc.body) : (src.cards?.[i]?.desc || src.detailDescription || sc.body),
+      captionText: i === 0 ? `${src.headline || ''} ${src.accent || ''}`.trim() : (src.cards?.[i]?.title || src.headline || sc.captionText)
+    }));
+    copyDraftState.reel.ctaLabel = src.ctaLabel || copyDraftState.reel.ctaLabel;
+  }
+  markCopyDraftDirty(`Mismos textos aplicados a todos los archivos (${stories.length} Historias + Post Cuadrado + Video Reel).`);
+  renderCopyEditorFields();
 }
 
 function renderCopyEditorFields() {
   const wrap = $('copyEditorFields');
   if (!wrap) return;
+  renderCopyEditorTabs();
   if (!copyDraftState) {
-    wrap.innerHTML = '<p class="muted-sub">Pulsa "Cargar sugeridos" para ver y editar los textos de cada pieza.</p>';
+    wrap.innerHTML = '<p class="muted-sub">Pulsa "Recargar actuales" o "Llenado sugerido" para ver y editar los textos de cada pieza.</p>';
     return;
   }
 
-  document.querySelectorAll('#copyEditorTabs .copy-tab').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.copyTab === copyDraftTab);
-  });
+  const propBtn = (attrs) => `<button type="button" class="btn-propagate-field" ${attrs} title="Escribir este mismo texto en los demás flyers">En todos</button>`;
 
   const renderFlyerFields = (slotObj, kind) => {
     const cards = Array.isArray(slotObj.cards) ? slotObj.cards : [];
+    const prodBanner = slotObj.productName
+      ? `<div class="muted-sub" style="margin-bottom:4px;"><strong>Producto en esta pieza:</strong> ${escHtml(slotObj.productName)}${slotObj.productPrice ? ` · ${escHtml(slotObj.productPrice)}` : ''}</div>`
+      : '';
     return `
+      ${prodBanner}
       <div class="copy-grid-2">
         <div class="field-clean">
           <label>Etiqueta superior</label>
-          <input type="text" data-cf-kind="${kind}" data-cf-field="tag" value="${escHtml(slotObj.tag || '')}" />
+          <div class="copy-field-row-inline">
+            <input type="text" data-cf-kind="${kind}" data-cf-field="tag" value="${escHtml(slotObj.tag || '')}" />
+            ${propBtn('data-prop-field="tag"')}
+          </div>
         </div>
         <div class="field-clean">
           <label>Botón / Llamado a la acción (CTA)</label>
-          <input type="text" data-cf-kind="${kind}" data-cf-field="ctaLabel" value="${escHtml(slotObj.ctaLabel || '')}" />
+          <div class="copy-field-row-inline">
+            <input type="text" data-cf-kind="${kind}" data-cf-field="ctaLabel" value="${escHtml(slotObj.ctaLabel || '')}" />
+            ${propBtn('data-prop-field="ctaLabel"')}
+          </div>
         </div>
       </div>
       <div class="copy-grid-2">
         <div class="field-clean">
           <label>Título principal</label>
-          <input type="text" data-cf-kind="${kind}" data-cf-field="headline" value="${escHtml(slotObj.headline || '')}" />
+          <div class="copy-field-row-inline">
+            <input type="text" data-cf-kind="${kind}" data-cf-field="headline" value="${escHtml(slotObj.headline || '')}" />
+            ${propBtn('data-prop-field="headline"')}
+          </div>
         </div>
         <div class="field-clean">
           <label>Subtítulo / Acento destacado</label>
-          <input type="text" data-cf-kind="${kind}" data-cf-field="accent" value="${escHtml(slotObj.accent || '')}" />
+          <div class="copy-field-row-inline">
+            <input type="text" data-cf-kind="${kind}" data-cf-field="accent" value="${escHtml(slotObj.accent || '')}" />
+            ${propBtn('data-prop-field="accent"')}
+          </div>
         </div>
       </div>
       <div class="field-clean">
         <label>Texto descriptivo del flyer</label>
-        <textarea rows="2" data-cf-kind="${kind}" data-cf-field="detailDescription">${escHtml(slotObj.detailDescription || '')}</textarea>
+        <div class="copy-field-row-inline">
+          <textarea rows="2" data-cf-kind="${kind}" data-cf-field="detailDescription">${escHtml(slotObj.detailDescription || '')}</textarea>
+          ${propBtn('data-prop-field="detailDescription"')}
+        </div>
       </div>
       ${cards.length ? `
         <div class="copy-cards-sub">
-          <span class="copy-cards-heading">Puntos destacados del flyer</span>
+          <span class="copy-cards-heading">Puntos destacados del flyer (puedes copiar cada campo a los demás flyers desde la misma línea)</span>
           ${cards.map((c, idx) => `
             <div class="copy-grid-2">
               <div class="field-clean">
                 <label>Punto ${idx + 1} · Título</label>
-                <input type="text" data-cf-kind="${kind}" data-cf-card="${idx}" data-cf-cfield="title" value="${escHtml(c.title || '')}" />
+                <div class="copy-field-row-inline">
+                  <input type="text" data-cf-kind="${kind}" data-cf-card="${idx}" data-cf-cfield="title" value="${escHtml(c.title || '')}" />
+                  ${propBtn(`data-prop-card="${idx}" data-prop-cfield="title"`)}
+                </div>
               </div>
               <div class="field-clean">
                 <label>Punto ${idx + 1} · Detalle</label>
-                <input type="text" data-cf-kind="${kind}" data-cf-card="${idx}" data-cf-cfield="desc" value="${escHtml(c.desc || '')}" />
+                <div class="copy-field-row-inline">
+                  <input type="text" data-cf-kind="${kind}" data-cf-card="${idx}" data-cf-cfield="desc" value="${escHtml(c.desc || '')}" />
+                  ${propBtn(`data-prop-card="${idx}" data-prop-cfield="desc"`)}
+                </div>
               </div>
             </div>
           `).join('')}
@@ -2936,7 +3163,7 @@ function renderCopyEditorFields() {
     `;
   };
 
-  if (copyDraftTab === 'story1' || copyDraftTab === 'story2' || copyDraftTab === 'story3') {
+  if (copyDraftTab.startsWith('story')) {
     const idx = Number(copyDraftTab.replace('story', '')) - 1;
     const st = copyDraftState.stories?.[idx] || {};
     wrap.innerHTML = renderFlyerFields(st, copyDraftTab);
@@ -3026,6 +3253,25 @@ function renderCopyEditorFields() {
       markCopyDraftDirty();
     });
   });
+
+  // Botón inline "En todos" en la misma línea de cada campo de texto
+  wrap.querySelectorAll('.btn-propagate-field').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const row = btn.closest('.copy-field-row-inline');
+      const input = row?.querySelector('input, textarea');
+      if (!input) return;
+      const field = btn.dataset.propField || '';
+      const cardIdx = btn.dataset.propCard !== undefined ? Number(btn.dataset.propCard) : null;
+      const cfield = btn.dataset.propCfield || '';
+      propagateSingleFieldToAllFlyers({ field, cardIdx, cfield, value: input.value });
+      btn.classList.add('copied');
+      btn.textContent = '✓ Copiado';
+      setTimeout(() => {
+        btn.classList.remove('copied');
+        btn.textContent = 'En todos';
+      }, 1400);
+    });
+  });
 }
 
 async function loadCopyDraftFromServer({ resetDirty = true } = {}) {
@@ -3039,20 +3285,26 @@ async function loadCopyDraftFromServer({ resetDirty = true } = {}) {
       : '';
     const focusVal = $('productFocusSelect')?.value;
     const productIndex = (topicMode === 'auto' && focusVal && focusVal !== 'auto') ? Number(focusVal) : null;
-    const res = await api('/api/jobs/preview-copy', {
-      method: 'POST',
-      body: JSON.stringify({
-        brandId: activeBrandId,
-        ...(customTopic ? { customTopic } : {}),
-        ...(productIndex !== null ? { productIndex } : {})
-      })
-    });
+    const dailyStoriesProductCount = Math.max(1, Math.min(20, Number($('dailyStoriesCountSelect')?.value || 1)));
+    const [res] = await Promise.all([
+      api('/api/jobs/preview-copy', {
+        method: 'POST',
+        body: JSON.stringify({
+          brandId: activeBrandId,
+          dailyStoriesProductCount,
+          ...(customTopic ? { customTopic } : {}),
+          ...(productIndex !== null ? { productIndex } : {})
+        })
+      }),
+      loadAccountCopyTemplates()
+    ]);
     copyDraftState = res.draft;
     copyDraftBrandId = activeBrandId;
     if (resetDirty) copyDraftDirty = false;
     const prodLabel = res.draft?.featuredProduct?.name || 'tu tema actual';
+    const stCount = Array.isArray(res.draft?.stories) ? res.draft.stories.length : 3;
     if ($('copyEditorStatus')) {
-      $('copyEditorStatus').textContent = `Textos sugeridos cargados para "${prodLabel}". Edita solo lo que quieras cambiar (opcional).`;
+      $('copyEditorStatus').textContent = `Textos cargados (${stCount} Historias + Post Cuadrado + Reel) para "${prodLabel}". Puedes editar, aplicar llenado sugerido por tono o guardar como plantilla.`;
     }
     renderCopyEditorFields();
   } catch (err) {
@@ -3079,6 +3331,147 @@ $('btnResetCopyDraft')?.addEventListener('click', () => {
   copyDraftDirty = false;
   loadCopyDraftFromServer({ resetDirty: true });
 });
+
+$('copyTemplateSelect')?.addEventListener('change', () => {
+  const hasSel = Boolean($('copyTemplateSelect')?.value);
+  if ($('btnRenameCopyTemplate')) $('btnRenameCopyTemplate').style.display = hasSel ? 'inline-flex' : 'none';
+  if ($('btnDeleteCopyTemplate')) $('btnDeleteCopyTemplate').style.display = hasSel ? 'inline-flex' : 'none';
+});
+
+$('btnApplyCopyTemplate')?.addEventListener('click', () => {
+  const tid = $('copyTemplateSelect')?.value || '';
+  if (!tid) {
+    alert('Selecciona primero una plantilla de textos guardada.');
+    return;
+  }
+  const tpl = accountCopyTemplates.find((t) => t.id === tid);
+  if (!tpl || !tpl.copy) return;
+  const cloned = JSON.parse(JSON.stringify(tpl.copy));
+  const curStoriesCount = Array.isArray(copyDraftState?.stories) ? copyDraftState.stories.length : 3;
+  // Si la página actual tiene más o menos Historias configuradas, adaptar suavemente manteniendo los textos de la plantilla
+  if (Array.isArray(cloned.stories) && cloned.stories.length && cloned.stories.length < curStoriesCount) {
+    const baseStories = cloned.stories;
+    while (cloned.stories.length < curStoriesCount) {
+      const sample = JSON.parse(JSON.stringify(baseStories[cloned.stories.length % baseStories.length]));
+      sample.index = cloned.stories.length + 1;
+      cloned.stories.push(sample);
+    }
+  }
+  copyDraftState = {
+    ...(copyDraftState || {}),
+    stories: cloned.stories || copyDraftState?.stories || [],
+    feed: cloned.feed || copyDraftState?.feed || null,
+    reel: cloned.reel || copyDraftState?.reel || null,
+    caption: cloned.caption ?? copyDraftState?.caption ?? ''
+  };
+  if (tpl.tone && $('copyToneSelect')) $('copyToneSelect').value = tpl.tone;
+  markCopyDraftDirty(`Plantilla "${tpl.name}" aplicada a esta página. Puedes editar o generar directo.`);
+  renderCopyEditorFields();
+});
+
+$('btnSaveCopyTemplate')?.addEventListener('click', async () => {
+  if (!copyDraftState) {
+    await loadCopyDraftFromServer({ resetDirty: false });
+    if (!copyDraftState) return;
+  }
+  const b = getActiveBrandObj();
+  const suggestedName = `${b?.name || 'Mi plantilla'} · ${$('copyToneSelect')?.value || 'moderno'}`;
+  const name = prompt('Nombre para guardar esta plantilla de textos (disponible en cualquier página de tu cuenta):', suggestedName);
+  if (!name || !name.trim()) return;
+  try {
+    const res = await api('/api/copy-templates', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: name.trim(),
+        tone: $('copyToneSelect')?.value || '',
+        sourceBrandName: b?.name || '',
+        copy: copyDraftState
+      })
+    });
+    accountCopyTemplates = Array.isArray(res.templates) ? res.templates : accountCopyTemplates;
+    renderCopyTemplateDropdown();
+    if (res.template?.id && $('copyTemplateSelect')) {
+      $('copyTemplateSelect').value = res.template.id;
+      if ($('btnRenameCopyTemplate')) $('btnRenameCopyTemplate').style.display = 'inline-flex';
+      if ($('btnDeleteCopyTemplate')) $('btnDeleteCopyTemplate').style.display = 'inline-flex';
+    }
+    if ($('copyEditorStatus')) {
+      $('copyEditorStatus').textContent = `Plantilla "${name.trim()}" guardada en tu cuenta. Ya puedes invocarla en cualquier otra página.`;
+    }
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+$('btnRenameCopyTemplate')?.addEventListener('click', async () => {
+  const tid = $('copyTemplateSelect')?.value || '';
+  const tpl = accountCopyTemplates.find((t) => t.id === tid);
+  if (!tpl) return;
+  const next = prompt('Nuevo nombre para la plantilla de textos:', tpl.name || '');
+  if (!next || !next.trim()) return;
+  try {
+    const res = await api(`/api/copy-templates/${encodeURIComponent(tid)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name: next.trim() })
+    });
+    accountCopyTemplates = Array.isArray(res.templates) ? res.templates : accountCopyTemplates;
+    renderCopyTemplateDropdown();
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+$('btnDeleteCopyTemplate')?.addEventListener('click', async () => {
+  const tid = $('copyTemplateSelect')?.value || '';
+  const tpl = accountCopyTemplates.find((t) => t.id === tid);
+  if (!tpl || !confirm(`¿Eliminar la plantilla de textos "${tpl.name}" de tu cuenta?`)) return;
+  try {
+    const res = await api(`/api/copy-templates/${encodeURIComponent(tid)}`, { method: 'DELETE' });
+    accountCopyTemplates = Array.isArray(res.templates) ? res.templates : [];
+    renderCopyTemplateDropdown();
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+$('btnSuggestCopyByTone')?.addEventListener('click', async () => {
+  if (!activeBrandId) return;
+  const tone = $('copyToneSelect')?.value || 'moderno';
+  const btn = $('btnSuggestCopyByTone');
+  if (btn) btn.disabled = true;
+  if ($('copyEditorStatus')) $('copyEditorStatus').textContent = `Generando llenado sugerido en tono "${tone}" para tus flyers y descripción...`;
+  try {
+    const topicMode = $('radioModeCustom')?.checked ? 'custom' : 'auto';
+    const customScope = $('radioScopePerDay')?.checked ? 'per_day' : 'all_days';
+    const customTopic = topicMode === 'custom' && customScope === 'all_days'
+      ? ($('customTopicInput')?.value?.trim() || '')
+      : '';
+    const focusVal = $('productFocusSelect')?.value;
+    const productIndex = (topicMode === 'auto' && focusVal && focusVal !== 'auto') ? Number(focusVal) : null;
+    const dailyStoriesProductCount = Math.max(1, Math.min(20, Number($('dailyStoriesCountSelect')?.value || 1)));
+    const res = await api('/api/jobs/suggest-copy', {
+      method: 'POST',
+      body: JSON.stringify({
+        brandId: activeBrandId,
+        tone,
+        dailyStoriesProductCount,
+        ...(customTopic ? { customTopic } : {}),
+        ...(productIndex !== null ? { productIndex } : {})
+      })
+    });
+    copyDraftState = res.draft;
+    copyDraftBrandId = activeBrandId;
+    markCopyDraftDirty(`¡Llenado sugerido aplicado en tono "${tone}"! Revisa, ajusta o guarda como plantilla.`);
+    renderCopyEditorFields();
+  } catch (err) {
+    if ($('copyEditorStatus')) $('copyEditorStatus').textContent = `Error generando sugerencia: ${err.message}`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+$('btnSyncStoriesCopy')?.addEventListener('click', syncCurrentTextsToAllStories);
+$('btnSyncAllFilesCopy')?.addEventListener('click', syncCurrentTextsToAllFiles);
 
 $('btnSend2FA')?.addEventListener('click', async () => {
   const code = $('twoFaInput').value.trim();

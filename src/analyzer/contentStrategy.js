@@ -299,10 +299,17 @@ function diffCalendarDays(startDateStr, targetDateStr) {
   return Math.round((t - s) / 86400000);
 }
 
+function sanitizeDailyStoriesCount(raw) {
+  const n = Math.floor(Number(raw));
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.max(1, Math.min(20, n));
+}
+
 /**
  * Rota automáticamente entre los productos identificados de la página:
- * cada día del calendario habla de un producto distinto, respetando el orden
- * y las fijaciones por fecha configuradas por el usuario en `calendarConfig`.
+ * cada día del calendario habla de un producto distinto (o hasta N productos diarios
+ * en Historias cuando `dailyStoriesProductCount` > 1), respetando el orden y las
+ * fijaciones por fecha configuradas por el usuario en `calendarConfig`.
  */
 function pickProductForDay(brand, dayOffset = 0, explicitProductIndex = null) {
   const allProducts = Array.isArray(brand?.products) && brand.products.length ? brand.products : [];
@@ -368,6 +375,36 @@ function pickProductForDay(brand, dayOffset = 0, explicitProductIndex = null) {
     isOverride: false,
     targetDate
   };
+}
+
+/**
+ * Selecciona hasta `count` (1..20) productos para las Historias del día.
+ * El producto #1 siempre coincide con `pickProductForDay` (usado también por el Post Cuadrado y el Video Reel).
+ */
+function pickProductsForStoriesDay(brand, dayOffset = 0, count = 1, explicitProductIndex = null) {
+  const safeCount = sanitizeDailyStoriesCount(count);
+  const allProducts = Array.isArray(brand?.products) && brand.products.length ? brand.products : [];
+  if (!allProducts.length) return [];
+
+  const cal = brand?.calendarConfig || {};
+  const disabledSet = new Set(Array.isArray(cal.disabledProductIds) ? cal.disabledProductIds : []);
+  const activeProducts = allProducts.filter((p) => !disabledSet.has(p.id));
+  const pool = activeProducts.length ? activeProducts : allProducts;
+
+  const primary = pickProductForDay(brand, dayOffset, explicitProductIndex);
+  const firstProd = primary?.product || pool[0];
+  const startPoolIdx = Math.max(0, pool.findIndex((p) => p.id === firstProd.id));
+
+  const picked = [];
+  for (let i = 0; i < safeCount; i++) {
+    const prod = pool[(startPoolIdx + i) % pool.length];
+    picked.push({
+      product: prod,
+      slotIndex: i,
+      cyclePass: Math.floor(i / pool.length)
+    });
+  }
+  return picked;
 }
 
 /**
@@ -765,18 +802,34 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
  *   - topicMode === 'custom' + customScope === 'all_days': el tema/producto definido por el cliente para todos los días.
  *   - topicMode === 'custom' + customScope === 'per_day': el producto (con precio) o texto elegido para ese día específico.
  */
-function buildDailyBatchForBrand(brand, dayOffset = 0, customTopicOverride = '', explicitProductIndex = null) {
+function buildDailyBatchForBrand(brand, dayOffset = 0, customTopicOverride = '', explicitProductIndex = null, overrideStoriesProductCount = null) {
   const angles = sanitizeContentAngles(brand?.contentAngles);
   const customInstruction = String(brand?.contentCustomPrompt || '').trim();
   const topicMode = resolveBrandTopicMode(brand);
   const customScope = resolveBrandCustomScope(brand);
   const allProducts = Array.isArray(brand?.products) ? brand.products : [];
+  const dailyStoriesProductCount = sanitizeDailyStoriesCount(
+    overrideStoriesProductCount !== null && overrideStoriesProductCount !== undefined
+      ? overrideStoriesProductCount
+      : (brand?.dailyStoriesProductCount || 1)
+  );
 
-  const buildFromProduct = (prod, { isCustomTopic = false, productIndex = 0, nextProduct = null } = {}) => {
-    const storyAngles = [angles[0], angles[1 % angles.length], angles[2 % angles.length]];
-    const storyTopics = storyAngles.map((angleId, i) =>
-      buildTopicForAngle({ brand, product: prod, angleId, customInstruction, slotIndex: i })
-    );
+  const buildFromProduct = (prod, { isCustomTopic = false, productIndex = 0, nextProduct = null, multiStoryProducts = null } = {}) => {
+    let storyTopics;
+    if (Array.isArray(multiStoryProducts) && multiStoryProducts.length > 1) {
+      // Modo multi-producto diario (hasta 20 productos/día): SOLO aplica a las Historias.
+      // Cada Historia destaca un producto distinto del día con su precio y enfoque asignado.
+      storyTopics = multiStoryProducts.map((entry, i) => {
+        const angleId = angles[(i + (entry.cyclePass || 0)) % angles.length];
+        return buildTopicForAngle({ brand, product: entry.product, angleId, customInstruction, slotIndex: i });
+      });
+    } else {
+      const storyAngles = [angles[0], angles[1 % angles.length], angles[2 % angles.length]];
+      storyTopics = storyAngles.map((angleId, i) =>
+        buildTopicForAngle({ brand, product: prod, angleId, customInstruction, slotIndex: i })
+      );
+    }
+    // El Post Cuadrado (feedTopic) y el Video Reel siempre destacan 1 solo producto (el principal del día).
     const primaryAngle = angles.includes('detallar_pedido') ? 'detallar_pedido' : angles[0];
     const feedBase = buildTopicForAngle({ brand, product: prod, angleId: primaryAngle, customInstruction, slotIndex: 99 });
     if (angles.includes('como_solicitar') && primaryAngle !== 'como_solicitar') {
@@ -796,6 +849,10 @@ function buildDailyBatchForBrand(brand, dayOffset = 0, customTopicOverride = '',
       productIndex,
       totalProducts: Math.max(1, allProducts.length),
       nextProduct: nextProduct || allProducts[(productIndex + 1) % Math.max(1, allProducts.length)] || prod,
+      dailyStoriesProductCount: Array.isArray(multiStoryProducts) && multiStoryProducts.length > 1 ? multiStoryProducts.length : 1,
+      storyProducts: Array.isArray(multiStoryProducts) && multiStoryProducts.length > 1
+        ? multiStoryProducts.map((e) => ({ id: e.product.id, name: e.product.name, price: e.product.price || '' }))
+        : [{ id: prod.id, name: prod.name, price: prod.price || '' }],
       isCustomTopic,
       topicMode,
       customScope,
@@ -841,16 +898,21 @@ function buildDailyBatchForBrand(brand, dayOffset = 0, customTopicOverride = '',
     }
   }
 
-  // Modo automático (o fallback si el día en modo per_day quedó sin configurar)
+  // Modo automático (diferentes productos cada día; soporta hasta 20 productos diarios en Historias)
   const picked = pickProductForDay(brand, dayOffset, explicitProductIndex);
   if (!picked) {
     return null;
   }
 
+  const multiStoryProducts = dailyStoriesProductCount > 1
+    ? pickProductsForStoriesDay(brand, dayOffset, dailyStoriesProductCount, explicitProductIndex)
+    : null;
+
   return buildFromProduct(picked.product, {
     isCustomTopic: false,
     productIndex: picked.productIndex,
-    nextProduct: picked.nextProduct
+    nextProduct: picked.nextProduct,
+    multiStoryProducts
   });
 }
 
@@ -859,6 +921,7 @@ module.exports = {
   DEFAULT_CONTENT_ANGLES,
   WEEKDAY_KEYS,
   sanitizeContentAngles,
+  sanitizeDailyStoriesCount,
   cleanBrandDomain,
   cleanBrandWhatsapp,
   resolveBrandTopicMode,
@@ -869,6 +932,7 @@ module.exports = {
   getLocalDateKey,
   diffCalendarDays,
   pickProductForDay,
+  pickProductsForStoriesDay,
   organizeProductsByTheme,
   buildProductCalendar,
   buildCustomTopicProduct,

@@ -68,6 +68,16 @@ const {
   renameCustomTemplate,
   deleteCustomTemplate
 } = require('./creative/customTemplateStore');
+const {
+  listCopyTemplates,
+  saveCopyTemplate,
+  renameCopyTemplate,
+  deleteCopyTemplate
+} = require('./creative/copyTemplateStore');
+const {
+  COPY_TONE_OPTIONS,
+  applyToneToDraft
+} = require('./creative/copyTonePrefill');
 const { submitTwoFactorCode } = require('./rpa/socialPublisher');
 const connectSessions = require('./rpa/connectSessions');
 
@@ -101,7 +111,7 @@ function readMobileAppVersion() {
       if (m) return m[1].trim();
     }
   } catch {}
-  return '3.4.0';
+  return '3.5.0';
 }
 const MOBILE_APP_VERSION = readMobileAppVersion();
 
@@ -1968,7 +1978,8 @@ app.post('/api/jobs/preview-copy', async (req, res) => {
       brandId = defaultBrand,
       dayOffset = 0,
       productIndex = null,
-      customTopic = ''
+      customTopic = '',
+      dailyStoriesProductCount = null
     } = req.body || {};
     const brand = getBrand(brandId, actor.ownerId);
     if (!brand) return res.status(404).json({ ok: false, error: 'Marca no encontrada en tu cuenta.' });
@@ -1976,12 +1987,81 @@ app.post('/api/jobs/preview-copy', async (req, res) => {
       brand,
       dayOffset: Number(dayOffset || 0),
       productIndex,
-      customTopic: String(customTopic || '').trim()
+      customTopic: String(customTopic || '').trim(),
+      dailyStoriesProductCount
     });
     res.json({ ok: true, draft });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
   }
+});
+
+// Tonos disponibles y llenado sugerido inteligente para textos y descripciones
+app.get('/api/copy-tones', (_req, res) => {
+  res.json({ ok: true, tones: COPY_TONE_OPTIONS });
+});
+
+app.post('/api/jobs/suggest-copy', async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const defaultBrand = listBrands(actor.ownerId)[0]?.id;
+    const {
+      brandId = defaultBrand,
+      tone = 'moderno',
+      dayOffset = 0,
+      productIndex = null,
+      customTopic = '',
+      dailyStoriesProductCount = null
+    } = req.body || {};
+    const brand = getBrand(brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Marca no encontrada en tu cuenta.' });
+    const baseDraft = await buildBatchCopyDraft({
+      brand,
+      dayOffset: Number(dayOffset || 0),
+      productIndex,
+      customTopic: String(customTopic || '').trim(),
+      dailyStoriesProductCount
+    });
+    const draft = applyToneToDraft({ draft: baseDraft, brand, tone });
+    res.json({ ok: true, tone: draft.tone, draft });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+// Plantillas de textos guardables a nivel de cuenta (reutilizables en cualquier página del usuario)
+app.get('/api/copy-templates', (req, res) => {
+  const actor = resolveActor(req);
+  res.json({ ok: true, templates: listCopyTemplates(actor.ownerId) });
+});
+
+app.post('/api/copy-templates', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const { id, name, tone, sourceBrandName, copy } = req.body || {};
+    const saved = saveCopyTemplate(actor.ownerId, { id, name, tone, sourceBrandName, copy });
+    res.json({ ok: true, template: saved, templates: listCopyTemplates(actor.ownerId) });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.patch('/api/copy-templates/:templateId', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const updated = renameCopyTemplate(req.params.templateId, actor.ownerId, req.body?.name);
+    if (!updated) return res.status(404).json({ ok: false, error: 'Plantilla de textos no encontrada.' });
+    res.json({ ok: true, template: updated, templates: listCopyTemplates(actor.ownerId) });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete('/api/copy-templates/:templateId', (req, res) => {
+  const actor = resolveActor(req);
+  const deleted = deleteCopyTemplate(req.params.templateId, actor.ownerId);
+  if (!deleted) return res.status(404).json({ ok: false, error: 'Plantilla de textos no encontrada.' });
+  res.json({ ok: true, templates: listCopyTemplates(actor.ownerId) });
 });
 
 app.post('/api/jobs/run', (req, res) => {

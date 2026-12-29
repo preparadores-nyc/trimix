@@ -42,6 +42,11 @@ class _StepStyleViewState extends State<StepStyleView> {
   String _logoVariant = 'auto';
   double _logoScale = 1.0;
   double _fontScale = 1.0;
+  double _sizeTitle = 1.0;
+  double _sizeAccent = 1.0;
+  double _sizeDetail = 1.0;
+  double _sizePoints = 1.0;
+  double _sizeCta = 1.0;
   String _reelStyle = 'flyer_sync';
   bool _reelRotEnabled = false;
   List<String> _reelRotStyles = [];
@@ -81,6 +86,13 @@ class _StepStyleViewState extends State<StepStyleView> {
     _logoVariant = (fsc['logoVariant'] ?? 'auto').toString();
     _logoScale = ((fsc['logoScale'] is num) ? (fsc['logoScale'] as num).toDouble() : 1.0).clamp(0.6, 1.8);
     _fontScale = ((fsc['fontScale'] is num) ? (fsc['fontScale'] as num).toDouble() : 1.0).clamp(0.75, 1.45);
+    final ts = (fsc['textSizes'] as Map<String, dynamic>?) ?? {};
+    double parseTs(dynamic raw) => ((raw is num) ? raw.toDouble() : 1.0).clamp(0.70, 1.60);
+    _sizeTitle = parseTs(ts['title']);
+    _sizeAccent = parseTs(ts['accent']);
+    _sizeDetail = parseTs(ts['detail']);
+    _sizePoints = parseTs(ts['points']);
+    _sizeCta = parseTs(ts['cta']);
     final rc = (b['reelConfig'] as Map<String, dynamic>?) ?? {};
     _reelStyle = (rc['style'] ?? 'flyer_sync').toString();
     final rrot = (rc['rotation'] as Map<String, dynamic>?) ?? {};
@@ -115,6 +127,13 @@ class _StepStyleViewState extends State<StepStyleView> {
           'logoVariant': _logoVariant,
           'logoScale': double.parse(_logoScale.toStringAsFixed(2)),
           'fontScale': double.parse(_fontScale.toStringAsFixed(2)),
+          'textSizes': {
+            'title': double.parse(_sizeTitle.toStringAsFixed(2)),
+            'accent': double.parse(_sizeAccent.toStringAsFixed(2)),
+            'detail': double.parse(_sizeDetail.toStringAsFixed(2)),
+            'points': double.parse(_sizePoints.toStringAsFixed(2)),
+            'cta': double.parse(_sizeCta.toStringAsFixed(2)),
+          },
         },
       });
       await widget.onRefresh();
@@ -620,7 +639,21 @@ class _StepStyleViewState extends State<StepStyleView> {
               Row(
                 children: [
                   Expanded(
-                    child: Text('Tamaño de letras: ${(_fontScale * 100).round()}%', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                    child: Text('Escala general de textos: ${(_fontScale * 100).round()}%', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      setState(() {
+                        _fontScale = 1.0;
+                        _sizeTitle = 1.0;
+                        _sizeAccent = 1.0;
+                        _sizeDetail = 1.0;
+                        _sizePoints = 1.0;
+                        _sizeCta = 1.0;
+                      });
+                      _saveFlyerStyleConfig();
+                    },
+                    child: const Text('Restablecer', style: TextStyle(fontSize: 11.5)),
                   ),
                 ],
               ),
@@ -633,6 +666,33 @@ class _StepStyleViewState extends State<StepStyleView> {
                 onChanged: (v) => setState(() => _fontScale = v),
                 onChangeEnd: (_) => _saveFlyerStyleConfig(),
               ),
+              const Divider(height: 16, color: TrimixColors.border),
+              const Text(
+                'Tamaños por tipo de texto (acorde a la plantilla)',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+              ),
+              const SizedBox(height: 4),
+              for (final item in <Map<String, dynamic>>[
+                {'label': 'Titular principal', 'val': _sizeTitle, 'set': (double v) => _sizeTitle = v},
+                {'label': 'Subtítulo / Precio', 'val': _sizeAccent, 'set': (double v) => _sizeAccent = v},
+                {'label': 'Descripción / Cuerpo', 'val': _sizeDetail, 'set': (double v) => _sizeDetail = v},
+                {'label': 'Puntos destacados', 'val': _sizePoints, 'set': (double v) => _sizePoints = v},
+                {'label': 'Botón CTA / Pie', 'val': _sizeCta, 'set': (double v) => _sizeCta = v},
+              ]) ...[
+                Text(
+                  '${item['label']}: ${((item['val'] as double) * 100).round()}%',
+                  style: const TextStyle(fontSize: 12, color: TrimixColors.inkSoft),
+                ),
+                Slider(
+                  value: item['val'] as double,
+                  min: 0.70,
+                  max: 1.60,
+                  divisions: 18,
+                  activeColor: TrimixColors.violet,
+                  onChanged: (v) => setState(() => (item['set'] as void Function(double))(v)),
+                  onChangeEnd: (_) => _saveFlyerStyleConfig(),
+                ),
+              ],
             ],
           ),
         ),

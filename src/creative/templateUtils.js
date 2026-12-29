@@ -180,6 +180,18 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
   const logoScale = Number.isFinite(rawLogoScale) ? Math.max(0.6, Math.min(1.8, rawLogoScale)) : 1.0;
   const rawFontScale = Number(fsc.fontScale);
   const fontScale = Number.isFinite(rawFontScale) ? Math.max(0.75, Math.min(1.45, rawFontScale)) : 1.0;
+  const clampTxtScale = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(0.70, Math.min(1.60, Math.round(n * 100) / 100)) : 1.0;
+  };
+  const rawTs = (fsc.textSizes && typeof fsc.textSizes === 'object') ? fsc.textSizes : {};
+  const textSizes = {
+    title: clampTxtScale(rawTs.title),
+    accent: clampTxtScale(rawTs.accent),
+    detail: clampTxtScale(rawTs.detail),
+    points: clampTxtScale(rawTs.points),
+    cta: clampTxtScale(rawTs.cta)
+  };
 
   const brandName = clampText(brand?.name || 'Tu Marca', 52);
   const igHandle = clampText(brand?.deepProfile?.instagramUsername || brand?.credentials?.instagram?.oauthUsername || '', 36);
@@ -361,6 +373,7 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
     logoVariant,
     logoScale,
     fontScale,
+    textSizes,
     year,
     dayNum,
     monthNum,
@@ -410,19 +423,54 @@ function renderBrandMark(d, { light = true, size = 46, showBox = false } = {}) {
   </div>`;
 }
 
-function buildAutoFitRuntimeScript(fontScale = 1.0) {
+function buildAutoFitRuntimeScript(fontScale = 1.0, textSizes = null) {
   const safeFs = Number.isFinite(Number(fontScale)) ? Math.max(0.75, Math.min(1.45, Number(fontScale))) : 1.0;
+  const ts = (textSizes && typeof textSizes === 'object') ? textSizes : {};
+  const clampTs = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(0.70, Math.min(1.60, Math.round(n * 100) / 100)) : 1.0;
+  };
+  const safeTs = {
+    title: clampTs(ts.title),
+    accent: clampTs(ts.accent),
+    detail: clampTs(ts.detail),
+    points: clampTs(ts.points),
+    cta: clampTs(ts.cta)
+  };
   return `<script>
 (function(){
   var USER_FONT_SCALE = ${safeFs};
+  var USER_TEXT_SIZES = ${JSON.stringify(safeTs)};
+  function classifyTextRole(el, fs) {
+    var chain = '';
+    var cur = el;
+    for (var depth = 0; cur && depth < 3; depth++) {
+      if (cur.className && typeof cur.className === 'string') chain += ' ' + cur.className.toLowerCase();
+      if (cur.tagName) chain += ' ' + cur.tagName.toLowerCase();
+      cur = cur.parentElement;
+    }
+    if (/\\b(cta|btn|button|action|foot|web|domain|contact|whatsapp|url)\\b/.test(chain)) return 'cta';
+    if (/\\b(af-item|af-points|af-note|pt-|chk-|bullet|step-|card-item|feat|vs-row|li|list)\\b/.test(chain)) return 'points';
+    if (/\\b(accent|price|sub|kicker|tag|pill|badge|ruby-accent|hero-acc|frost-a|emboss-a|h-grad)\\b/.test(chain)) return 'accent';
+    if (/\\b(detail|desc|body|copy|summary|quote|sub-text|p-)\\b/.test(chain)) return 'detail';
+    if (/\\b(h1|h2|hero|title|headline|big-white|emboss-h|frost-h|bolt-headline|head-bold|tower|h-black)\\b/.test(chain) || fs >= 48) return 'title';
+    if (fs >= 32) return 'accent';
+    if (fs >= 22) return 'detail';
+    return 'points';
+  }
   function applyUserFontScale() {
-    if (Math.abs(USER_FONT_SCALE - 1) < 0.02) return;
+    var anyCustom = Math.abs(USER_FONT_SCALE - 1) >= 0.02 ||
+      Math.abs(USER_TEXT_SIZES.title - 1) >= 0.02 ||
+      Math.abs(USER_TEXT_SIZES.accent - 1) >= 0.02 ||
+      Math.abs(USER_TEXT_SIZES.detail - 1) >= 0.02 ||
+      Math.abs(USER_TEXT_SIZES.points - 1) >= 0.02 ||
+      Math.abs(USER_TEXT_SIZES.cta - 1) >= 0.02;
+    if (!anyCustom) return;
     var canvas = document.querySelector('.canvas');
     if (!canvas) return;
-    var els = canvas.querySelectorAll('h1, h2, h3, p, div, span, strong, small, li');
+    var els = canvas.querySelectorAll('h1, h2, h3, p, div, span, strong, small, li, a');
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
-      // Escalar solo nodos hoja o con texto directo para no multiplicar escalas anidadas
       var hasDirectText = false;
       for (var c = 0; c < el.childNodes.length; c++) {
         if (el.childNodes[c].nodeType === 3 && el.childNodes[c].nodeValue.trim().length > 0) {
@@ -433,7 +481,12 @@ function buildAutoFitRuntimeScript(fontScale = 1.0) {
       var cs = window.getComputedStyle(el);
       var fs = parseFloat(cs.fontSize);
       if (fs && fs >= 12) {
-        el.style.fontSize = Math.max(13, Math.round(fs * USER_FONT_SCALE * 10) / 10) + 'px';
+        var role = classifyTextRole(el, fs);
+        var roleMult = USER_TEXT_SIZES[role] || 1.0;
+        var combined = Math.max(0.65, Math.min(1.85, USER_FONT_SCALE * roleMult));
+        if (Math.abs(combined - 1) >= 0.02) {
+          el.style.fontSize = Math.max(13, Math.round(fs * combined * 10) / 10) + 'px';
+        }
       }
     }
   }
@@ -540,7 +593,7 @@ function wrapHtml(d, extraFonts, styles, bodyHtml, extraScripts = '') {
 </head>
 <body>
   <div class="canvas">${bodyHtml}</div>
-  ${extraScripts}${readyFallback}${buildAutoFitRuntimeScript(d?.fontScale)}
+  ${extraScripts}${readyFallback}${buildAutoFitRuntimeScript(d?.fontScale, d?.textSizes)}
 </body>
 </html>`;
 }

@@ -702,8 +702,9 @@ async function publishMetaViaOfficialOAuth({ brandId, manifest, publicBaseUrl, t
 
   if (targets.includes('instagram') && oIg?.accessToken && oIg?.igUserId) {
     let igStories = 0;
+    const totalStories = (manifest.stories || []).length;
     for (const s of manifest.stories || []) {
-      log(`Publicando Historia ${s.index}/3 en Instagram (OAuth oficial)...`);
+      log(`Publicando Historia ${s.index}/${totalStories} en Instagram (OAuth oficial)...`);
       const mediaUrl = `${base}/api/batches/${manifest.batchId}/${s.fileName}`;
       await publishInstagramMediaItem({
         oIg,
@@ -760,8 +761,9 @@ async function publishMetaViaOfficialOAuth({ brandId, manifest, publicBaseUrl, t
     let fbStories = 0;
     let fbStoryError = null;
 
+    const totalFbStories = (manifest.stories || []).length;
     for (const s of manifest.stories || []) {
-      log(`Publicando Historia ${s.index}/3 en Página Facebook (OAuth oficial)...`);
+      log(`Publicando Historia ${s.index}/${totalFbStories} en Página Facebook (OAuth oficial)...`);
       const up = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(pageId)}/photos`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -773,7 +775,7 @@ async function publishMetaViaOfficialOAuth({ brandId, manifest, publicBaseUrl, t
       });
       if (!up.ok || !up.data?.id) {
         fbStoryError = up.data?.error?.message || `HTTP ${up.status}`;
-        log(`Aviso Historia FB ${s.index}/3: ${fbStoryError}`);
+        log(`Aviso Historia FB ${s.index}/${totalFbStories}: ${fbStoryError}`);
         continue;
       }
       const stRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(pageId)}/photo_stories`, {
@@ -786,7 +788,7 @@ async function publishMetaViaOfficialOAuth({ brandId, manifest, publicBaseUrl, t
         fbStories += 1;
       } else {
         fbStoryError = stRes.data?.error?.message || `photo_stories HTTP ${stRes.status}`;
-        log(`Aviso Historia FB ${s.index}/3: ${fbStoryError}`);
+        log(`Aviso Historia FB ${s.index}/${totalFbStories}: ${fbStoryError}`);
       }
     }
 

@@ -228,18 +228,20 @@ function buildDailyStoryAngles(featured, brand) {
   return [story1, story2, story3];
 }
 
-function selectBatchTopics(brand, dayOffset = 0, productIndex = null, customTopic = '') {
+function selectBatchTopics(brand, dayOffset = 0, productIndex = null, customTopic = '', overrideStoriesProductCount = null) {
   const { resolveBrandTopicMode } = require('../analyzer/contentStrategy');
   const topicMode = resolveBrandTopicMode(brand);
   const explicitOverride = String(customTopic || '').trim();
 
   // Prioridad 0: Override puntual enviado explícitamente en la solicitud (no sobreponer con modo automático)
   if (explicitOverride) {
-    const daily = buildDailyBatchForBrand(brand, Number(dayOffset || 0), explicitOverride);
+    const daily = buildDailyBatchForBrand(brand, Number(dayOffset || 0), explicitOverride, null, overrideStoriesProductCount);
     if (daily && daily.storyTopics?.length) {
       return {
         storyTopics: daily.storyTopics,
         feedTopic: daily.feedTopic,
+        dailyStoriesProductCount: daily.dailyStoriesProductCount || 1,
+        storyProducts: daily.storyProducts || [],
         featuredProduct: {
           index: 0,
           total: daily.totalProducts,
@@ -262,7 +264,7 @@ function selectBatchTopics(brand, dayOffset = 0, productIndex = null, customTopi
     ? Number(productIndex)
     : null;
   if (topicMode === 'custom' || (Array.isArray(brand.products) && brand.products.length)) {
-    const daily = buildDailyBatchForBrand(brand, Number(dayOffset || 0), '', explicitIdx);
+    const daily = buildDailyBatchForBrand(brand, Number(dayOffset || 0), '', explicitIdx, overrideStoriesProductCount);
     if (daily && daily.storyTopics?.length) {
       const featuredProduct = {
         index: daily.productIndex,
@@ -277,6 +279,8 @@ function selectBatchTopics(brand, dayOffset = 0, productIndex = null, customTopi
       return {
         storyTopics: daily.storyTopics,
         feedTopic: daily.feedTopic,
+        dailyStoriesProductCount: daily.dailyStoriesProductCount || 1,
+        storyProducts: daily.storyProducts || [],
         featuredProduct,
         productOfTheDay: daily.product,
         angles: daily.angles,
@@ -458,6 +462,8 @@ function serializeTopicForCopyEditor(topic, label, index = null) {
   return {
     ...(index !== null ? { index } : {}),
     label,
+    productName: String(topic?.productName || '').trim(),
+    productPrice: String(topic?.productPrice || '').trim(),
     tag: String(topic?.tag || '').trim(),
     headline: String(topic?.headline || '').trim(),
     accent: String(topic?.accent || '').trim(),
@@ -474,25 +480,29 @@ async function buildBatchCopyDraft({
   brand,
   dayOffset = 0,
   productIndex = null,
-  customTopic = ''
+  customTopic = '',
+  dailyStoriesProductCount = null
 }) {
-  const { storyTopics, feedTopic, featuredProduct, productOfTheDay, angles } =
-    selectBatchTopics(brand, dayOffset, productIndex, customTopic);
+  const { storyTopics, feedTopic, featuredProduct, productOfTheDay, angles, dailyStoriesProductCount: activeStoryCount } =
+    selectBatchTopics(brand, dayOffset, productIndex, customTopic, dailyStoriesProductCount);
   const resolvedReel = resolveReelStyleForDay(brand, dayOffset);
   const storyboard = await buildReelStoryboard({
     brand,
     productOfTheDay,
     featuredProduct,
     feedTopic,
-    storyTopics,
+    storyTopics: storyTopics.slice(0, 3),
     reelConfig: resolvedReel.effectiveReelConfig,
     allowAi: false
   });
   const caption = buildCaption(brand, feedTopic, productOfTheDay, angles);
+  const totalStories = storyTopics.length;
   return {
     featuredProduct,
-    stories: storyTopics.map((t, i) => serializeTopicForCopyEditor(t, `Historia ${i + 1}/3`, i + 1)),
-    feed: serializeTopicForCopyEditor(feedTopic, 'Flyer Feed 4:5'),
+    dailyStoriesProductCount: activeStoryCount || 1,
+    storiesCount: totalStories,
+    stories: storyTopics.map((t, i) => serializeTopicForCopyEditor(t, `Historia ${i + 1}/${totalStories}`, i + 1)),
+    feed: serializeTopicForCopyEditor(feedTopic, 'Post Cuadrado 1:1'),
     reel: {
       style: storyboard.style || 'flyer_sync',
       scenes: (storyboard.scenes || []).map((sc, i) => ({
@@ -680,17 +690,21 @@ async function generateTrimixBatch({
 
   const storyPaths = [];
   try {
-    // 1) 3 Historias 9:16
-    for (let i = 0; i < storyTopics.length; i++) {
+    // 1) Historias 9:16 (3 por defecto para 1 producto, o hasta 20 productos distintos al día SOLO en Historias)
+    const totalStories = storyTopics.length;
+    for (let i = 0; i < totalStories; i++) {
       const topic = storyTopics[i];
       const fileName = `story-${i + 1}.jpg`;
       const outPath = path.join(outDir, fileName);
-      onProgress(`Renderizando Historia ${i + 1}/3 (${storyTpl.name} · ${topic.headline})...`);
+      onProgress(`Renderizando Historia ${i + 1}/${totalStories} (${storyTpl.name} · ${topic.headline})...`);
       const res = await runImage({ topic, format: 'story', slideIndex: i, tpl: storyTpl, outPath });
       storyPaths.push(outPath);
       manifest.stories.push({
         index: i + 1,
+        total: totalStories,
         slug: topic.slug || `story-${i + 1}`,
+        productName: topic.productName || featuredProduct?.name || '',
+        productPrice: topic.productPrice || '',
         title: `${topic.headline} ${topic.accent}`.trim(),
         templateId: storyTpl.id,
         templateName: storyTpl.name,
@@ -700,7 +714,7 @@ async function generateTrimixBatch({
       });
     }
 
-    // 2) 1 Post Cuadrado 1:1 (1080x1080)
+    // 2) 1 Post Cuadrado 1:1 (1080x1080) — siempre enfocado en 1 producto (el destacado del día)
     const feedOutPath = path.join(outDir, 'feed-1.jpg');
     onProgress(`Renderizando Post Cuadrado 1:1 (${feedTpl.name} · ${feedTopic.headline})...`);
     const feedRes = await runImage({ topic: feedTopic, format: 'feed', slideIndex: 0, tpl: feedTpl, outPath: feedOutPath });
@@ -714,20 +728,20 @@ async function generateTrimixBatch({
       path: feedOutPath
     };
 
-    // 3) 1 Video Reel MP4 Pro 9:16 (30fps cinético + subtítulos palabra por palabra + música procedural + cierre CTA)
+    // 3) 1 Video Reel MP4 Pro 9:16 (30fps cinético + subtítulos palabra por palabra + música procedural + cierre CTA) — siempre 1 producto
     if (includeVideo && storyPaths.length) {
       onProgress('Creando Video Reel Pro vertical con animaciones, subtítulos dinámicos y música...');
       const mp4Path = path.join(outDir, 'reel-1.mp4');
       try {
         const reelInfo = await buildReelFromAiStories({
-          storyPaths,
+          storyPaths: storyPaths.slice(0, 3),
           mp4Path,
           page,
           brand,
           featuredProduct,
           productOfTheDay,
           feedTopic,
-          storyTopics,
+          storyTopics: storyTopics.slice(0, 3),
           logoDataUri,
           reelConfig: reelRot.effectiveReelConfig,
           customReelCopy,

@@ -32,6 +32,7 @@ class _StepTopicsViewState extends State<StepTopicsView> {
 
   String _topicMode = 'auto';
   String _customScope = 'all_days';
+  int _dailyStoriesCount = 1;
   Set<String> _selectedAngles = {'detallar_pedido', 'como_solicitar', 'beneficios_diferenciales'};
   List<Map<String, dynamic>> _orderedProducts = [];
   bool _busy = false;
@@ -74,6 +75,8 @@ class _StepTopicsViewState extends State<StepTopicsView> {
     _loadedBrandId = (b['id'] ?? '').toString();
     _topicMode = b['topicMode'] == 'custom' ? 'custom' : 'auto';
     _customScope = b['customScope'] == 'per_day' ? 'per_day' : 'all_days';
+    final rawCnt = (b['dailyStoriesProductCount'] is num) ? (b['dailyStoriesProductCount'] as num).round() : 1;
+    _dailyStoriesCount = rawCnt.clamp(1, 20);
     _customTopicCtrl.text = (b['customTopic'] ?? '').toString();
     _customPromptCtrl.text = (b['contentCustomPrompt'] ?? '').toString();
     final ang = (b['contentAngles'] as List<dynamic>?)?.map((e) => e.toString()).toSet() ?? {};
@@ -235,13 +238,18 @@ class _StepTopicsViewState extends State<StepTopicsView> {
       await widget.api.saveBrand({
         'id': b['id'],
         'topicMode': _topicMode,
+        'dailyStoriesProductCount': _dailyStoriesCount,
         'customScope': _customScope,
         'customTopic': _customTopicCtrl.text.trim(),
         'contentAngles': _selectedAngles.isNotEmpty ? _selectedAngles.toList() : ['detallar_pedido'],
         'contentCustomPrompt': _customPromptCtrl.text.trim(),
       });
       await widget.onRefresh();
-      if (mounted) setState(() => _msg = 'Configuración de temas y enfoque guardada.');
+      if (mounted) {
+        setState(() => _msg = _topicMode == 'auto' && _dailyStoriesCount > 1
+            ? 'Guardado: $_dailyStoriesCount productos diarios en Historias (Post y Reel = 1 producto).'
+            : 'Configuración de temas y enfoque guardada.');
+      }
     } catch (e) {
       if (mounted) setState(() => _msg = e.toString());
     } finally {
@@ -268,12 +276,12 @@ class _StepTopicsViewState extends State<StepTopicsView> {
           groupValue: _topicMode,
           children: const {
             'auto': Padding(
-              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Text('Automático', style: TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5)),
+              padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Text('Productos diarios', style: TextStyle(fontWeight: FontWeight.w500, fontSize: 13)),
             ),
             'custom': Padding(
-              padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Text('Yo elijo el tema', style: TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5)),
+              padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Text('Mismo tema', style: TextStyle(fontWeight: FontWeight.w500, fontSize: 13)),
             ),
           },
           onValueChanged: (v) {
@@ -281,9 +289,55 @@ class _StepTopicsViewState extends State<StepTopicsView> {
           },
         ),
 
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
 
         if (_topicMode == 'auto') ...[
+          Container(
+            padding: const EdgeInsets.all(12),
+            margin: const EdgeInsets.only(bottom: 14),
+            decoration: BoxDecoration(
+              color: TrimixColors.tint,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: TrimixColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DropdownButtonFormField<int>(
+                  initialValue: const [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20].contains(_dailyStoriesCount)
+                      ? _dailyStoriesCount
+                      : 1,
+                  decoration: const InputDecoration(
+                    labelText: 'Productos por día en Historias (1 a 20)',
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 1, child: Text('1 producto al día (3 Historias)')),
+                    DropdownMenuItem(value: 2, child: Text('2 productos distintos (2 Historias)')),
+                    DropdownMenuItem(value: 3, child: Text('3 productos distintos (3 Historias)')),
+                    DropdownMenuItem(value: 4, child: Text('4 productos distintos (4 Historias)')),
+                    DropdownMenuItem(value: 5, child: Text('5 productos distintos (5 Historias)')),
+                    DropdownMenuItem(value: 6, child: Text('6 productos distintos (6 Historias)')),
+                    DropdownMenuItem(value: 8, child: Text('8 productos distintos (8 Historias)')),
+                    DropdownMenuItem(value: 10, child: Text('10 productos distintos (10 Historias)')),
+                    DropdownMenuItem(value: 12, child: Text('12 productos distintos (12 Historias)')),
+                    DropdownMenuItem(value: 15, child: Text('15 productos distintos (15 Historias)')),
+                    DropdownMenuItem(value: 20, child: Text('20 productos distintos (20 Historias)')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(() => _dailyStoriesCount = v);
+                      _saveStrategy();
+                    }
+                  },
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Solo aplica a las Historias. El Post Cuadrado y el Video Reel siempre destacan 1 producto principal al día.',
+                  style: TextStyle(fontSize: 11.5, color: TrimixColors.muted),
+                ),
+              ],
+            ),
+          ),
           Row(
             children: [
               const Expanded(

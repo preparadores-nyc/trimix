@@ -454,27 +454,46 @@
                 <label class="mode-choice-card selected" id="modeCardAuto">
                   <input type="radio" name="topicMode" id="radioModeAuto" value="auto" checked />
                   <div>
-                    <strong>Selección automática</strong>
-                    <span>Rota cada día por tus productos detectados (mostrando producto y precio) según el orden del calendario.</span>
+                    <strong>Diferentes productos todos los días</strong>
+                    <span>Rota tus productos detectados cada día (con su precio). Puedes destacar desde 1 hasta <strong>20 productos diarios</strong> en tus Historias.</span>
                   </div>
                 </label>
 
                 <label class="mode-choice-card" id="modeCardCustom">
                   <input type="radio" name="topicMode" id="radioModeCustom" value="custom" />
                   <div>
-                    <strong>Yo elijo de qué hablar</strong>
-                    <span>Define exactamente el mensaje o elige productos con precio para todos los días o para cada día específico.</span>
+                    <strong>Un mismo tema todos los días (o elegir día a día)</strong>
+                    <span>Define un mismo tema fijo para todos los días o elige exactamente de qué hablar en cada día específico.</span>
                   </div>
                 </label>
               </div>
 
-              <!-- MODO A: SELECCIÓN AUTOMÁTICA -->
+              <!-- MODO A: SELECCIÓN AUTOMÁTICA (1 A 20 PRODUCTOS DIARIOS EN HISTORIAS) -->
               <div id="panelTopicAuto" class="topic-mode-panel">
-                <div class="field-clean" style="margin-bottom:20px;">
-                  <label for="productFocusSelect">Producto a mostrar en la vista previa inmediata</label>
-                  <select id="productFocusSelect">
-                    <option value="auto">Automático — producto que toca hoy en el calendario</option>
-                  </select>
+                <div class="form-row-2" style="margin-bottom:20px;">
+                  <div class="field-clean">
+                    <label for="dailyStoriesCountSelect">Productos por día en Historias (1 a 20)</label>
+                    <select id="dailyStoriesCountSelect">
+                      <option value="1" selected>1 producto al día (3 Historias con distintos enfoques)</option>
+                      <option value="2">2 productos distintos al día (2 Historias)</option>
+                      <option value="3">3 productos distintos al día (3 Historias)</option>
+                      <option value="4">4 productos distintos al día (4 Historias)</option>
+                      <option value="5">5 productos distintos al día (5 Historias)</option>
+                      <option value="6">6 productos distintos al día (6 Historias)</option>
+                      <option value="8">8 productos distintos al día (8 Historias)</option>
+                      <option value="10">10 productos distintos al día (10 Historias)</option>
+                      <option value="12">12 productos distintos al día (12 Historias)</option>
+                      <option value="15">15 productos distintos al día (15 Historias)</option>
+                      <option value="20">20 productos distintos al día (20 Historias)</option>
+                    </select>
+                    <span class="field-hint">Solo aplica a las Historias. El Post Cuadrado (1:1) y el Video Reel siempre destacan 1 producto principal al día.</span>
+                  </div>
+                  <div class="field-clean">
+                    <label for="productFocusSelect">Producto principal en la vista previa inmediata</label>
+                    <select id="productFocusSelect">
+                      <option value="auto">Automático — producto que toca hoy en el calendario</option>
+                    </select>
+                  </div>
                 </div>
 
                 <div class="block-header">
@@ -629,7 +648,7 @@
 
             <hr class="hairline" />
 
-            <!-- PERSONALIZACIÓN COMPLETA DEL FLYER (LOGO LIGHT/DARK + TAMAÑO LOGO + TAMAÑO LETRA) -->
+            <!-- PERSONALIZACIÓN COMPLETA DEL FLYER (LOGO + TAMAÑO POR CADA TIPO DE TEXTO ACORDE A LA PLANTILLA) -->
             <div class="flyer-customizer-bar">
               <div class="field-clean">
                 <label for="flyerLogoVariant">Versión del logo en el flyer</label>
@@ -645,8 +664,40 @@
                 <input id="flyerLogoScale" type="range" min="60" max="180" step="5" value="100" />
               </div>
               <div class="field-clean">
-                <label for="flyerFontScale">Tamaño de las letras: <strong id="flyerFontScaleVal">100%</strong></label>
+                <label for="flyerFontScale">Escala general de textos: <strong id="flyerFontScaleVal">100%</strong></label>
                 <input id="flyerFontScale" type="range" min="75" max="145" step="5" value="100" />
+              </div>
+            </div>
+
+            <div class="flyer-text-sizes-bar" id="flyerTextSizesBar">
+              <div class="flyer-text-sizes-head">
+                <div>
+                  <strong>Tamaños por tipo de texto (acorde a la plantilla elegida)</strong>
+                  <span class="muted-sub">Ajusta cada bloque de texto por separado sin que se corte ninguna frase.</span>
+                </div>
+                <button type="button" id="btnResetTextSizes" class="text-btn">Restablecer a 100%</button>
+              </div>
+              <div class="flyer-text-sizes-grid">
+                <div class="field-clean">
+                  <label for="flyerSizeTitle">Titular principal: <strong id="flyerSizeTitleVal">100%</strong></label>
+                  <input id="flyerSizeTitle" type="range" min="70" max="160" step="5" value="100" />
+                </div>
+                <div class="field-clean">
+                  <label for="flyerSizeAccent">Subtítulo / Precio: <strong id="flyerSizeAccentVal">100%</strong></label>
+                  <input id="flyerSizeAccent" type="range" min="70" max="160" step="5" value="100" />
+                </div>
+                <div class="field-clean">
+                  <label for="flyerSizeDetail">Descripción / Cuerpo: <strong id="flyerSizeDetailVal">100%</strong></label>
+                  <input id="flyerSizeDetail" type="range" min="70" max="160" step="5" value="100" />
+                </div>
+                <div class="field-clean">
+                  <label for="flyerSizePoints">Puntos destacados: <strong id="flyerSizePointsVal">100%</strong></label>
+                  <input id="flyerSizePoints" type="range" min="70" max="160" step="5" value="100" />
+                </div>
+                <div class="field-clean">
+                  <label for="flyerSizeCta">Botón CTA / Pie: <strong id="flyerSizeCtaVal">100%</strong></label>
+                  <input id="flyerSizeCta" type="range" min="70" max="160" step="5" value="100" />
+                </div>
               </div>
             </div>
 
@@ -800,31 +851,71 @@
               </div>
             </div>
 
-            <!-- EDITOR OPCIONAL DE TEXTOS ANTES DE GENERAR (3 HISTORIAS + FEED + REEL + DESCRIPCIÓN) -->
+            <!-- EDITOR OPCIONAL DE TEXTOS ANTES DE GENERAR (1-20 HISTORIAS + POST + REEL + DESCRIPCIÓN + PLANTILLAS + TONOS) -->
             <details id="copyEditorPanel" class="copy-editor-panel">
               <summary class="copy-editor-summary">
                 <div class="copy-editor-summary-left">
                   <strong>Ver y editar textos antes de generar</strong>
-                  <span class="copy-editor-opt-pill">Opcional</span>
+                  <span class="copy-editor-opt-pill">Plantillas · Tonos · 1-20 Historias</span>
                 </div>
-                <span class="copy-editor-summary-hint">Revisa o ajusta los textos de las 3 Historias, Flyer Feed, Video Reel y descripción</span>
+                <span class="copy-editor-summary-hint">Guarda tus textos como plantilla reutilizable en cualquier página, aplica llenado sugerido por tono o sincroniza entre flyers</span>
               </summary>
               <div class="copy-editor-body">
+                <!-- BARRA 1: PLANTILLAS GUARDADAS DE TEXTOS (A NIVEL DE CUENTA) -->
+                <div class="copy-power-bar">
+                  <div class="copy-power-group">
+                    <label for="copyTemplateSelect">Plantillas de textos guardadas (disponibles en toda tu cuenta)</label>
+                    <div class="copy-power-inline">
+                      <select id="copyTemplateSelect">
+                        <option value="">Selecciona una plantilla guardada...</option>
+                      </select>
+                      <button type="button" id="btnApplyCopyTemplate" class="btn-subtle btn-sm">Invocar</button>
+                      <button type="button" id="btnSaveCopyTemplate" class="btn-dark btn-sm">Guardar como plantilla</button>
+                      <button type="button" id="btnRenameCopyTemplate" class="text-btn" style="display:none;">Renombrar</button>
+                      <button type="button" id="btnDeleteCopyTemplate" class="text-btn danger" style="display:none;">Eliminar</button>
+                    </div>
+                  </div>
+
+                  <!-- BARRA 2: LLENADO SUGERIDO POR TONO -->
+                  <div class="copy-power-group">
+                    <label for="copyToneSelect">Llenado sugerido por tono (flyers + descripción)</label>
+                    <div class="copy-power-inline">
+                      <select id="copyToneSelect">
+                        <option value="moderno">Moderno y Fresco</option>
+                        <option value="atrevido">Atrevido y Disruptivo</option>
+                        <option value="corporativo">Corporativo y Ejecutivo</option>
+                        <option value="clasico">Clásico y Confiable</option>
+                        <option value="cercano">Cercano y Humano</option>
+                        <option value="urgente">Directo / Oferta Urgente</option>
+                        <option value="elegante">Elegante / Premium</option>
+                      </select>
+                      <button type="button" id="btnSuggestCopyByTone" class="btn-primary btn-sm">Llenado sugerido</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- BARRA 3: SINCRONIZACIÓN MASIVA -->
+                <div class="copy-sync-bar">
+                  <span class="copy-sync-label">Copiar textos de la pestaña actual a:</span>
+                  <button type="button" id="btnSyncStoriesCopy" class="btn-subtle btn-sm">Mismos textos a todas las Historias</button>
+                  <button type="button" id="btnSyncAllFilesCopy" class="btn-subtle btn-sm">Mismos textos a todos los archivos</button>
+                  <div class="copy-editor-actions" style="margin-left:auto;">
+                    <button type="button" id="btnLoadCopyDraft" class="btn-subtle btn-sm">Recargar actuales</button>
+                    <button type="button" id="btnResetCopyDraft" class="btn-ghost btn-sm">Restablecer</button>
+                  </div>
+                </div>
+
                 <div class="copy-editor-toolbar">
                   <div class="copy-editor-tabs" id="copyEditorTabs" role="tablist">
                     <button type="button" class="copy-tab active" data-copy-tab="story1">Historia 1</button>
                     <button type="button" class="copy-tab" data-copy-tab="story2">Historia 2</button>
                     <button type="button" class="copy-tab" data-copy-tab="story3">Historia 3</button>
-                    <button type="button" class="copy-tab" data-copy-tab="feed">Flyer Feed</button>
+                    <button type="button" class="copy-tab" data-copy-tab="feed">Post Cuadrado</button>
                     <button type="button" class="copy-tab" data-copy-tab="reel">Video Reel</button>
                     <button type="button" class="copy-tab" data-copy-tab="caption">Descripción</button>
                   </div>
-                  <div class="copy-editor-actions">
-                    <button type="button" id="btnLoadCopyDraft" class="btn-subtle btn-sm">Cargar sugeridos</button>
-                    <button type="button" id="btnResetCopyDraft" class="btn-ghost btn-sm">Restablecer</button>
-                  </div>
                 </div>
-                <div id="copyEditorStatus" class="copy-editor-status">Abre esta sección para ver los textos exactos que se generarán. Si no editas nada, se crean automáticamente.</div>
+                <div id="copyEditorStatus" class="copy-editor-status">Abre esta sección para ver, prellenar por tono o guardar los textos como plantilla reutilizable en cualquiera de tus páginas.</div>
                 <div id="copyEditorFields" class="copy-editor-fields"></div>
               </div>
             </details>

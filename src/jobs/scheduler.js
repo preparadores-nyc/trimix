@@ -34,7 +34,14 @@ function defaultBrands(ownerId = 'guest') {
       flyerStyleConfig: {
         logoVariant: 'auto',
         logoScale: 1.0,
-        fontScale: 1.0
+        fontScale: 1.0,
+        textSizes: {
+          title: 1.0,
+          accent: 1.0,
+          detail: 1.0,
+          points: 1.0,
+          cta: 1.0
+        }
       },
       palette: 'nycCoral',
       templateCategory: 'glassmorphism',
@@ -45,6 +52,7 @@ function defaultBrands(ownerId = 'guest') {
         templateIds: []
       },
       topicMode: 'auto',
+      dailyStoriesProductCount: 1,
       customScope: 'all_days',
       customTopic: '',
       dailyCustomTopics: {},
@@ -196,7 +204,25 @@ function sanitizeFlyerStyleConfig(raw = {}) {
   const logoScale = Number.isFinite(rawLogoScale) ? Math.max(0.6, Math.min(1.8, Math.round(rawLogoScale * 100) / 100)) : 1.0;
   const rawFontScale = Number(src.fontScale);
   const fontScale = Number.isFinite(rawFontScale) ? Math.max(0.75, Math.min(1.45, Math.round(rawFontScale * 100) / 100)) : 1.0;
-  return { logoVariant: variant, logoScale, fontScale };
+  const clampTxt = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(0.70, Math.min(1.60, Math.round(n * 100) / 100)) : 1.0;
+  };
+  const ts = (src.textSizes && typeof src.textSizes === 'object') ? src.textSizes : {};
+  const textSizes = {
+    title: clampTxt(ts.title),
+    accent: clampTxt(ts.accent),
+    detail: clampTxt(ts.detail),
+    points: clampTxt(ts.points),
+    cta: clampTxt(ts.cta)
+  };
+  return { logoVariant: variant, logoScale, fontScale, textSizes };
+}
+
+function sanitizeDailyStoriesProductCount(raw) {
+  const n = Math.floor(Number(raw));
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.max(1, Math.min(20, n));
 }
 
 function normalizeLogoPublicUrl(raw) {
@@ -242,6 +268,7 @@ function normalizeBrandRecord(b) {
     logoDarkCustom,
     flyerStyleConfig: sanitizeFlyerStyleConfig(b.flyerStyleConfig),
     topicMode: inferredTopicMode,
+    dailyStoriesProductCount: sanitizeDailyStoriesProductCount(b.dailyStoriesProductCount),
     customScope: inferredCustomScope,
     dailyCustomTopics: (b.dailyCustomTopics && typeof b.dailyCustomTopics === 'object') ? b.dailyCustomTopics : {},
     analysisOptions: {
@@ -331,8 +358,15 @@ function upsertBrand(payload, ownerId = 'guest') {
     ),
     flyerStyleConfig: sanitizeFlyerStyleConfig({
       ...(prev.flyerStyleConfig || {}),
-      ...(payload.flyerStyleConfig || {})
+      ...(payload.flyerStyleConfig || {}),
+      textSizes: {
+        ...(prev.flyerStyleConfig?.textSizes || {}),
+        ...(payload.flyerStyleConfig?.textSizes || {})
+      }
     }),
+    dailyStoriesProductCount: sanitizeDailyStoriesProductCount(
+      payload.dailyStoriesProductCount !== undefined ? payload.dailyStoriesProductCount : prev.dailyStoriesProductCount
+    ),
     reelConfig: sanitizeReelConfig({
       ...(prev.reelConfig || {}),
       ...(payload.reelConfig || {}),
@@ -366,13 +400,14 @@ function deleteBrand(brandId, ownerId = 'guest') {
   return true;
 }
 
-function estimateJobTotalSeconds({ mode = 'preview', includeVideo = true, reelStyle = 'flyer_sync' } = {}) {
-  let total = 10; // 3 Historias + 1 Flyer Feed en Chromium
+function estimateJobTotalSeconds({ mode = 'preview', includeVideo = true, reelStyle = 'flyer_sync', storiesCount = 3 } = {}) {
+  const safeStories = Math.max(1, Math.min(20, Number(storiesCount || 3)));
+  let total = Math.round(3 + safeStories * 2.5); // N Historias + 1 Post Cuadrado en Chromium
   if (includeVideo) {
     total += reelStyle === 'cinema_3d' ? 38 : 22;
   }
   if (mode === 'publish') {
-    total += 15;
+    total += Math.round(8 + safeStories * 2.2);
   }
   return total;
 }
@@ -484,10 +519,14 @@ function startTrimixBatchJob({
   const outDir = path.join(BATCHES_DIR, jobId);
   const startedAtMs = Date.now();
   const resolvedReelForDay = resolveReelStyleForDay(brand, dayOffset);
+  const expectedStoriesCount = (brand.topicMode !== 'custom' && Number(brand.dailyStoriesProductCount || 1) > 1)
+    ? Math.min(20, Number(brand.dailyStoriesProductCount))
+    : 3;
   const estimatedTotalSec = estimateJobTotalSeconds({
     mode,
     includeVideo: Boolean(gate.allowVideoReels),
-    reelStyle: resolvedReelForDay.style
+    reelStyle: resolvedReelForDay.style,
+    storiesCount: expectedStoriesCount
   });
 
   const job = {
@@ -536,14 +575,16 @@ function startTrimixBatchJob({
     // Inferir avance amigable y recalibrar el reloj contador en cada paso real
     const isPub = mode === 'publish';
     const reelPctMatch = clean.match(/Renderizando Video Reel\s*\((\d+)%\)/i);
-    if (/Historia 1\/3/i.test(clean)) {
-      updateJobProgress(isPub ? 14 : 20, 'story_1', 'Creando Historia 1 de 3', 'Adaptando tu producto y estilo visual en formato vertical.');
-    } else if (/Historia 2\/3/i.test(clean)) {
-      updateJobProgress(isPub ? 22 : 34, 'story_2', 'Creando Historia 2 de 3', 'Ajustando detalles y jerarquía visual del mensaje.');
-    } else if (/Historia 3\/3/i.test(clean)) {
-      updateJobProgress(isPub ? 30 : 48, 'story_3', 'Creando Historia 3 de 3', 'Preparando el cierre y llamado a la acción.');
-    } else if (/Flyer Feed 4:5/i.test(clean)) {
-      updateJobProgress(isPub ? 38 : 60, 'feed', 'Diseñando Flyer para el Feed', 'Componiendo la pieza principal en alta definición.');
+    const storyMatch = clean.match(/Renderizando Historia\s+(\d+)\/(\d+)/i);
+    if (storyMatch) {
+      const curS = Number(storyMatch[1] || 1);
+      const totS = Math.max(1, Number(storyMatch[2] || 3));
+      const basePct = isPub ? 12 : 16;
+      const spanPct = isPub ? 24 : 38;
+      const mapped = Math.round(basePct + ((curS / totS) * spanPct));
+      updateJobProgress(mapped, `story_${curS}`, `Creando Historia ${curS} de ${totS}`, 'Adaptando tu producto y estilo visual en formato vertical.');
+    } else if (/Post Cuadrado 1:1|Flyer Feed 4:5/i.test(clean)) {
+      updateJobProgress(isPub ? 38 : 60, 'feed', 'Diseñando Post Cuadrado 1:1', 'Componiendo la pieza principal del Feed en alta definición.');
     } else if (reelPctMatch) {
       const rp = Math.max(0, Math.min(100, Number(reelPctMatch[1] || 0)));
       const mapped = isPub ? Math.round(44 + rp * 0.24) : Math.round(66 + rp * 0.30);
@@ -573,9 +614,10 @@ function startTrimixBatchJob({
         onProgress: appendLog
       });
       job.manifest = manifest;
+      const storiesGenerated = Array.isArray(manifest?.stories) ? manifest.stories.length : 3;
       const doneGenMsg = gate.allowVideoReels
-        ? '¡Listo! Se crearon tus 3 Historias, 1 Flyer Feed y 1 Video Reel.'
-        : '¡Listo! Se crearon tus 3 Historias y 1 Flyer Feed.';
+        ? `¡Listo! Se crearon tus ${storiesGenerated} Historias, 1 Post Cuadrado y 1 Video Reel.`
+        : `¡Listo! Se crearon tus ${storiesGenerated} Historias y 1 Post Cuadrado.`;
       appendLog(doneGenMsg);
 
       if (mode === 'publish') {

@@ -12,6 +12,13 @@ const { cleanPublicWebsite, cleanPublicWhatsapp, stripEmojis } = require('./temp
 
 const REEL_STYLE_OPTIONS = [
   {
+    id: 'spokesperson_pro',
+    name: 'Presentador Hablando (Explicando Producto)',
+    badge: 'Persona Estudio HD',
+    desc: 'Presentador profesional en set de estudio hablando con sincronización labial, gestos naturales, tarjeta flotante del producto y subtítulos sincronizados.',
+    independent: true
+  },
+  {
     id: 'flyer_sync',
     name: 'Sincronizado con tus Flyers',
     badge: 'Flyer + Motion',
@@ -23,6 +30,41 @@ const REEL_STYLE_OPTIONS = [
     name: 'Animación 3D Cinematográfica',
     badge: '3D Pixar',
     desc: 'Mundo 3D real con personaje estilizado, puertas mágicas iluminadas, cámara de cine, partículas y cierre con fuegos artificiales.',
+    independent: true
+  },
+  {
+    id: 'corporate_exec',
+    name: 'Corporativo Ejecutivo Pro',
+    badge: 'Corporativo',
+    desc: 'Estética empresarial azul marino y dorado con indicadores animados, barras de progreso y presentación ejecutiva de alto nivel.',
+    independent: true
+  },
+  {
+    id: 'energetic_promo',
+    name: 'Energético / Promo Alto Voltaje',
+    badge: 'Energético',
+    desc: 'Rayos cinéticos, estallidos de color, tipografía de alto impacto y ritmo veloz diseñado para ventas y ofertas.',
+    independent: true
+  },
+  {
+    id: 'gothic_dark',
+    name: 'Gótico Oscuro / Dark Luxury',
+    badge: 'Gótico',
+    desc: 'Atmósfera dramática obsidiana y carmesí con arcos góticos iluminados, brasas doradas flotantes y tipografía editorial clásica.',
+    independent: true
+  },
+  {
+    id: 'cyber_futuristic',
+    name: 'Futurista Cyber / Tech HUD',
+    badge: 'Futurista',
+    desc: 'Escáner holográfico, paneles HUD luminosos, perspectiva geométrica sci-fi y brillo cian-magenta de última generación.',
+    independent: true
+  },
+  {
+    id: 'organic_lifestyle',
+    name: 'Lifestyle Orgánico / Cálido',
+    badge: 'Lifestyle',
+    desc: 'Luz natural cálida, formas orgánicas suaves, tarjetas de estudio modernas y narrativa cercana de marca.',
     independent: true
   },
   {
@@ -215,6 +257,12 @@ function detectMoodPalette(prompt = '', style = 'animation_2d') {
 
   // Paletas signature por defecto para cada estilo independiente
   const defaults = {
+    spokesperson_pro: { bgA: '#0b1020', bgB: '#1c2541', accent: '#ec4899', accent2: '#38bdf8', ink: '#ffffff', soft: 'rgba(241,245,249,0.94)' },
+    corporate_exec: { bgA: '#081426', bgB: '#102a4c', accent: '#d4af37', accent2: '#38bdf8', ink: '#ffffff', soft: 'rgba(226,232,240,0.92)' },
+    energetic_promo: { bgA: '#2b061e', bgB: '#831843', accent: '#ff2f87', accent2: '#facc15', ink: '#ffffff', soft: 'rgba(255,255,255,0.96)' },
+    gothic_dark: { bgA: '#07060b', bgB: '#1e0b16', accent: '#b91c1c', accent2: '#e5c17b', ink: '#f8f5f0', soft: 'rgba(235,225,212,0.90)' },
+    cyber_futuristic: { bgA: '#040814', bgB: '#0f172a', accent: '#06b6d4', accent2: '#e879f9', ink: '#f8fafc', soft: 'rgba(207,250,254,0.94)' },
+    organic_lifestyle: { bgA: '#faf5ef', bgB: '#efe3d2', accent: '#c26d43', accent2: '#2f6f5e', ink: '#1f2421', soft: '#4a4a44' },
     cinema_3d: { bgA: '#16113a', bgB: '#4c1d95', accent: '#38bdf8', accent2: '#fbbf24', ink: '#ffffff', soft: 'rgba(224,242,254,0.94)' },
     animation_2d: { bgA: '#1d4ed8', bgB: '#7c3aed', accent: '#ff3b9a', accent2: '#fde047', ink: '#ffffff', soft: 'rgba(255,255,255,0.94)' },
     paper_cut: { bgA: '#f7efe3', bgB: '#ebd9c0', accent: '#d93829', accent2: '#d97706', ink: '#1c1917', soft: '#44403c' },

@@ -144,7 +144,7 @@ function buildReelStudioHtml({
 <meta charset="UTF-8" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Montserrat:wght@700;800;900&family=Playfair+Display:wght@700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;800&family=Fredoka:wght@600;700&family=Montserrat:wght@700;800;900&family=Playfair+Display:wght@700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 1080px; height: 1920px; overflow: hidden; background: #090b14; }
@@ -278,7 +278,7 @@ function buildReelStudioHtml({
     const barX = 48, barY = 58, barW = W - 96, barH = 10;
     ctx.save();
     drawRoundedRect(barX, barY, barW, barH, 5);
-    ctx.fillStyle = (CFG.style === 'paper_cut' || CFG.style === 'stick_story') ? 'rgba(15,23,42,0.16)' : 'rgba(255,255,255,0.24)';
+    ctx.fillStyle = (CFG.style === 'paper_cut' || CFG.style === 'stick_story' || CFG.style === 'organic_lifestyle') ? 'rgba(15,23,42,0.16)' : 'rgba(255,255,255,0.24)';
     ctx.fill();
 
     const fillW = Math.max(12, barW * p);
@@ -623,13 +623,637 @@ function buildReelStudioHtml({
     ctx.restore();
   }
 
-  // Renderizador de escena independiente según el estilo elegido (animation_2d, paper_cut, kinetic_neon, stick_story, minimal_luxury)
+  // Presentador de estudio hablando con sincronización labial y gestos (para spokesperson_pro)
+  function drawStudioSpokesperson(cx, cy, t, isSpeaking, sceneIdx) {
+    ctx.save();
+    const breath = Math.sin(t * 2.1) * 4;
+    const headTilt = Math.sin(t * 1.45 + sceneIdx) * 0.032;
+    const blink = (t % 3.6) > 3.44;
+    // Sincronización labial orgánica multi-frecuencia cuando habla
+    const lipWave = isSpeaking
+      ? Math.max(0.12, (Math.sin(t * 19.5) * 0.4 + Math.sin(t * 11.3 + 1.2) * 0.35 + Math.cos(t * 27.1) * 0.25 + 0.55) * 0.65)
+      : 0.06;
+
+    ctx.translate(cx, cy + breath);
+
+    // Sombra suave de estudio bajo el presentador
+    const sh = ctx.createRadialGradient(0, 290, 20, 0, 290, 230);
+    sh.addColorStop(0, 'rgba(0,0,0,0.45)');
+    sh.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = sh;
+    ctx.fillRect(-260, 210, 520, 140);
+
+    // Aura de contraluz cinematográfica (rim light estudio)
+    const rim = ctx.createRadialGradient(0, -40, 60, 0, -40, 320);
+    rim.addColorStop(0, 'rgba(236,72,153,0.34)');
+    rim.addColorStop(0.6, 'rgba(56,189,248,0.18)');
+    rim.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = rim;
+    ctx.beginPath();
+    ctx.arc(0, -40, 320, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Hombros y blazer ejecutivo moderno
+    const suitGrad = ctx.createLinearGradient(-190, 40, 190, 320);
+    suitGrad.addColorStop(0, '#1e293b');
+    suitGrad.addColorStop(0.55, '#0f172a');
+    suitGrad.addColorStop(1, '#1e1b4b');
+    ctx.fillStyle = suitGrad;
+    ctx.beginPath();
+    ctx.moveTo(-205, 315);
+    ctx.quadraticCurveTo(-195, 92, -88, 62);
+    ctx.lineTo(88, 62);
+    ctx.quadraticCurveTo(195, 92, 205, 315);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Camisa blanca / cuello V + solapas del blazer
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(-46, 62);
+    ctx.lineTo(0, 195);
+    ctx.lineTo(46, 62);
+    ctx.closePath();
+    ctx.fill();
+
+    // Solapas elegantes con brillo sutil
+    ctx.fillStyle = '#334155';
+    ctx.beginPath();
+    ctx.moveTo(-48, 62); ctx.lineTo(-92, 92); ctx.lineTo(-68, 134); ctx.lineTo(-82, 152); ctx.lineTo(-6, 212);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(48, 62); ctx.lineTo(92, 92); ctx.lineTo(68, 134); ctx.lineTo(82, 152); ctx.lineTo(6, 212);
+    ctx.closePath(); ctx.fill();
+
+    // Micrófono lavalier en la solapa con LED verde activo
+    ctx.fillStyle = '#090d16';
+    drawRoundedRect(-58, 146, 20, 32, 7);
+    ctx.fill();
+    ctx.fillStyle = isSpeaking ? '#22c55e' : '#f59e0b';
+    ctx.beginPath(); ctx.arc(-48, 162, 4, 0, Math.PI * 2); ctx.fill();
+
+    // Mano gesticulando mientras explica el producto
+    const handY = 178 + Math.sin(t * 4.4) * 18;
+    const handX = 165 + Math.cos(t * 3.1) * 14;
+    ctx.save();
+    ctx.translate(handX, handY);
+    ctx.rotate(-0.22 + Math.sin(t * 4.4) * 0.14);
+    ctx.fillStyle = '#f3c5a2';
+    drawRoundedRect(-30, -24, 62, 54, 24);
+    ctx.fill();
+    // Dedo índice señalando hacia la tarjeta de producto
+    drawRoundedRect(-8, -56, 18, 42, 9);
+    ctx.fill();
+    ctx.restore();
+
+    // Cuello con sombra
+    const neckGrad = ctx.createLinearGradient(0, 10, 0, 82);
+    neckGrad.addColorStop(0, '#dba47e');
+    neckGrad.addColorStop(1, '#f0be99');
+    ctx.fillStyle = neckGrad;
+    drawRoundedRect(-34, 6, 68, 76, 24);
+    ctx.fill();
+
+    // Cabeza con leve inclinación natural al hablar
+    ctx.save();
+    ctx.translate(0, -88);
+    ctx.rotate(headTilt);
+
+    // Orejas
+    ctx.fillStyle = '#eab38c';
+    ctx.beginPath(); ctx.ellipse(-98, 4, 18, 28, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(98, 4, 18, 28, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Rostro con volumen 3D iluminado de estudio
+    const faceGrad = ctx.createRadialGradient(-26, -34, 18, 0, 0, 128);
+    faceGrad.addColorStop(0, '#ffe0c7');
+    faceGrad.addColorStop(0.7, '#f1be98');
+    faceGrad.addColorStop(1, '#d99e77');
+    ctx.fillStyle = faceGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 98, 118, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Cabello moderno estilizado con reflejo de estudio
+    const hairGrad = ctx.createLinearGradient(-105, -135, 105, -20);
+    hairGrad.addColorStop(0, '#1f2438');
+    hairGrad.addColorStop(0.5, '#0f1320');
+    hairGrad.addColorStop(1, '#2b1e3b');
+    ctx.fillStyle = hairGrad;
+    ctx.beginPath();
+    ctx.moveTo(-102, -16);
+    ctx.quadraticCurveTo(-114, -124, -10, -134);
+    ctx.quadraticCurveTo(96, -140, 106, -38);
+    ctx.quadraticCurveTo(96, -78, 46, -86);
+    ctx.quadraticCurveTo(-10, -94, -56, -72);
+    ctx.quadraticCurveTo(-92, -56, -102, -16);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cejas expresivas sincronizadas con énfasis
+    const browLift = isSpeaking ? Math.sin(t * 5.2) * 3.5 : 0;
+    ctx.strokeStyle = '#1e1b29';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-58, -34 - browLift); ctx.quadraticCurveTo(-36, -42 - browLift, -14, -34 - browLift);
+    ctx.moveTo(14, -34 - browLift); ctx.quadraticCurveTo(36, -42 - browLift, 58, -34 - browLift);
+    ctx.stroke();
+
+    // Ojos con parpadeo y brillos de estudio
+    if (blink) {
+      ctx.strokeStyle = '#1e1b29';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(-54, -10); ctx.lineTo(-18, -10);
+      ctx.moveTo(18, -10); ctx.lineTo(54, -10);
+      ctx.stroke();
+    } else {
+      for (const ex of [-36, 36]) {
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.ellipse(ex, -10, 18, 12, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#2d1e17';
+        ctx.beginPath(); ctx.arc(ex + Math.sin(t * 0.9) * 2, -10, 8.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath(); ctx.arc(ex + Math.sin(t * 0.9) * 2, -10, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(ex - 3, -13, 3, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+
+    // Nariz suave
+    ctx.strokeStyle = 'rgba(155, 97, 65, 0.55)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, -6); ctx.quadraticCurveTo(9, 14, 0, 22); ctx.quadraticCurveTo(-7, 24, -10, 20);
+    ctx.stroke();
+
+    // Boca animada con lip-sync realista (dientes + cavidad + labios)
+    const mouthW = 24 + lipWave * 11;
+    const mouthH = 5 + lipWave * 24;
+    ctx.save();
+    ctx.translate(0, 52);
+    ctx.fillStyle = '#7f1d1d';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, mouthW, mouthH, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (mouthH > 10) {
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.ellipse(0, -mouthH * 0.42, mouthW * 0.72, Math.min(7, mouthH * 0.36), 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = '#b45353';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, mouthW, mouthH, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore(); // fin cabeza
+    ctx.restore();
+  }
+
+  // Renderizador de escena independiente según el estilo elegido (12 estilos independientes)
   function drawStyledStandaloneScene(sceneIdx, t, tLocal) {
     const scData = CFG.scenes[sceneIdx] || CFG.scenes[0];
     const enter = clamp(spring(tLocal, 12, 13), 0.75, 1.03);
     const fadeIn = easeOutCubic(seg(tLocal, 0, 0.32));
     const moods = ['problem', 'explain', 'celebrate'];
     const mood = moods[sceneIdx] || 'explain';
+
+    if (CFG.style === 'spokesperson_pro') {
+      // Set de estudio profesional con iluminación bokeh cinematográfica + presentador hablando
+      const bg = ctx.createLinearGradient(0, 0, W, H);
+      bg.addColorStop(0, PAL.bgA);
+      bg.addColorStop(0.55, PAL.bgB);
+      bg.addColorStop(1, '#090d1a');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Paneles acústicos de estudio y focos LED de fondo
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,255,255,0.035)';
+      for (let px = 44; px < W; px += 92) {
+        drawRoundedRect(px, 120, 62, H - 240, 14);
+        ctx.fill();
+      }
+      // Luz de acento LED vertical izquierda y derecha
+      const ledL = ctx.createLinearGradient(0, 200, 0, 1400);
+      ledL.addColorStop(0, 'rgba(236,72,153,0)');
+      ledL.addColorStop(0.5, PAL.accent);
+      ledL.addColorStop(1, 'rgba(236,72,153,0)');
+      ctx.fillStyle = ledL;
+      ctx.fillRect(28, 220, 8, 1180);
+
+      const ledR = ctx.createLinearGradient(0, 200, 0, 1400);
+      ledR.addColorStop(0, 'rgba(56,189,248,0)');
+      ledR.addColorStop(0.5, PAL.accent2);
+      ledR.addColorStop(1, 'rgba(56,189,248,0)');
+      ctx.fillStyle = ledR;
+      ctx.fillRect(W - 36, 220, 8, 1180);
+      ctx.restore();
+
+      drawFloatingBokeh(t);
+
+      // Badge superior de transmisión / tema
+      drawFloatingPill(scData.kicker, 186, tLocal - 0.06, { bgA: PAL.accent, bgB: '#7c3aed' });
+
+      // Tarjeta flotante explicativa del producto arriba (sin tapar al presentador)
+      ctx.save();
+      ctx.globalAlpha = fadeIn;
+      ctx.translate(W / 2, 505);
+      ctx.scale(enter, enter);
+      drawRoundedRect(-455, -210, 910, 415, 36);
+      const cardBg = ctx.createLinearGradient(-455, -210, 455, 205);
+      cardBg.addColorStop(0, 'rgba(15, 23, 42, 0.88)');
+      cardBg.addColorStop(1, 'rgba(30, 41, 59, 0.78)');
+      ctx.fillStyle = cardBg;
+      ctx.shadowColor = 'rgba(0,0,0,0.42)';
+      ctx.shadowBlur = 38;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255,255,255,0.24)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Barra lateral brillante + ícono del punto clave
+      ctx.fillStyle = PAL.accent;
+      drawRoundedRect(-430, -172, 10, 340, 5);
+      ctx.fill();
+
+      const ny = drawFittedTextBlock(scData.headline, -35, -108, 640, 2, 52, 32, '900', '"Montserrat", sans-serif', '#ffffff', 1.15);
+      drawFittedTextBlock(scData.body, -35, Math.max(20, ny + 22), 640, 4, 38, 25, '600', '"Plus Jakarta Sans", sans-serif', PAL.soft, 1.28);
+      drawAnimatedProp(scData.prop, 355, -4, t, 78, 'vibrant');
+      ctx.restore();
+
+      // Presentador en estudio hablando activamente (lip-sync sincronizado con subtítulos)
+      const isSpeakingNow = Boolean(CFG.captionChunks.find((c) => t >= c.s && t < c.e)) || (tLocal > 0.15);
+      drawStudioSpokesperson(W / 2, 1045, t, isSpeakingNow, sceneIdx);
+
+      // Lower-third broadcast con logo, marca y onda de voz viva
+      ctx.save();
+      ctx.globalAlpha = fadeIn;
+      const ltY = 1318;
+      drawRoundedRect(74, ltY, W - 148, 102, 24);
+      ctx.fillStyle = 'rgba(9, 13, 26, 0.86)';
+      ctx.fill();
+      ctx.strokeStyle = PAL.accent;
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Indicador "EN VIVO" + ecualizador animado de voz
+      ctx.fillStyle = PAL.accent;
+      ctx.beginPath(); ctx.arc(114, ltY + 51, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 28px "Montserrat", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText((CFG.endCard.brandName || 'TU MARCA').toUpperCase().slice(0, 22), 140, ltY + 37);
+      ctx.fillStyle = PAL.accent2;
+      ctx.font = '700 21px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(scData.badge || 'EXPLICACIÓN EN DIRECTO', 140, ltY + 70);
+
+      // Barras de onda de voz a la derecha
+      for (let b = 0; b < 7; b++) {
+        const bh = isSpeakingNow ? 14 + Math.abs(Math.sin(t * 14 + b * 0.9)) * 40 : 10;
+        ctx.fillStyle = b % 2 === 0 ? PAL.accent : PAL.accent2;
+        drawRoundedRect(W - 220 + b * 17, ltY + 51 - bh / 2, 10, bh, 5);
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (CFG.style === 'corporate_exec') {
+      // Estética ejecutiva corporativa (azul marino + dorado + KPIs animados)
+      const bg = ctx.createLinearGradient(0, 0, W, H);
+      bg.addColorStop(0, PAL.bgA);
+      bg.addColorStop(1, PAL.bgB);
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Grilla arquitectónica sutil
+      ctx.save();
+      ctx.strokeStyle = 'rgba(212, 175, 55, 0.08)';
+      ctx.lineWidth = 1.5;
+      for (let gx = 0; gx <= W; gx += 90) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke(); }
+      for (let gy = 0; gy <= H; gy += 90) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke(); }
+      ctx.restore();
+
+      // Encabezado ejecutivo con numeración y línea dorada
+      ctx.save();
+      ctx.globalAlpha = fadeIn;
+      ctx.fillStyle = PAL.accent;
+      ctx.font = '800 28px "Montserrat", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('0' + (sceneIdx + 1) + '  |  ' + scData.kicker, 88, 200);
+      ctx.fillRect(88, 226, 160 * easeOutCubic(seg(tLocal, 0, 0.45)), 5);
+
+      // Tarjeta ejecutiva principal
+      ctx.save();
+      ctx.translate(W / 2, 740);
+      ctx.scale(enter, enter);
+      drawRoundedRect(-452, -360, 904, 700, 28);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.84)';
+      ctx.shadowColor = 'rgba(0,0,0,0.4)';
+      ctx.shadowBlur = 40;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(212, 175, 55, 0.45)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      drawAnimatedProp(scData.prop, 0, -230, t, 88, 'luxury');
+      const ny = drawFittedTextBlock(scData.headline, 0, -68, 790, 2, 60, 36, '900', '"Montserrat", sans-serif', '#ffffff', 1.15);
+      drawFittedTextBlock(scData.body, 0, Math.max(58, ny + 26), 790, 4, 42, 28, '600', '"Plus Jakarta Sans", sans-serif', PAL.soft, 1.32);
+
+      // Barras ejecutivas KPI animadas en la base
+      const barProg = easeOutCubic(seg(tLocal, 0.12, 0.9));
+      const metrics = [
+        { lbl: 'CALIDAD', val: 0.96 },
+        { lbl: 'RESPALDO', val: 0.92 },
+        { lbl: 'AGILIDAD', val: 0.98 }
+      ];
+      metrics.forEach((m, mi) => {
+        const bx = -360 + mi * 255;
+        ctx.fillStyle = 'rgba(255,255,255,0.14)';
+        drawRoundedRect(bx, 245, 210, 14, 7);
+        ctx.fill();
+        ctx.fillStyle = mi === 1 ? PAL.accent2 : PAL.accent;
+        drawRoundedRect(bx, 245, Math.max(12, 210 * m.val * barProg), 14, 7);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(226,232,240,0.85)';
+        ctx.font = '700 20px "Montserrat", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(m.lbl, bx, 224);
+      });
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
+
+    if (CFG.style === 'energetic_promo') {
+      // Estallido energético de alto voltaje (rayos, pulso al ritmo, promo impactante)
+      const bg = ctx.createRadialGradient(W / 2, H * 0.42, 30, W / 2, H * 0.42, 1120);
+      bg.addColorStop(0, PAL.bgB);
+      bg.addColorStop(1, PAL.bgA);
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Rayos starburst rotatorios detrás del contenido
+      ctx.save();
+      ctx.translate(W / 2, H * 0.45);
+      ctx.rotate(t * 0.35);
+      for (let r = 0; r < 16; r++) {
+        ctx.rotate((Math.PI * 2) / 16);
+        ctx.fillStyle = r % 2 === 0 ? 'rgba(250, 204, 21, 0.08)' : 'rgba(255, 47, 135, 0.09)';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-90, -1200);
+        ctx.lineTo(90, -1200);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Líneas veloces diagonales
+      ctx.save();
+      ctx.strokeStyle = PAL.accent2;
+      ctx.lineWidth = 5;
+      ctx.globalAlpha = 0.45;
+      for (let s = 0; s < 6; s++) {
+        const sy = ((s * 340 + t * 420) % (H + 200)) - 100;
+        ctx.beginPath();
+        ctx.moveTo(-40, sy);
+        ctx.lineTo(240, sy - 90);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      drawFloatingPill(scData.kicker, 192, tLocal - 0.05, { bgA: PAL.accent2, bgB: PAL.accent, textColor: '#0f172a' });
+
+      const pulse = 1 + Math.sin(t * 11.5) * 0.025;
+      ctx.save();
+      ctx.globalAlpha = fadeIn;
+      ctx.translate(W / 2, 830);
+      ctx.rotate(-0.025 + Math.sin(t * 3.2) * 0.012);
+      ctx.scale(enter * pulse, enter * pulse);
+
+      // Sombra neón desplazada
+      ctx.fillStyle = PAL.accent2;
+      drawRoundedRect(-442, -312, 900, 620, 42);
+      ctx.fill();
+      ctx.fillStyle = '#0b0917';
+      drawRoundedRect(-456, -326, 900, 620, 42);
+      ctx.fill();
+      ctx.strokeStyle = PAL.accent;
+      ctx.lineWidth = 6;
+      ctx.stroke();
+
+      drawAnimatedProp(scData.prop, 0, -210, t, 92, 'vibrant');
+      const ny = drawFittedTextBlock(scData.headline.toUpperCase(), 0, -48, 800, 2, 68, 38, '900', '"Montserrat", sans-serif', PAL.accent2, 1.1);
+      drawFittedTextBlock(scData.body, 0, Math.max(84, ny + 26), 800, 4, 44, 28, '700', '"Plus Jakarta Sans", sans-serif', '#ffffff', 1.28);
+      ctx.restore();
+      return;
+    }
+
+    if (CFG.style === 'gothic_dark') {
+      // Estética Gótica Oscura / Dark Luxury (obsidiana, carmesí, arcos góticos, brasas doradas)
+      const bg = ctx.createRadialGradient(W / 2, H * 0.36, 40, W / 2, H * 0.45, 1180);
+      bg.addColorStop(0, PAL.bgB);
+      bg.addColorStop(0.55, '#120710');
+      bg.addColorStop(1, PAL.bgA);
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Arco gótico ojival arquitectónico + rosetón luminoso de fondo
+      ctx.save();
+      ctx.strokeStyle = 'rgba(229, 193, 123, 0.34)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(86, H - 180);
+      ctx.lineTo(86, 520);
+      ctx.quadraticCurveTo(86, 220, W / 2, 130);
+      ctx.quadraticCurveTo(W - 86, 220, W - 86, 520);
+      ctx.lineTo(W - 86, H - 180);
+      ctx.stroke();
+
+      // Arco interior carmesí
+      ctx.strokeStyle = 'rgba(185, 28, 28, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(116, H - 200);
+      ctx.lineTo(116, 530);
+      ctx.quadraticCurveTo(116, 255, W / 2, 168);
+      ctx.quadraticCurveTo(W - 116, 255, W - 116, 530);
+      ctx.lineTo(W - 116, H - 200);
+      ctx.stroke();
+
+      // Rosetón gótico rotatorio sutil arriba
+      ctx.save();
+      ctx.translate(W / 2, 390);
+      ctx.rotate(t * 0.14);
+      ctx.strokeStyle = 'rgba(229, 193, 123, 0.22)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, 140, 0, Math.PI * 2); ctx.stroke();
+      for (let p = 0; p < 12; p++) {
+        ctx.rotate((Math.PI * 2) / 12);
+        ctx.beginPath(); ctx.arc(70, 0, 42, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
+
+      // Brasas doradas y carmesí ascendiendo suavemente
+      for (let e = 0; e < 22; e++) {
+        const ex = ((e * 173 + 91) % (W - 160)) + 80 + Math.sin(t * 1.8 + e) * 28;
+        const ey = ((H - ((t * (45 + (e % 5) * 16) + e * 127) % (H + 80))) + H) % H;
+        ctx.fillStyle = e % 3 === 0 ? 'rgba(229,193,123,0.72)' : 'rgba(220,38,38,0.58)';
+        ctx.beginPath();
+        ctx.arc(ex, ey, 3 + (e % 4) * 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = fadeIn;
+      ctx.fillStyle = PAL.accent2;
+      ctx.font = '700 28px "Cinzel", "Playfair Display", serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('✦   ' + scData.kicker + '   ✦', W / 2, 265);
+
+      ctx.save();
+      ctx.translate(W / 2, 875);
+      ctx.scale(enter, enter);
+      drawRoundedRect(-428, -320, 856, 620, 22);
+      ctx.fillStyle = 'rgba(12, 8, 16, 0.86)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(229, 193, 123, 0.55)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      drawAnimatedProp(scData.prop, 0, -210, t, 86, 'luxury');
+      const ny = drawFittedTextBlock(scData.headline, 0, -52, 760, 2, 62, 36, '800', '"Cinzel", "Playfair Display", serif', '#f8f5f0', 1.18);
+      // Ornamento central gótico
+      ctx.fillStyle = PAL.accent;
+      ctx.fillRect(-110, ny + 4, 220, 4);
+      ctx.fillStyle = PAL.accent2;
+      ctx.beginPath(); ctx.moveTo(0, ny - 6); ctx.lineTo(12, ny + 6); ctx.lineTo(0, ny + 18); ctx.lineTo(-12, ny + 6); ctx.closePath(); ctx.fill();
+
+      drawFittedTextBlock(scData.body, 0, ny + 76, 760, 4, 42, 27, '600', '"Plus Jakarta Sans", sans-serif', PAL.soft, 1.34);
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
+
+    if (CFG.style === 'cyber_futuristic') {
+      // Estética Futurista Cyber / Tech HUD con escáner holográfico
+      const bg = ctx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, PAL.bgA);
+      bg.addColorStop(1, PAL.bgB);
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Escáner láser horizontal en movimiento
+      const scanY = (t * 240) % H;
+      const scanG = ctx.createLinearGradient(0, scanY - 60, 0, scanY + 60);
+      scanG.addColorStop(0, 'rgba(6,182,212,0)');
+      scanG.addColorStop(0.5, 'rgba(6,182,212,0.22)');
+      scanG.addColorStop(1, 'rgba(6,182,212,0)');
+      ctx.fillStyle = scanG;
+      ctx.fillRect(0, scanY - 60, W, 120);
+
+      // Retícula giratoria holográfica
+      ctx.save();
+      ctx.translate(W / 2, 430);
+      ctx.rotate(t * 0.65);
+      ctx.strokeStyle = 'rgba(6,182,212,0.35)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([28, 16]);
+      ctx.beginPath(); ctx.arc(0, 0, 150, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      drawFloatingPill('SYS // ' + scData.kicker, 190, tLocal - 0.06, { bgA: PAL.accent, bgB: PAL.accent2, textColor: '#040814' });
+
+      ctx.save();
+      ctx.globalAlpha = fadeIn;
+      drawAnimatedProp(scData.prop, W / 2, 430, t, 96, 'vibrant');
+
+      ctx.save();
+      ctx.translate(W / 2, 955);
+      ctx.scale(enter, enter);
+      // Panel HUD biselado
+      ctx.beginPath();
+      ctx.moveTo(-420, -270); ctx.lineTo(445, -270); ctx.lineTo(445, 220);
+      ctx.lineTo(400, 270); ctx.lineTo(-445, 270); ctx.lineTo(-445, -220);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(6, 14, 30, 0.88)';
+      ctx.fill();
+      ctx.strokeStyle = PAL.accent;
+      ctx.lineWidth = 4;
+      ctx.shadowColor = PAL.accent;
+      ctx.shadowBlur = 18;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      const ny = drawFittedTextBlock(scData.headline.toUpperCase(), 0, -135, 800, 2, 58, 34, '900', '"Montserrat", sans-serif', '#ffffff', 1.15);
+      drawFittedTextBlock(scData.body, 0, Math.max(8, ny + 26), 800, 4, 42, 27, '600', '"Plus Jakarta Sans", sans-serif', PAL.soft, 1.32);
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
+
+    if (CFG.style === 'organic_lifestyle') {
+      // Lifestyle orgánico cálido con formas suaves y tipografía editorial
+      const bg = ctx.createLinearGradient(0, 0, W, H);
+      bg.addColorStop(0, PAL.bgA);
+      bg.addColorStop(1, PAL.bgB);
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Blobs orgánicos suaves animados
+      ctx.save();
+      ctx.fillStyle = 'rgba(194, 109, 67, 0.14)';
+      ctx.beginPath();
+      ctx.ellipse(190 + Math.sin(t) * 24, 340, 250, 190, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(47, 111, 94, 0.12)';
+      ctx.beginPath();
+      ctx.ellipse(W - 180 + Math.cos(t * 0.9) * 26, 1360, 290, 220, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      drawFloatingPill(scData.kicker, 195, tLocal - 0.08, { bgA: PAL.accent, bgB: PAL.accent2 });
+
+      ctx.save();
+      ctx.globalAlpha = fadeIn;
+      drawAnimatedProp(scData.prop, W / 2, 465, t, 108, 'paper');
+
+      ctx.save();
+      ctx.translate(W / 2, 975);
+      ctx.scale(enter, enter);
+      drawRoundedRect(-440, -275, 880, 540, 44);
+      ctx.fillStyle = '#fffdfa';
+      ctx.shadowColor = 'rgba(74, 58, 42, 0.16)';
+      ctx.shadowBlur = 42;
+      ctx.shadowOffsetY = 16;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(194, 109, 67, 0.25)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      const ny = drawFittedTextBlock(scData.headline, 0, -135, 760, 2, 58, 36, '800', '"Playfair Display", serif', PAL.ink, 1.18);
+      drawFittedTextBlock(scData.body, 0, Math.max(12, ny + 28), 760, 4, 42, 28, '600', '"Plus Jakarta Sans", sans-serif', PAL.soft, 1.34);
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
 
     if (CFG.style === 'animation_2d') {
       // Fondo animado 2D con ondas suaves y nubes vectoriales

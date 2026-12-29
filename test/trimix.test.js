@@ -1419,7 +1419,7 @@ test('Multi-style Reel Director: 7 independent styles (incl. Cinema 3D Three.js)
   const { buildCinema3dReelHtml } = require('../src/creative/reelCinema3dEngine');
   const { upsertBrand, getBrand } = require('../src/jobs/scheduler');
 
-  assert.equal(REEL_STYLE_OPTIONS.length, 7);
+  assert.equal(REEL_STYLE_OPTIONS.length, 13);
   assert.equal(REEL_STYLE_OPTIONS.some((s) => s.id === 'cinema_3d' && s.independent === true), true);
   assert.equal(REEL_PACE_OPTIONS.length, 3);
   assert.equal(REEL_AUDIO_OPTIONS.length, 7);
@@ -1477,7 +1477,7 @@ test('Multi-style Reel Director: 7 independent styles (incl. Cinema 3D Three.js)
     const port = server.address().port;
     const res = await fetch(`http://127.0.0.1:${port}/api/reel-styles`).then((r) => r.json());
     assert.equal(res.ok, true);
-    assert.equal(res.styles.length, 7);
+    assert.equal(res.styles.length, 13);
     assert.equal(res.styles.some((s) => s.id === 'cinema_3d' && s.independent === true), true);
     assert.equal(res.styles.some((s) => s.id === 'animation_2d' && s.independent === true), true);
 
@@ -1901,6 +1901,164 @@ test('Guest preview isolation, dual Light/Dark logos + flyerStyleConfig, Square 
     assert.equal(getSess.token, reg.token);
   } finally {
     deleteUserAccount(reg.user.id);
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('v3.5.0: account-wide copy templates, tone prefill, per-text sizes, 13 Reel styles (spokesperson/gothic/exec), and 1-20 daily multi-product Stories', async () => {
+  const { buildHtmlFlyer } = require('../src/creative/htmlTemplates');
+  const { REEL_STYLE_OPTIONS, buildLocalStoryboard } = require('../src/creative/reelDirector');
+  const { buildReelStudioHtml } = require('../src/creative/reelStudioEngine');
+  const { COPY_TONE_OPTIONS } = require('../src/creative/copyTonePrefill');
+
+  // 1) 13 Reel styles including spokesperson_pro, corporate_exec, energetic_promo, gothic_dark, cyber_futuristic, organic_lifestyle
+  assert.equal(REEL_STYLE_OPTIONS.length, 13);
+  const styleIds = new Set(REEL_STYLE_OPTIONS.map((o) => o.id));
+  for (const reqId of ['spokesperson_pro', 'corporate_exec', 'energetic_promo', 'gothic_dark', 'cyber_futuristic', 'organic_lifestyle']) {
+    assert.equal(styleIds.has(reqId), true, `Missing Reel style: ${reqId}`);
+    const sb = buildLocalStoryboard({
+      brand: { name: 'Estudio Nova', website: 'estudionova.cl' },
+      productOfTheDay: { name: 'Plan Digital Pro', price: '$24.990' },
+      reelConfig: { style: reqId, durationSec: 12 }
+    });
+    const html = buildReelStudioHtml({ storyboard: sb });
+    assert.ok(html.includes(reqId), `Reel HTML should configure style ${reqId}`);
+    if (reqId === 'spokesperson_pro') {
+      assert.ok(html.includes('drawStudioSpokesperson'), 'spokesperson_pro must include studio presenter lip-sync renderer');
+    }
+  }
+
+  // 2) Per-text-type sizes (flyerStyleConfig.textSizes) injected cleanly into HTML runtime
+  const sizedHtml = buildHtmlFlyer({
+    brand: {
+      name: 'Estudio Nova',
+      website: 'estudionova.cl',
+      flyerStyleConfig: {
+        logoVariant: 'auto',
+        logoScale: 1.1,
+        fontScale: 1.0,
+        textSizes: { title: 1.35, accent: 1.2, detail: 1.15, points: 1.1, cta: 1.25 }
+      }
+    },
+    topic: { headline: 'Plan Digital Pro', accent: '$24.990', detailDescription: 'Servicio completo.' },
+    template: TEMPLATES[0],
+    format: 'story'
+  });
+  assert.ok(sizedHtml.includes('"title":1.35'));
+  assert.ok(sizedHtml.includes('"cta":1.25'));
+  assert.ok(sizedHtml.includes('classifyTextRole'));
+
+  // 3) Multi-product daily Stories (up to 20 products/day in Stories ONLY; Square Post & Reel stay on 1 product)
+  const twentyProducts = Array.from({ length: 20 }, (_, i) => ({
+    id: `prod-${i + 1}`,
+    name: `Producto Estelar #${i + 1}`,
+    price: `$${(i + 1) * 1000} CLP`,
+    description: `Descripción detallada del producto #${i + 1}.`,
+    features: [`Beneficio clave del producto #${i + 1}`, 'Entrega rápida garantizada'],
+    ctaUrl: 'estudionova.cl'
+  }));
+
+  const multiBrand = {
+    id: 'multi-20-brand',
+    name: 'Estudio Nova',
+    website: 'estudionova.cl',
+    topicMode: 'auto',
+    dailyStoriesProductCount: 20,
+    products: twentyProducts
+  };
+
+  const batch20 = selectBatchTopics(multiBrand, 0);
+  assert.equal(batch20.storyTopics.length, 20, 'Must generate 20 distinct product Stories when configured to 20');
+  const uniqueStoryProds = new Set(batch20.storyTopics.map((s) => s.productName));
+  assert.equal(uniqueStoryProds.size, 20, 'Each of the 20 Stories must feature a distinct product');
+  assert.equal(batch20.feedTopic.productName, batch20.featuredProduct.name, 'Square Post must remain strictly focused on 1 primary product');
+
+  // 4) Full HTTP API flow: account-wide copy templates across 2 pages + tone suggested fill + multi-story draft
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const base = `http://127.0.0.1:${port}`;
+  const regA = registerUser({ name: 'Multi Owner', email: `v35_${Date.now()}@trimix.cl`, password: 'Password123!' });
+  const regB = registerUser({ name: 'Other User', email: `v35_other_${Date.now()}@trimix.cl`, password: 'Password123!' });
+  const hdrA = { Authorization: `Bearer ${regA.token}`, 'Content-Type': 'application/json' };
+  const hdrB = { Authorization: `Bearer ${regB.token}`, 'Content-Type': 'application/json' };
+  try {
+    // Tones endpoint
+    const tonesRes = await fetch(`${base}/api/copy-tones`).then((r) => r.json());
+    assert.equal(tonesRes.ok, true);
+    assert.equal(tonesRes.tones.length, COPY_TONE_OPTIONS.length);
+
+    // Create Page 1 & Page 2 under same account
+    const p1 = await fetch(`${base}/api/brands`, {
+      method: 'POST',
+      headers: hdrA,
+      body: JSON.stringify({
+        name: 'Tienda Alfa',
+        website: 'tiendaalfa.cl',
+        dailyStoriesProductCount: 6,
+        products: twentyProducts.slice(0, 8)
+      })
+    }).then((r) => r.json());
+    assert.equal(p1.ok, true);
+    assert.equal(p1.brand.dailyStoriesProductCount, 6);
+
+    // Suggest copy by tone ("atrevido") with 6 daily product stories
+    const sugAtrevido = await fetch(`${base}/api/jobs/suggest-copy`, {
+      method: 'POST',
+      headers: hdrA,
+      body: JSON.stringify({ brandId: p1.brand.id, tone: 'atrevido', dailyStoriesProductCount: 6 })
+    }).then((r) => r.json());
+    assert.equal(sugAtrevido.ok, true);
+    assert.equal(sugAtrevido.tone, 'atrevido');
+    assert.equal(sugAtrevido.draft.stories.length, 6);
+    assert.match(sugAtrevido.draft.caption, /Basta de vueltas/i);
+
+    const sugCorp = await fetch(`${base}/api/jobs/suggest-copy`, {
+      method: 'POST',
+      headers: hdrA,
+      body: JSON.stringify({ brandId: p1.brand.id, tone: 'corporativo', dailyStoriesProductCount: 6 })
+    }).then((r) => r.json());
+    assert.equal(sugCorp.ok, true);
+    assert.notEqual(sugCorp.draft.caption, sugAtrevido.draft.caption);
+
+    // Save copy template from Page 1
+    const savedTpl = await fetch(`${base}/api/copy-templates`, {
+      method: 'POST',
+      headers: hdrA,
+      body: JSON.stringify({
+        name: 'Plantilla Atrevida 6 Productos',
+        tone: 'atrevido',
+        sourceBrandName: 'Tienda Alfa',
+        copy: sugAtrevido.draft
+      })
+    }).then((r) => r.json());
+    assert.equal(savedTpl.ok, true);
+    assert.equal(savedTpl.template.storiesCount, 6);
+
+    // Account A sees it regardless of active page; Account B MUST NOT see Account A's template
+    const listA = await fetch(`${base}/api/copy-templates`, { headers: hdrA }).then((r) => r.json());
+    const listB = await fetch(`${base}/api/copy-templates`, { headers: hdrB }).then((r) => r.json());
+    assert.ok(listA.templates.some((t) => t.id === savedTpl.template.id));
+    assert.equal(listB.templates.some((t) => t.id === savedTpl.template.id), false);
+
+    // Rename & Delete copy template
+    const ren = await fetch(`${base}/api/copy-templates/${savedTpl.template.id}`, {
+      method: 'PATCH',
+      headers: hdrA,
+      body: JSON.stringify({ name: 'Plantilla Atrevida Renombrada' })
+    }).then((r) => r.json());
+    assert.equal(ren.ok, true);
+    assert.equal(ren.template.name, 'Plantilla Atrevida Renombrada');
+
+    const del = await fetch(`${base}/api/copy-templates/${savedTpl.template.id}`, {
+      method: 'DELETE',
+      headers: hdrA
+    }).then((r) => r.json());
+    assert.equal(del.ok, true);
+    assert.equal(del.templates.some((t) => t.id === savedTpl.template.id), false);
+  } finally {
+    deleteUserAccount(regA.user.id);
+    deleteUserAccount(regB.user.id);
     await new Promise((resolve) => server.close(resolve));
   }
 });
