@@ -642,4 +642,66 @@ class TrimixApiClient {
 
   Future<Map<String, dynamic>> cancelSubscription() =>
       _request('POST', '/api/plans/cancel-subscription');
+
+  // ---- Chat Bot IA (Beta) por página ----
+  Future<Map<String, dynamic>> getChatbotGlobalConfig() =>
+      _request('GET', '/api/chatbot/config');
+
+  Future<Map<String, dynamic>> getBrandChatbot(String brandId) =>
+      _request('GET', '/api/brands/${Uri.encodeComponent(brandId)}/chatbot');
+
+  Future<Map<String, dynamic>> saveBrandChatbot(
+    String brandId,
+    Map<String, dynamic> patch,
+  ) =>
+      _request(
+        'PUT',
+        '/api/brands/${Uri.encodeComponent(brandId)}/chatbot',
+        body: patch,
+      );
+
+  Future<Map<String, dynamic>> uploadChatbotPdf({
+    required String brandId,
+    required Uint8List bytes,
+    required String fileName,
+  }) =>
+      _uploadMultipart(
+        '/api/brands/${Uri.encodeComponent(brandId)}/chatbot/pdf',
+        fieldName: 'pdf',
+        bytes: bytes,
+        fileName: fileName,
+        timeout: const Duration(seconds: 75),
+      );
+
+  Future<Map<String, dynamic>> deleteChatbotPdf(String brandId, String docId) =>
+      _request(
+        'DELETE',
+        '/api/brands/${Uri.encodeComponent(brandId)}/chatbot/pdf/${Uri.encodeComponent(docId)}',
+      );
+
+  Future<Map<String, dynamic>> testBrandChatbot(
+    String brandId, {
+    required String message,
+    String channel = 'facebook',
+    String mode = 'dm',
+  }) =>
+      _request(
+        'POST',
+        '/api/brands/${Uri.encodeComponent(brandId)}/chatbot/test',
+        body: {
+          'message': message,
+          'channel': channel,
+          'mode': mode,
+        },
+        timeout: const Duration(seconds: 40),
+      );
+
+  Future<String> getChatbotOAuthStartUrl(String brandId, {bool mobileChannel = true}) async {
+    final ch = mobileChannel ? 'mobile' : 'web';
+    final res = await _request(
+      'GET',
+      '/api/brands/${Uri.encodeComponent(brandId)}/chatbot/oauth/start?json=1&channel=$ch',
+    );
+    return (res['url'] ?? '').toString();
+  }
 }

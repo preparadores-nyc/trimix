@@ -18,6 +18,7 @@ const { sanitizeReelConfig, resolveReelStyleForDay } = require('../creative/reel
 const { sanitizeTemplateRotation } = require('../creative/templateCatalog');
 const { sanitizeColorVariationConfig } = require('../creative/colorPaletteEngine');
 const { normalizeProductImageConfig } = require('../creative/templateUtils');
+const { sanitizeChatbotConfig } = require('../chatbot/chatbotEngine');
 
 const STATE_FILE = path.join(DATA_DIR, 'trimix-state.json');
 const BATCHES_DIR = path.join(DATA_DIR, 'batches');
@@ -133,6 +134,7 @@ function defaultBrands(ownerId = 'guest') {
         disabledProductIds: [],
         dateOverrides: {}
       },
+      chatbot: sanitizeChatbotConfig({}),
       schedule: {
         enabled: false,
         time: '11:00',
@@ -564,7 +566,8 @@ function normalizeBrandRecord(b) {
         : 'two_weeks',
       disabledProductIds: Array.isArray(b.calendarConfig?.disabledProductIds) ? b.calendarConfig.disabledProductIds : [],
       dateOverrides: (b.calendarConfig?.dateOverrides && typeof b.calendarConfig.dateOverrides === 'object') ? b.calendarConfig.dateOverrides : {}
-    }
+    },
+    chatbot: sanitizeChatbotConfig(b.chatbot)
   };
 }
 
@@ -850,6 +853,10 @@ function listBrands(ownerId = 'guest') {
   return mine.map(normalizeBrandRecord);
 }
 
+function listAllBrandsInternal() {
+  return readState().brands.map(normalizeBrandRecord);
+}
+
 function getBrand(brandId, ownerId = null) {
   const b = readState().brands.find((x) => x.id === brandId) || null;
   if (!b) return null;
@@ -930,6 +937,21 @@ function upsertBrand(payload, ownerId = 'guest') {
       ...(prev.calendarConfig || { startDate: null, disabledProductIds: [], dateOverrides: {} }),
       ...(payload.calendarConfig || {})
     },
+    chatbot: sanitizeChatbotConfig(
+      payload.chatbot !== undefined
+        ? {
+            ...(prev.chatbot || {}),
+            ...(payload.chatbot || {}),
+            channels: { ...(prev.chatbot?.channels || {}), ...(payload.chatbot?.channels || {}) },
+            comments: { ...(prev.chatbot?.comments || {}), ...(payload.chatbot?.comments || {}) },
+            whatsappConfig: { ...(prev.chatbot?.whatsappConfig || {}), ...(payload.chatbot?.whatsappConfig || {}) },
+            metaSubscription: { ...(prev.chatbot?.metaSubscription || {}), ...(payload.chatbot?.metaSubscription || {}) },
+            stats: { ...(prev.chatbot?.stats || {}), ...(payload.chatbot?.stats || {}) },
+            knowledgeDocs: payload.chatbot.knowledgeDocs !== undefined ? payload.chatbot.knowledgeDocs : prev.chatbot?.knowledgeDocs,
+            recentLogs: payload.chatbot.recentLogs !== undefined ? payload.chatbot.recentLogs : prev.chatbot?.recentLogs
+          }
+        : prev.chatbot
+    ),
     templateRotation: sanitizeTemplateRotation(
       payload.templateRotation !== undefined ? payload.templateRotation : prev.templateRotation
     ),
@@ -1435,6 +1457,7 @@ module.exports = {
   buildFactoryDefaultsSnapshot,
   buildResetPatchForTab,
   listBrands,
+  listAllBrandsInternal,
   deduplicateOwnerBrands,
   getBrand,
   upsertBrand,

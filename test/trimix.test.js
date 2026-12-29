@@ -2983,3 +2983,147 @@ test('v3.14.0: Collapsible connected pages & deep deduplication (eliminates 3x Z
   assert.ok(html.includes('id="accConnectedPages"') && html.includes('id="accDetectedMetaPages"'), 'Web must wrap connected & detected pages in collapsible accordions');
   assert.ok(connectDart.includes('_connectedPagesExpanded') && connectDart.includes('_detectedPagesExpanded') && connectDart.includes('_collapsedPortfolios'), 'Flutter must support collapsing connected pages, detected pages, and individual portfolios');
 });
+
+test('v3.15.0: Chat Bot IA (Beta) in sidebar/drawer, per-page ON/OFF, FB/IG/WhatsApp + Comments, PDF KB, Free AI RAG & Meta Webhook', async () => {
+  const { getChatbotVerifyToken } = require('../src/chatbot/chatbotEngine');
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const reg = registerUser({ name: 'V315 Chatbot Tester', email: `v315_${Date.now()}@trimix.cl`, password: 'Password123!' });
+  const hdrAuth = { Authorization: `Bearer ${reg.token}` };
+  const hdrJson = { ...hdrAuth, 'Content-Type': 'application/json' };
+  const prevGem = process.env.GEMINI_API_KEY;
+  const prevGroq = process.env.GROQ_API_KEY;
+  const prevOr = process.env.OPENROUTER_API_KEY;
+  try {
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GROQ_API_KEY;
+    delete process.env.OPENROUTER_API_KEY;
+
+    // 1) Global config & Meta Webhook verification
+    const cfg = await fetch(`${base}/api/chatbot/config`).then((r) => r.json());
+    assert.equal(cfg.ok, true);
+    assert.equal(cfg.beta, true);
+    assert.ok(cfg.webhookUrl.includes('/api/chatbot/webhook'));
+
+    const verifyOk = await fetch(`${base}/api/chatbot/webhook?hub.mode=subscribe&hub.verify_token=${encodeURIComponent(getChatbotVerifyToken())}&hub.challenge=CHALLENGE_315`);
+    assert.equal(verifyOk.status, 200);
+    assert.equal(await verifyOk.text(), 'CHALLENGE_315');
+
+    const verifyBad = await fetch(`${base}/api/chatbot/webhook?hub.mode=subscribe&hub.verify_token=wrong_token&hub.challenge=NO`);
+    assert.equal(verifyBad.status, 403);
+
+    // 2) Create brand with products & turn ON Chat Bot (FB + IG + WhatsApp + Comments)
+    const br = await fetch(`${base}/api/brands`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({
+        name: 'Clínica Estética Aura',
+        website: 'clinicaaura.cl',
+        whatsapp: '+56 9 5544 3322',
+        metaPageId: 'fb_page_aura_315',
+        products: [
+          {
+            id: 'aura_1',
+            name: 'Limpieza Facial Profunda',
+            price: '$34.990',
+            summary: 'Incluye extracción, peeling ultrasónico y mascarilla hidratante.',
+            howToOrder: ['Reserva por WhatsApp o DM', 'Elige horario de lunes a sábado']
+          }
+        ]
+      })
+    }).then((r) => r.json());
+    assert.equal(br.ok, true);
+
+    const savedCb = await fetch(`${base}/api/brands/${br.brand.id}/chatbot`, {
+      method: 'PUT',
+      headers: hdrJson,
+      body: JSON.stringify({
+        enabled: true,
+        channels: { facebook: true, instagram: true, whatsapp: true },
+        comments: { enabled: true, facebook: true, instagram: true, replyInPrivateDm: true },
+        whatsappConfig: { phoneNumberId: 'wa_phone_315', displayPhone: '+56 9 5544 3322' },
+        tone: 'amigable'
+      })
+    }).then((r) => r.json());
+    assert.equal(savedCb.ok, true);
+    assert.equal(savedCb.chatbot.enabled, true);
+    assert.equal(savedCb.chatbot.channels.whatsapp, true);
+    assert.equal(savedCb.chatbot.comments.enabled, true);
+
+    // 3) Test Free AI RAG simulator for Inbox DM & Public Comment
+    const simDm = await fetch(`${base}/api/brands/${br.brand.id}/chatbot/test`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({
+        message: 'Hola, cuánto cuesta la Limpieza Facial Profunda y cómo puedo reservar?',
+        channel: 'instagram',
+        mode: 'dm'
+      })
+    }).then((r) => r.json());
+    assert.equal(simDm.ok, true);
+    assert.ok(simDm.reply.includes('34.990'), 'Free RAG reply must quote exact product price from brand KB');
+
+    const simComment = await fetch(`${base}/api/brands/${br.brand.id}/chatbot/test`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({
+        message: 'Precio de la limpieza facial por favor',
+        channel: 'facebook',
+        mode: 'comment'
+      })
+    }).then((r) => r.json());
+    assert.equal(simComment.ok, true);
+    assert.ok(simComment.reply.includes('34.990'));
+
+    // 4) Simulated Meta Webhook POST (Facebook comment + Messenger DM)
+    const whRes = await fetch(`${base}/api/chatbot/webhook?sync=1`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        object: 'page',
+        entry: [
+          {
+            id: 'fb_page_aura_315',
+            messaging: [
+              {
+                sender: { id: 'usr_991' },
+                recipient: { id: 'fb_page_aura_315' },
+                timestamp: Date.now(),
+                message: { mid: `mid_315_${Date.now()}`, text: 'Cuánto cuesta la limpieza facial?' }
+              }
+            ],
+            changes: [
+              {
+                field: 'feed',
+                value: {
+                  item: 'comment',
+                  verb: 'add',
+                  comment_id: `cm_315_${Date.now()}`,
+                  from: { id: 'usr_992', name: 'Camila' },
+                  message: 'Info de limpieza facial porfa'
+                }
+              }
+            ]
+          }
+        ]
+      })
+    }).then((r) => r.json());
+    assert.equal(whRes.ok, true);
+    assert.equal(whRes.handled.length, 2, 'Webhook must process both Messenger DM and Facebook Comment');
+
+    // 5) Web & Flutter UI checks for Chat Bot (Beta) in 3-line menu
+    const html = fs.readFileSync(path.join(__dirname, '..', 'docs', 'index.html'), 'utf8');
+    const mainDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'main.dart'), 'utf8');
+    const cbDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'screens', 'chatbot_view.dart'), 'utf8');
+    assert.ok(html.includes('data-view="chatbot"') && html.includes('id="view-chatbot"') && html.includes('nav-beta-pill'), 'Web sidebar must include Chat Bot (Beta)');
+    assert.ok(mainDart.includes('ChatbotView') && mainDart.includes("'Chat Bot'") && mainDart.includes("'BETA'"), 'Flutter Drawer must include Chat Bot (Beta)');
+    assert.ok(cbDart.includes('Responder comentarios con IA') && cbDart.includes('WhatsApp Business'), 'Flutter ChatbotView must include WhatsApp & Comments controls');
+  } finally {
+    if (prevGem !== undefined) process.env.GEMINI_API_KEY = prevGem;
+    if (prevGroq !== undefined) process.env.GROQ_API_KEY = prevGroq;
+    if (prevOr !== undefined) process.env.OPENROUTER_API_KEY = prevOr;
+    deleteUserAccount(reg.user.id);
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

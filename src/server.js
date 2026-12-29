@@ -27,6 +27,7 @@ const {
   buildFactoryDefaultsSnapshot,
   buildResetPatchForTab,
   listBrands,
+  listAllBrandsInternal,
   deduplicateOwnerBrands,
   getBrand,
   upsertBrand,
@@ -37,6 +38,24 @@ const {
   startConnectionTestJob,
   startDailyScheduler
 } = require('./jobs/scheduler');
+const {
+  CHATBOT_TONES,
+  getChatbotVerifyToken,
+  getChatbotMetaAppConfig,
+  sanitizeChatbotConfig,
+  sanitizeChatbotForClient,
+  sanitizeChatbotDoc,
+  generateChatbotReply,
+  verifyMetaWebhookSignature,
+  subscribePageToChatbotWebhook,
+  sendFacebookMessengerReply,
+  sendInstagramDmReply,
+  replyFacebookComment,
+  replyInstagramComment,
+  sendWhatsAppCloudReply,
+  buildChatbotOAuthUrl,
+  markEventIfNew
+} = require('./chatbot/chatbotEngine');
 const { listPlans, getPlan, recommendPlanForSelection, assertPlanAllowsAction } = require('./plans/planCatalog');
 const userStore = require('./auth/userStore');
 const mercadoPago = require('./billing/mercadoPago');
@@ -159,7 +178,7 @@ function readMobileAppVersion() {
       if (m) return m[1].trim();
     }
   } catch {}
-  return '3.14.0';
+  return '3.15.0';
 }
 const MOBILE_APP_VERSION = readMobileAppVersion();
 
@@ -172,7 +191,12 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(express.json({ limit: '5mb' }));
+app.use(express.json({
+  limit: '5mb',
+  verify: (req, _res, buf) => {
+    req.rawBody = buf;
+  }
+}));
 
 function resolveActor(req) {
   const rawToken = req.headers.authorization || (typeof req.query?.token === 'string' ? req.query.token : '');
@@ -1186,6 +1210,7 @@ function sanitizeBrandForClient(b, includeOwnerHandles = false) {
     metaPortfolioName: hydratedPortfolio,
     businessDocs: docs,
     calendar: buildProductCalendar(b, 30),
+    chatbot: sanitizeChatbotForClient(b.chatbot),
     credentials
   };
 }
@@ -2894,6 +2919,495 @@ app.get('/api/batches/:jobId/:fileName', (req, res) => {
   const full = path.join(BATCHES_DIR, safeJob, safeFile);
   if (!fs.existsSync(full)) return res.status(404).end();
   res.sendFile(full);
+});
+
+// =========================================================================
+// TRIMIX CHAT BOT IA (BETA) — AUTOATENCIÓN POR PÁGINA (FB, IG, WHATSAPP + COMENTARIOS)
+// =========================================================================
+app.get('/api/chatbot/config', (_req, res) => {
+  const meta = getChatbotMetaAppConfig(PUBLIC_BASE_URL);
+  res.json({
+    ok: true,
+    beta: true,
+    tones: CHATBOT_TONES,
+    webhookUrl: meta.webhookUrl,
+    verifyToken: meta.verifyToken,
+    metaConfigured: meta.configured,
+    dedicatedMetaApp: meta.dedicatedApp,
+    whatsappCloudConfigured: Boolean(meta.whatsappToken)
+  });
+});
+
+// Verificación oficial de Meta Webhook (Messenger, Instagram, Comentarios y WhatsApp)
+app.get('/api/chatbot/webhook', (req, res) => {
+  const mode = String(req.query['hub.mode'] || '');
+  const token = String(req.query['hub.verify_token'] || '');
+  const challenge = String(req.query['hub.challenge'] || '');
+  if (mode === 'subscribe' && token && token === getChatbotVerifyToken()) {
+    return res.status(200).send(challenge);
+  }
+  return res.status(403).json({ ok: false, error: 'Verify token inválido.' });
+});
+
+function appendBrandChatbotLog(brand, entry) {
+  const cb = sanitizeChatbotConfig(brand.chatbot);
+  const nextStats = {
+    totalReplies: (cb.stats?.totalReplies || 0) + 1,
+    dmReplies: (cb.stats?.dmReplies || 0) + (entry.mode === 'comment' ? 0 : 1),
+    commentReplies: (cb.stats?.commentReplies || 0) + (entry.mode === 'comment' ? 1 : 0),
+    lastReplyAt: new Date().toISOString()
+  };
+  const nextLogs = [
+    {
+      id: `log_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
+      at: new Date().toISOString(),
+      ...entry
+    },
+    ...(cb.recentLogs || [])
+  ].slice(0, 25);
+  upsertBrand({
+    id: brand.id,
+    chatbot: { ...cb, stats: nextStats, recentLogs: nextLogs }
+  }, brand.ownerId || 'guest');
+}
+
+function findBrandForMetaWebhook({ pageId = '', igUserId = '', whatsappPhoneNumberId = '' }) {
+  const all = listAllBrandsInternal();
+  for (const b of all) {
+    const cb = sanitizeChatbotConfig(b.chatbot);
+    if (!cb.enabled) continue;
+    const dec = getDecryptedBrandCredentials(b.id);
+    const fbPageId = String(dec?.oauth?.facebook?.pageId || b.metaPageId || '').trim();
+    const bIgId = String(dec?.oauth?.instagram?.igUserId || '').trim();
+    const bWaPhoneId = String(cb.whatsappConfig?.phoneNumberId || '').trim();
+    if (whatsappPhoneNumberId && bWaPhoneId && bWaPhoneId === String(whatsappPhoneNumberId).trim()) {
+      return { brand: b, dec, chatbot: cb };
+    }
+    if (pageId && fbPageId && fbPageId === String(pageId).trim()) {
+      return { brand: b, dec, chatbot: cb };
+    }
+    if (igUserId && bIgId && bIgId === String(igUserId).trim()) {
+      return { brand: b, dec, chatbot: cb };
+    }
+  }
+  return null;
+}
+
+app.post('/api/chatbot/webhook', async (req, res) => {
+  const metaCfg = getChatbotMetaAppConfig(PUBLIC_BASE_URL);
+  const sig = req.headers['x-hub-signature-256'];
+  if (metaCfg.appSecret && sig && !verifyMetaWebhookSignature(req.rawBody, sig, metaCfg.appSecret)) {
+    return res.status(401).json({ ok: false, error: 'Firma Meta Webhook inválida.' });
+  }
+  const body = req.body || {};
+  const objType = String(body.object || '').toLowerCase();
+  const entries = Array.isArray(body.entry) ? body.entry : [];
+
+  // Responder 200 inmediato a Meta (best practice) y procesar en segundo plano si no viene ?sync=1
+  const runSync = String(req.query?.sync || '') === '1';
+  const processEntries = async () => {
+    const handled = [];
+    for (const entry of entries) {
+      const entryId = String(entry?.id || '').trim();
+
+      // A) Facebook Messenger DMs & Instagram DMs (entry.messaging)
+      const messagingEvents = Array.isArray(entry?.messaging) ? entry.messaging : [];
+      for (const ev of messagingEvents) {
+        if (ev?.message?.is_echo) continue;
+        const text = String(ev?.message?.text || '').trim();
+        const senderId = String(ev?.sender?.id || '').trim();
+        const mid = String(ev?.message?.mid || `${entryId}:${senderId}:${ev?.timestamp || Date.now()}`);
+        if (!text || !senderId || senderId === entryId) continue;
+        if (!markEventIfNew(`dm:${mid}`)) continue;
+
+        const isIg = objType === 'instagram';
+        const match = isIg
+          ? findBrandForMetaWebhook({ igUserId: entryId })
+          : findBrandForMetaWebhook({ pageId: entryId });
+        if (!match) continue;
+        if (isIg && !match.chatbot.channels.instagram) continue;
+        if (!isIg && !match.chatbot.channels.facebook) continue;
+
+        const ai = await generateChatbotReply({
+          brand: match.brand,
+          message: text,
+          channel: isIg ? 'instagram' : 'facebook',
+          mode: 'dm'
+        });
+
+        let delivery = { ok: false, error: 'Sin token de página' };
+        const pageTok = match.dec?.oauth?.facebook?.pageAccessToken || match.dec?.oauth?.instagram?.accessToken || '';
+        if (isIg) {
+          delivery = await sendInstagramDmReply({
+            igUserId: entryId,
+            pageAccessToken: pageTok,
+            recipientId: senderId,
+            text: ai.reply
+          });
+        } else {
+          delivery = await sendFacebookMessengerReply({
+            pageId: entryId,
+            pageAccessToken: pageTok,
+            recipientId: senderId,
+            text: ai.reply
+          });
+        }
+        appendBrandChatbotLog(match.brand, {
+          channel: isIg ? 'instagram' : 'facebook',
+          mode: 'dm',
+          sender: senderId,
+          userMessage: text,
+          botReply: ai.reply,
+          engine: ai.engine,
+          delivered: Boolean(delivery.ok),
+          note: delivery.ok ? 'Enviado por Meta Graph API' : (delivery.error || '')
+        });
+        handled.push({ brandId: match.brand.id, channel: isIg ? 'instagram' : 'facebook', mode: 'dm', delivered: Boolean(delivery.ok) });
+      }
+
+      // B) Comentarios (FB feed / IG comments) y WhatsApp Cloud API (entry.changes)
+      const changes = Array.isArray(entry?.changes) ? entry.changes : [];
+      for (const chg of changes) {
+        const field = String(chg?.field || '').toLowerCase();
+        const val = chg?.value || {};
+
+        // B1) WhatsApp Cloud API
+        if (objType === 'whatsapp_business_account' || field === 'messages') {
+          const phoneNumberId = String(val?.metadata?.phone_number_id || '').trim();
+          const waMsgs = Array.isArray(val?.messages) ? val.messages : [];
+          for (const wm of waMsgs) {
+            const text = String(wm?.text?.body || '').trim();
+            const fromPhone = String(wm?.from || '').trim();
+            const wid = String(wm?.id || `${phoneNumberId}:${fromPhone}:${wm?.timestamp || Date.now()}`);
+            if (!text || !fromPhone) continue;
+            if (!markEventIfNew(`wa:${wid}`)) continue;
+
+            const match = findBrandForMetaWebhook({ whatsappPhoneNumberId: phoneNumberId });
+            if (!match || !match.chatbot.channels.whatsapp) continue;
+
+            const ai = await generateChatbotReply({
+              brand: match.brand,
+              message: text,
+              channel: 'whatsapp',
+              mode: 'dm'
+            });
+            const delivery = await sendWhatsAppCloudReply({
+              phoneNumberId,
+              accessToken: metaCfg.whatsappToken || match.dec?.oauth?.facebook?.userAccessToken || '',
+              to: fromPhone,
+              text: ai.reply
+            });
+            appendBrandChatbotLog(match.brand, {
+              channel: 'whatsapp',
+              mode: 'dm',
+              sender: fromPhone,
+              userMessage: text,
+              botReply: ai.reply,
+              engine: ai.engine,
+              delivered: Boolean(delivery.ok),
+              note: delivery.ok ? 'Enviado por WhatsApp Cloud API' : (delivery.error || '')
+            });
+            handled.push({ brandId: match.brand.id, channel: 'whatsapp', mode: 'dm', delivered: Boolean(delivery.ok) });
+          }
+          continue;
+        }
+
+        // B2) Comentarios en Facebook Page (field === 'feed', item === 'comment', verb === 'add')
+        if (field === 'feed' && val?.item === 'comment' && val?.verb === 'add') {
+          const commentId = String(val?.comment_id || '').trim();
+          const text = String(val?.message || '').trim();
+          const fromId = String(val?.from?.id || '').trim();
+          if (!commentId || !text || fromId === entryId) continue;
+          if (!markEventIfNew(`fb_c:${commentId}`)) continue;
+
+          const match = findBrandForMetaWebhook({ pageId: entryId });
+          if (!match || !match.chatbot.comments.enabled || !match.chatbot.comments.facebook) continue;
+
+          const ai = await generateChatbotReply({
+            brand: match.brand,
+            message: text,
+            channel: 'facebook',
+            mode: 'comment',
+            senderName: val?.from?.name || ''
+          });
+          const pageTok = match.dec?.oauth?.facebook?.pageAccessToken || '';
+          const delivery = await replyFacebookComment({ commentId, pageAccessToken: pageTok, text: ai.reply });
+          appendBrandChatbotLog(match.brand, {
+            channel: 'facebook',
+            mode: 'comment',
+            sender: val?.from?.name || fromId || 'Usuario',
+            userMessage: text,
+            botReply: ai.reply,
+            engine: ai.engine,
+            delivered: Boolean(delivery.ok),
+            note: delivery.ok ? 'Comentario respondido en Facebook' : (delivery.error || '')
+          });
+          handled.push({ brandId: match.brand.id, channel: 'facebook', mode: 'comment', delivered: Boolean(delivery.ok) });
+          continue;
+        }
+
+        // B3) Comentarios en Instagram Profesional (field === 'comments')
+        if (field === 'comments') {
+          const commentId = String(val?.id || '').trim();
+          const text = String(val?.text || '').trim();
+          const fromId = String(val?.from?.id || '').trim();
+          if (!commentId || !text || fromId === entryId) continue;
+          if (!markEventIfNew(`ig_c:${commentId}`)) continue;
+
+          const match = findBrandForMetaWebhook({ igUserId: entryId });
+          if (!match || !match.chatbot.comments.enabled || !match.chatbot.comments.instagram) continue;
+
+          const ai = await generateChatbotReply({
+            brand: match.brand,
+            message: text,
+            channel: 'instagram',
+            mode: 'comment',
+            senderName: val?.from?.username || ''
+          });
+          const pageTok = match.dec?.oauth?.facebook?.pageAccessToken || match.dec?.oauth?.instagram?.accessToken || '';
+          const delivery = await replyInstagramComment({ commentId, pageAccessToken: pageTok, text: ai.reply });
+          appendBrandChatbotLog(match.brand, {
+            channel: 'instagram',
+            mode: 'comment',
+            sender: val?.from?.username ? `@${val.from.username}` : (fromId || 'Usuario IG'),
+            userMessage: text,
+            botReply: ai.reply,
+            engine: ai.engine,
+            delivered: Boolean(delivery.ok),
+            note: delivery.ok ? 'Comentario respondido en Instagram' : (delivery.error || '')
+          });
+          handled.push({ brandId: match.brand.id, channel: 'instagram', mode: 'comment', delivered: Boolean(delivery.ok) });
+        }
+      }
+    }
+    return handled;
+  };
+
+  if (runSync) {
+    const handled = await processEntries();
+    return res.json({ ok: true, handled });
+  }
+  res.status(200).json({ ok: true, received: true });
+  processEntries().catch((err) => console.error('[Trimix ChatBot Webhook]', err.message));
+});
+
+app.get('/api/brands/:brandId/chatbot', (req, res) => {
+  const actor = resolveActor(req);
+  const brand = getBrand(req.params.brandId, actor.ownerId);
+  if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+  const meta = getChatbotMetaAppConfig(PUBLIC_BASE_URL);
+  const creds = getBrandCredentialSummary(brand.id, { includeOwnerHandles: !actor.isGuest });
+  res.json({
+    ok: true,
+    beta: true,
+    brandId: brand.id,
+    brandName: creds?.facebook?.oauthPageName || brand.name,
+    chatbot: sanitizeChatbotForClient(brand.chatbot),
+    tones: CHATBOT_TONES,
+    connection: {
+      facebookConnected: Boolean(creds?.facebook?.oauthConnected),
+      facebookPageId: creds?.facebook?.oauthPageId || '',
+      facebookPageName: creds?.facebook?.oauthPageName || '',
+      portfolioName: brand.metaPortfolioName || creds?.facebook?.oauthPortfolioName || '',
+      instagramConnected: Boolean(creds?.instagram?.oauthConnected),
+      instagramUsername: creds?.instagram?.oauthUsername || '',
+      whatsappCloudConfigured: Boolean(meta.whatsappToken),
+      webhookUrl: meta.webhookUrl,
+      verifyToken: meta.verifyToken
+    }
+  });
+});
+
+app.put('/api/brands/:brandId/chatbot', async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+
+    const incoming = req.body && typeof req.body === 'object' ? req.body : {};
+    const prevCb = sanitizeChatbotConfig(brand.chatbot);
+    const nextCb = sanitizeChatbotConfig({
+      ...prevCb,
+      ...incoming,
+      channels: { ...prevCb.channels, ...(incoming.channels || {}) },
+      comments: { ...prevCb.comments, ...(incoming.comments || {}) },
+      whatsappConfig: { ...prevCb.whatsappConfig, ...(incoming.whatsappConfig || {}) },
+      knowledgeDocs: prevCb.knowledgeDocs,
+      stats: prevCb.stats,
+      recentLogs: prevCb.recentLogs
+    });
+
+    // Al encender el bot en una página conectada vía Meta OAuth, intentar suscribir webhook automáticamente
+    if (nextCb.enabled && (!prevCb.enabled || incoming.resubscribeMeta)) {
+      const dec = getDecryptedBrandCredentials(brand.id);
+      const pageId = dec?.oauth?.facebook?.pageId || '';
+      const pageToken = dec?.oauth?.facebook?.pageAccessToken || '';
+      if (pageId && pageToken) {
+        const subRes = await subscribePageToChatbotWebhook({
+          pageId,
+          pageAccessToken: pageToken,
+          includeComments: Boolean(nextCb.comments.enabled)
+        });
+        nextCb.metaSubscription = subRes;
+      } else {
+        nextCb.metaSubscription = {
+          subscribed: false,
+          subscribedFields: [],
+          lastCheckedAt: new Date().toISOString(),
+          lastError: 'Conecta tu Página de Facebook en Paso 1 (o con el botón Conectar Chat Bot) para activar el webhook.'
+        };
+      }
+    }
+
+    const updated = upsertBrand({ id: brand.id, chatbot: nextCb }, actor.ownerId);
+    res.json({
+      ok: true,
+      beta: true,
+      chatbot: sanitizeChatbotForClient(updated.chatbot),
+      brand: sanitizeBrandForClient(updated, !actor.isGuest)
+    });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/brands/:brandId/chatbot/pdf', (req, res) => {
+  uploadBrandPdf.single('pdf')(req, res, async (uploadErr) => {
+    if (uploadErr) {
+      return res.status(400).json({ ok: false, error: uploadErr.message || 'Error subiendo PDF para el Chat Bot.' });
+    }
+    try {
+      const actor = resolveActor(req);
+      const brand = getBrand(req.params.brandId, actor.ownerId);
+      if (!brand) {
+        if (req.file?.path && fs.existsSync(req.file.path)) try { fs.unlinkSync(req.file.path); } catch {}
+        return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+      }
+      if (!req.file) {
+        return res.status(400).json({ ok: false, error: 'Selecciona un archivo PDF como base de conocimiento para el Chat Bot.' });
+      }
+
+      const parsed = await parseBusinessPdfFile(req.file.path, req.file.originalname || 'base-conocimiento.pdf', {
+        brandName: brand.name || '',
+        brandWebsite: brand.website || '',
+        useAi: true
+      });
+      const newDoc = sanitizeChatbotDoc({
+        id: parsed.id || `cbpdf_${Date.now()}`,
+        fileName: parsed.fileName || req.file.originalname || 'conocimiento.pdf',
+        storedFileName: path.basename(req.file.path),
+        numPages: parsed.numPages || 1,
+        productsCount: Array.isArray(parsed.products) ? parsed.products.length : 0,
+        businessSummary: parsed.businessSummary || '',
+        rawText: parsed.rawText || parsed.rawTextExcerpt || '',
+        products: Array.isArray(parsed.products) ? parsed.products : [],
+        uploadedAt: new Date().toISOString()
+      });
+
+      const prevCb = sanitizeChatbotConfig(brand.chatbot);
+      const nextDocs = [newDoc, ...prevCb.knowledgeDocs.filter((d) => d.id !== newDoc.id)].slice(0, 12);
+      const updated = upsertBrand({
+        id: brand.id,
+        chatbot: { ...prevCb, knowledgeDocs: nextDocs }
+      }, actor.ownerId);
+
+      return res.status(201).json({
+        ok: true,
+        doc: {
+          id: newDoc.id,
+          fileName: newDoc.fileName,
+          numPages: newDoc.numPages,
+          productsCount: newDoc.productsCount,
+          businessSummary: newDoc.businessSummary,
+          uploadedAt: newDoc.uploadedAt
+        },
+        chatbot: sanitizeChatbotForClient(updated.chatbot),
+        brand: sanitizeBrandForClient(updated, !actor.isGuest)
+      });
+    } catch (err) {
+      if (req.file?.path && fs.existsSync(req.file.path)) try { fs.unlinkSync(req.file.path); } catch {}
+      return res.status(400).json({ ok: false, error: err.message });
+    }
+  });
+});
+
+app.delete('/api/brands/:brandId/chatbot/pdf/:docId', (req, res) => {
+  const actor = resolveActor(req);
+  const brand = getBrand(req.params.brandId, actor.ownerId);
+  if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+  const prevCb = sanitizeChatbotConfig(brand.chatbot);
+  const target = prevCb.knowledgeDocs.find((d) => d.id === req.params.docId);
+  if (target?.storedFileName) {
+    const p = path.join(BRAND_PDFS_DIR, path.basename(target.storedFileName));
+    if (fs.existsSync(p)) try { fs.unlinkSync(p); } catch {}
+  }
+  const nextDocs = prevCb.knowledgeDocs.filter((d) => d.id !== req.params.docId);
+  const updated = upsertBrand({
+    id: brand.id,
+    chatbot: { ...prevCb, knowledgeDocs: nextDocs }
+  }, actor.ownerId);
+  res.json({
+    ok: true,
+    chatbot: sanitizeChatbotForClient(updated.chatbot),
+    brand: sanitizeBrandForClient(updated, !actor.isGuest)
+  });
+});
+
+app.post('/api/brands/:brandId/chatbot/test', async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    const message = String(req.body?.message || '').trim();
+    if (!message) return res.status(400).json({ ok: false, error: 'Escribe un mensaje de prueba.' });
+    const channel = ['facebook', 'instagram', 'whatsapp'].includes(String(req.body?.channel || '').toLowerCase())
+      ? String(req.body.channel).toLowerCase()
+      : 'facebook';
+    const mode = String(req.body?.mode || '').toLowerCase() === 'comment' ? 'comment' : 'dm';
+    const enrichedBrand = {
+      ...brand,
+      credentials: getBrandCredentialSummary(brand.id, { includeOwnerHandles: !actor.isGuest })
+    };
+    const out = await generateChatbotReply({
+      brand: enrichedBrand,
+      message,
+      channel,
+      mode
+    });
+    res.json({
+      ok: true,
+      channel,
+      mode,
+      reply: out.reply,
+      engine: out.engine,
+      matchedSources: out.matchedSources,
+      matchedProductsCount: out.matchedProductsCount
+    });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/brands/:brandId/chatbot/oauth/start', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    const authUrl = buildChatbotOAuthUrl({
+      brandId: brand.id,
+      ownerId: actor.ownerId,
+      channel: req.query.channel === 'mobile' ? 'mobile' : 'web',
+      publicBaseUrl: PUBLIC_BASE_URL,
+      signStateFn: socialOAuth.signOAuthState
+    });
+    if (req.query.json === '1') return res.json({ ok: true, url: authUrl });
+    return res.redirect(302, authUrl);
+  } catch (err) {
+    if (req.query.json === '1' || req.headers.accept?.includes('application/json')) {
+      return res.status(400).json({ ok: false, error: err.message });
+    }
+    return res.status(400).send(err.message);
+  }
 });
 
 app.use(express.static(DOCS_DIR, { extensions: ['html'] }));

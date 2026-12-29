@@ -96,6 +96,14 @@
           <span class="nav-label">Generar y publicar</span>
         </button>
 
+        <div class="nav-group-label" style="margin-top:22px;">Atención automática</div>
+
+        <button type="button" class="nav-item" data-view="chatbot">
+          <span class="nav-glyph">💬</span>
+          <span class="nav-label">Chat Bot</span>
+          <span class="nav-beta-pill">Beta</span>
+        </button>
+
         <div class="nav-group-label" style="margin-top:22px;">Plataforma</div>
 
         <button type="button" class="nav-item" data-view="planes">
@@ -1550,6 +1558,256 @@
               <button type="button" class="btn-ghost" data-view="paso-estilo">← Anterior</button>
               <button type="button" class="btn-ghost" data-view="paso-conectar">Volver al paso 1</button>
             </footer>
+          </div>
+        </section>
+
+        <!-- ============================================================= -->
+        <!-- SECCIÓN CHAT BOT IA (BETA) — AUTOATENCIÓN POR PÁGINA          -->
+        <!-- ============================================================= -->
+        <section id="view-chatbot" class="page-view">
+          <div class="step-container wide">
+            <header class="page-header">
+              <div class="page-header-top">
+                <span class="step-kicker">Atención automática 24/7 · IA incluida</span>
+                <span class="beta-status-badge">Beta</span>
+              </div>
+              <h2>Chat Bot de autoatención por página</h2>
+              <p>Conecta cada página por separado para responder automáticamente mensajes de la bandeja de entrada de Meta Business Suite (Facebook, Instagram y WhatsApp) y comentarios en tus publicaciones usando tu PDF como base de conocimiento.</p>
+            </header>
+
+            <!-- SELECTOR ORDENADO DE PÁGINAS CONECTADAS (AISLADO POR PÁGINA) -->
+            <div class="section-block">
+              <details id="accChatbotPages" class="trimix-accordion org-pages-accordion" open>
+                <summary class="trimix-accordion-summary">
+                  <span class="trimix-acc-left">
+                    <strong>Selecciona la página para configurar su Chat Bot</strong>
+                    <span id="cbActivePagePill" class="trimix-opt-badge">Página activa</span>
+                  </span>
+                  <span class="trimix-acc-chevron" aria-hidden="true">▾</span>
+                </summary>
+                <div class="trimix-accordion-body">
+                  <div id="cbPagesSelectorList" class="cb-pages-grid"></div>
+                </div>
+              </details>
+            </div>
+
+            <!-- CONTROL PRINCIPAL ENCENDER / APAGAR + CONEXIÓN META -->
+            <div class="cb-master-bar" id="cbMasterBar">
+              <div class="cb-master-left">
+                <label class="cb-power-switch" aria-label="Encender o apagar Chat Bot">
+                  <input type="checkbox" id="chkCbEnabled" />
+                  <span class="cb-power-slider"></span>
+                </label>
+                <div>
+                  <div class="cb-master-title-row">
+                    <strong id="cbPowerLabel">Chat Bot apagado</strong>
+                    <span id="cbPowerStatusPill" class="badge">Desactivado</span>
+                  </div>
+                  <p id="cbPowerSubtitle" class="muted-sub" style="margin:2px 0 0;">Enciéndelo para atender automáticamente mensajes y comentarios de <strong id="cbCurrentBrandName">esta página</strong>.</p>
+                </div>
+              </div>
+              <div class="inline-actions">
+                <button type="button" id="btnCbConnectMeta" class="btn-dark btn-sm">Conectar Meta Chat Bot</button>
+                <button type="button" id="btnCbSaveConfig" class="btn-primary btn-sm">Guardar ajustes</button>
+              </div>
+            </div>
+            <p id="cbSaveMsg" class="feedback-line" style="margin-top:8px;"></p>
+
+            <hr class="hairline" />
+
+            <!-- CANALES DE ATENCIÓN (1, 2 O LOS 3) -->
+            <div class="section-block">
+              <div class="block-header">
+                <div>
+                  <h3>Canales donde responde el Chat Bot</h3>
+                  <p class="muted-sub">Elige si deseas responder en Facebook, Instagram, WhatsApp, una combinación o los 3 canales a la vez.</p>
+                </div>
+              </div>
+
+              <div class="cb-channels-grid">
+                <label class="cb-channel-tile" id="cbTileFb">
+                  <input type="checkbox" id="chkCbFb" checked />
+                  <div class="cb-channel-body">
+                    <div class="cb-channel-top">
+                      <strong>Facebook Messenger</strong>
+                      <span id="cbFbConnBadge" class="badge">Pendiente</span>
+                    </div>
+                    <span>Responde mensajes de la bandeja de entrada de tu Página en Business Suite.</span>
+                  </div>
+                </label>
+
+                <label class="cb-channel-tile" id="cbTileIg">
+                  <input type="checkbox" id="chkCbIg" checked />
+                  <div class="cb-channel-body">
+                    <div class="cb-channel-top">
+                      <strong>Instagram Direct (DM)</strong>
+                      <span id="cbIgConnBadge" class="badge">Pendiente</span>
+                    </div>
+                    <span>Responde mensajes directos de tu cuenta Instagram Profesional vinculada.</span>
+                  </div>
+                </label>
+
+                <label class="cb-channel-tile" id="cbTileWa">
+                  <input type="checkbox" id="chkCbWa" />
+                  <div class="cb-channel-body">
+                    <div class="cb-channel-top">
+                      <strong>WhatsApp Business</strong>
+                      <span id="cbWaConnBadge" class="badge">Beta</span>
+                    </div>
+                    <span>Responde chats entrantes vía WhatsApp Business Cloud API (Meta).</span>
+                  </div>
+                </label>
+              </div>
+
+              <!-- CONFIGURACIÓN WHATSAPP CLOUD API (SOLO VISIBLE SI WHATSAPP ESTÁ ACTIVADO) -->
+              <div id="cbWhatsappConfigWrap" class="cb-subpanel" style="display:none;">
+                <div class="cb-subpanel-grid">
+                  <div class="field-clean">
+                    <label for="cbWaPhoneNumberId">WhatsApp Phone Number ID (Meta Developers)</label>
+                    <input id="cbWaPhoneNumberId" type="text" placeholder="Ej: 109283746512345" />
+                  </div>
+                  <div class="field-clean">
+                    <label for="cbWaDisplayPhone">Número WhatsApp Business visible</label>
+                    <input id="cbWaDisplayPhone" type="text" placeholder="Ej: +56 9 1234 5678" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- RESPUESTA AUTOMÁTICA A COMENTARIOS -->
+            <div class="section-block">
+              <div class="cb-comments-strip">
+                <label class="cb-inline-toggle">
+                  <input type="checkbox" id="chkCbCommentsEnabled" />
+                  <div>
+                    <strong>Responder comentarios en publicaciones y Reels con IA</strong>
+                    <span class="muted-sub">Detecta consultas en comentarios de tus posts y responde automáticamente con la información de tu PDF.</span>
+                  </div>
+                </label>
+                <div id="cbCommentsSubOptions" class="cb-comments-checks" style="display:none;">
+                  <label><input type="checkbox" id="chkCbCommentsFb" checked /> Comentarios en Facebook</label>
+                  <label><input type="checkbox" id="chkCbCommentsIg" checked /> Comentarios en Instagram</label>
+                  <label><input type="checkbox" id="chkCbCommentsDm" /> Invitar / continuar por DM privado</label>
+                </div>
+              </div>
+            </div>
+
+            <hr class="hairline" />
+
+            <!-- BASE DE CONOCIMIENTO PDF EXCLUSIVA POR PÁGINA -->
+            <div class="section-block">
+              <div class="block-header">
+                <div>
+                  <h3>Base de conocimiento PDF para esta página</h3>
+                  <p class="muted-sub">Sube uno o más PDFs (catálogo, precios, preguntas frecuentes, políticas). Solo se usan para el Chat Bot de esta página.</p>
+                </div>
+                <div class="inline-actions">
+                  <label class="btn-subtle btn-sm" style="cursor:pointer;">
+                    + Subir PDF de conocimiento
+                    <input type="file" id="cbPdfUploadInput" accept="application/pdf,.pdf" style="display:none;" />
+                  </label>
+                </div>
+              </div>
+
+              <label class="cb-inline-check" style="margin-bottom:12px;">
+                <input type="checkbox" id="chkCbUseBrandCatalog" checked />
+                <span>Incluir también automáticamente el catálogo de productos y PDFs ya analizados en esta página</span>
+              </label>
+
+              <p id="cbPdfMsg" class="feedback-line" style="margin-bottom:8px;"></p>
+              <div id="cbPdfList" class="cb-pdf-list"></div>
+            </div>
+
+            <!-- PERSONALIDAD E INSTRUCCIONES (COLAPSABLE) -->
+            <div class="section-block">
+              <details id="accCbPersonality" class="trimix-accordion">
+                <summary class="trimix-accordion-summary">
+                  <span class="trimix-acc-left">
+                    <strong>Personalidad, saludo e instrucciones del bot</strong>
+                    <span class="trimix-opt-badge">Opcional</span>
+                  </span>
+                  <span class="trimix-acc-chevron" aria-hidden="true">▾</span>
+                </summary>
+                <div class="trimix-accordion-body">
+                  <div class="cb-subpanel-grid">
+                    <div class="field-clean">
+                      <label for="cbToneSelect">Tono de atención</label>
+                      <select id="cbToneSelect">
+                        <option value="amigable">Cercano y amigable</option>
+                        <option value="profesional">Profesional y directo</option>
+                        <option value="ventas">Vendedor consultivo</option>
+                        <option value="soporte">Soporte técnico / ayuda</option>
+                      </select>
+                    </div>
+                    <div class="field-clean">
+                      <label for="cbWelcomeInput">Saludo inicial personalizado (opcional)</label>
+                      <input id="cbWelcomeInput" type="text" placeholder="Ej: ¡Hola! Bienvenido a nuestra tienda. ¿Qué producto buscas?" />
+                    </div>
+                  </div>
+                  <div class="field-clean" style="margin-top:10px;">
+                    <label for="cbCustomInstructions">Reglas o indicaciones adicionales para la IA (opcional)</label>
+                    <textarea id="cbCustomInstructions" rows="3" placeholder="Ej: Nunca ofrecer descuentos que no estén en el PDF. Derivar casos urgentes al WhatsApp oficial."></textarea>
+                  </div>
+                </div>
+              </details>
+            </div>
+
+            <!-- PROBADOR EN VIVO DEL CHAT BOT -->
+            <div class="section-block">
+              <div class="block-header">
+                <div>
+                  <h3>Probar Chat Bot en vivo</h3>
+                  <p class="muted-sub">Simula un mensaje de cliente o un comentario en tu página y revisa cómo responde la IA usando tu PDF.</p>
+                </div>
+              </div>
+              <div class="cb-simulator">
+                <div class="cb-sim-controls">
+                  <select id="cbTestChannel" aria-label="Canal de prueba">
+                    <option value="facebook">Facebook Messenger</option>
+                    <option value="instagram">Instagram DM</option>
+                    <option value="whatsapp">WhatsApp</option>
+                  </select>
+                  <select id="cbTestMode" aria-label="Tipo de mensaje">
+                    <option value="dm">Mensaje privado (Inbox)</option>
+                    <option value="comment">Comentario en publicación</option>
+                  </select>
+                </div>
+                <div id="cbSimMessages" class="cb-sim-messages">
+                  <div class="cb-bubble bot">¡Hola! Escribe una pregunta de prueba (por ejemplo sobre un producto o precio de tu PDF) para ver cómo responderá tu Chat Bot.</div>
+                </div>
+                <div class="cb-sim-input-row">
+                  <input id="cbTestInput" type="text" placeholder="Ej: ¿Cuánto cuesta el servicio principal y cómo se solicita?" />
+                  <button type="button" id="btnCbSendTest" class="btn-primary btn-sm">Probar respuesta</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- ESTADO WEBHOOK META DEVELOPERS (COLAPSABLE, BETA) -->
+            <div class="section-block">
+              <details id="accCbWebhook" class="trimix-accordion">
+                <summary class="trimix-accordion-summary">
+                  <span class="trimix-acc-left">
+                    <strong>Conexión Meta Developers y Webhook (Beta)</strong>
+                    <span id="cbSubStatusBadge" class="trimix-opt-badge">Pendiente</span>
+                  </span>
+                  <span class="trimix-acc-chevron" aria-hidden="true">▾</span>
+                </summary>
+                <div class="trimix-accordion-body">
+                  <p id="cbSubDetailMsg" class="muted-sub" style="margin-bottom:10px;">Al encender el bot, Trimix intenta suscribir tu Página automáticamente a los eventos de mensajería y comentarios.</p>
+                  <div class="cb-webhook-box">
+                    <div>
+                      <small>Webhook URL (Callback URL en Meta Developers)</small>
+                      <code id="cbWebhookUrlCode">https://trimix-production.up.railway.app/api/chatbot/webhook</code>
+                    </div>
+                    <div>
+                      <small>Token de verificación (Verify Token)</small>
+                      <code id="cbVerifyTokenCode">trimix_chatbot_meta_verify_2026</code>
+                    </div>
+                  </div>
+                  <div id="cbRecentLogsWrap" style="margin-top:12px;"></div>
+                </div>
+              </details>
+            </div>
           </div>
         </section>
 

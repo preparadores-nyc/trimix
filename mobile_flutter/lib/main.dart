@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'screens/auth_sheet.dart';
+import 'screens/chatbot_view.dart';
 import 'screens/plans_view.dart';
 import 'screens/step_business_view.dart';
 import 'screens/step_connect_view.dart';
@@ -330,7 +331,8 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
       'Diseño y Reel',
       'Publicar',
       'Planes',
-    ][_tabIndex.clamp(0, 5)];
+      'Chat Bot (Beta)',
+    ][_tabIndex.clamp(0, 6)];
 
     return Stack(
       children: [
@@ -461,6 +463,33 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                     _drawerStepTile(4, '5', 'Generar y publicar 3+1', false),
                     const Divider(height: 20, color: TrimixColors.border),
                     ListTile(
+                      leading: const Icon(CupertinoIcons.chat_bubble_2_fill, color: TrimixColors.pink),
+                      title: Row(
+                        children: [
+                          const Text('Chat Bot', style: TextStyle(fontWeight: FontWeight.w600)),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(colors: [TrimixColors.pink, TrimixColors.violet]),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: const Text(
+                              'BETA',
+                              style: TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ],
+                      ),
+                      subtitle: const Text('Inbox FB, IG, WhatsApp y comentarios', style: TextStyle(fontSize: 11.5)),
+                      selected: _tabIndex == 6,
+                      selectedTileColor: TrimixColors.pink.withValues(alpha: 0.08),
+                      onTap: () {
+                        Navigator.pop(context);
+                        setState(() => _tabIndex = 6);
+                      },
+                    ),
+                    ListTile(
                       leading: const Icon(CupertinoIcons.sparkles, color: TrimixColors.pink),
                       title: const Text('Planes', style: TextStyle(fontWeight: FontWeight.w500)),
                       selected: _tabIndex == 5,
@@ -518,7 +547,7 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                   ),
                 )
               : IndexedStack(
-                  index: _tabIndex.clamp(0, 5),
+                  index: _tabIndex.clamp(0, 6),
                   children: [
                     StepConnectView(
                       api: _api,
@@ -584,6 +613,13 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                       currentPlan: _plan,
                       isGuest: _isGuest,
                       onRequireAuth: _openAuthSheet,
+                    ),
+                    ChatbotView(
+                      api: _api,
+                      brands: _brands,
+                      activeBrand: activeB,
+                      onSelectBrand: _selectBrand,
+                      onRefresh: _refreshAll,
                     ),
                   ],
                 ),

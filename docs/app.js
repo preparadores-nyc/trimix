@@ -45,6 +45,7 @@ const VIEW_META = {
   'paso-tema': { title: 'Paso 3 · Tema y calendario', stepIndex: 3 },
   'paso-estilo': { title: 'Paso 4 · Plantilla de flyer', stepIndex: 4 },
   'paso-publicar': { title: 'Paso 5 · Generar y publicar', stepIndex: 5 },
+  chatbot: { title: 'Chat Bot IA (Beta)', stepIndex: 0 },
   planes: { title: 'Planes', stepIndex: 0 },
   android: { title: 'App Android', stepIndex: 0 }
 };
@@ -115,6 +116,10 @@ function navigateTo(viewId, pushHash = true) {
 
   if (target === 'paso-publicar') {
     updateLaunchSummary();
+  }
+
+  if (target === 'chatbot') {
+    renderChatbotSection();
   }
 
   closeMobileSidebar();
@@ -3216,6 +3221,7 @@ async function refreshSessionAndBrands() {
     renderContentAndTopicTab(b);
     renderMyTemplatesGallery();
     renderReelCustomizer(b);
+    renderChatbotSection();
     updateSidebarStepCompletion(b);
     updateLaunchSummary();
     if (brandSwitched || !tabSavedBrandSnapshots[b.id]) {
@@ -6072,3 +6078,310 @@ $('btnFsReleaseGrab')?.addEventListener('click', () => {
   surf.addEventListener('pointerup', endPointer);
   surf.addEventListener('pointercancel', endPointer);
 })();
+
+// =========================================================================
+// CHAT BOT IA (BETA) — CONFIGURACIÓN POR PÁGINA, PDFs Y PROBADOR EN VIVO
+// =========================================================================
+let cbGlobalConfigCache = null;
+
+async function ensureChatbotGlobalConfig() {
+  if (cbGlobalConfigCache) return cbGlobalConfigCache;
+  try {
+    cbGlobalConfigCache = await api('/api/chatbot/config');
+  } catch {
+    cbGlobalConfigCache = {
+      webhookUrl: `${API_BASE || window.location.origin}/api/chatbot/webhook`,
+      verifyToken: 'trimix_chatbot_meta_verify_2026'
+    };
+  }
+  return cbGlobalConfigCache;
+}
+
+function updateChatbotUiToggles() {
+  const isOn = Boolean($('chkCbEnabled')?.checked);
+  if ($('cbMasterBar')) $('cbMasterBar').classList.toggle('is-on', isOn);
+  if ($('cbPowerLabel')) $('cbPowerLabel').textContent = isOn ? 'Chat Bot encendido' : 'Chat Bot apagado';
+  if ($('cbPowerStatusPill')) {
+    $('cbPowerStatusPill').textContent = isOn ? 'Activo' : 'Desactivado';
+    $('cbPowerStatusPill').className = `badge ${isOn ? 'ok' : ''}`;
+  }
+  if ($('cbTileFb')) $('cbTileFb').classList.toggle('on', Boolean($('chkCbFb')?.checked));
+  if ($('cbTileIg')) $('cbTileIg').classList.toggle('on', Boolean($('chkCbIg')?.checked));
+  if ($('cbTileWa')) $('cbTileWa').classList.toggle('on', Boolean($('chkCbWa')?.checked));
+  if ($('cbWhatsappConfigWrap')) {
+    $('cbWhatsappConfigWrap').style.display = $('chkCbWa')?.checked ? 'block' : 'none';
+  }
+  if ($('cbCommentsSubOptions')) {
+    $('cbCommentsSubOptions').style.display = $('chkCbCommentsEnabled')?.checked ? 'flex' : 'none';
+  }
+}
+
+function renderChatbotSection() {
+  const b = getActiveBrandObj();
+  if (!b) return;
+  const cb = b.chatbot || {};
+  const c = b.credentials || {};
+  const fbName = c.facebook?.oauthPageName || b.name || 'Mi Página';
+
+  if ($('cbActivePagePill')) $('cbActivePagePill').textContent = `Activa: ${fbName}`;
+  if ($('cbCurrentBrandName')) $('cbCurrentBrandName').textContent = fbName;
+
+  const pagesEl = $('cbPagesSelectorList');
+  if (pagesEl) {
+    pagesEl.innerHTML = brands.map((br) => {
+      const isAct = br.id === b.id;
+      const bName = br.credentials?.facebook?.oauthPageName || br.name || 'Sin nombre';
+      const bPort = br.metaPortfolioName || br.credentials?.facebook?.oauthPortfolioName || '';
+      const bCb = br.chatbot || {};
+      const chs = [];
+      if (bCb.channels?.facebook !== false) chs.push('FB');
+      if (bCb.channels?.instagram !== false) chs.push('IG');
+      if (bCb.channels?.whatsapp) chs.push('WA');
+      if (bCb.comments?.enabled) chs.push('Comentarios');
+      const docsN = (bCb.knowledgeDocs?.length || 0);
+      return `
+        <button type="button" class="cb-page-item ${isAct ? 'active' : ''}" data-cb-brand="${escHtml(br.id)}">
+          <div class="cb-page-item-left">
+            <span class="cb-page-dot ${bCb.enabled ? 'on' : ''}"></span>
+            <div class="page-row-info">
+              <strong>${escHtml(bName)}</strong>
+              <span>${bPort ? `${escHtml(bPort)} · ` : ''}${chs.length ? chs.join(' · ') : 'Sin canales'} · ${docsN} PDF bot</span>
+            </div>
+          </div>
+          <span class="badge ${bCb.enabled ? 'ok' : ''}">${bCb.enabled ? 'Encendido' : 'Apagado'}</span>
+        </button>
+      `;
+    }).join('');
+    pagesEl.querySelectorAll('[data-cb-brand]').forEach((btn) => {
+      btn.addEventListener('click', () => switchActiveBrand(btn.dataset.cbBrand));
+    });
+  }
+
+  if ($('chkCbEnabled')) $('chkCbEnabled').checked = Boolean(cb.enabled);
+  if ($('chkCbFb')) $('chkCbFb').checked = cb.channels?.facebook !== false;
+  if ($('chkCbIg')) $('chkCbIg').checked = cb.channels?.instagram !== false;
+  if ($('chkCbWa')) $('chkCbWa').checked = Boolean(cb.channels?.whatsapp);
+  if ($('cbWaPhoneNumberId')) $('cbWaPhoneNumberId').value = cb.whatsappConfig?.phoneNumberId || '';
+  if ($('cbWaDisplayPhone')) $('cbWaDisplayPhone').value = cb.whatsappConfig?.displayPhone || '';
+
+  if ($('chkCbCommentsEnabled')) $('chkCbCommentsEnabled').checked = Boolean(cb.comments?.enabled);
+  if ($('chkCbCommentsFb')) $('chkCbCommentsFb').checked = cb.comments?.facebook !== false;
+  if ($('chkCbCommentsIg')) $('chkCbCommentsIg').checked = cb.comments?.instagram !== false;
+  if ($('chkCbCommentsDm')) $('chkCbCommentsDm').checked = Boolean(cb.comments?.replyInPrivateDm);
+
+  if ($('chkCbUseBrandCatalog')) $('chkCbUseBrandCatalog').checked = cb.useBrandCatalog !== false;
+  if ($('cbToneSelect')) $('cbToneSelect').value = cb.tone || 'amigable';
+  if ($('cbWelcomeInput')) $('cbWelcomeInput').value = cb.welcomeMessage || '';
+  if ($('cbCustomInstructions')) $('cbCustomInstructions').value = cb.customInstructions || '';
+
+  if ($('cbFbConnBadge')) {
+    const ok = Boolean(c.facebook?.oauthConnected);
+    $('cbFbConnBadge').textContent = ok ? 'Conectado' : 'Sin conectar';
+    $('cbFbConnBadge').className = `badge ${ok ? 'ok' : ''}`;
+  }
+  if ($('cbIgConnBadge')) {
+    const ok = Boolean(c.instagram?.oauthConnected);
+    $('cbIgConnBadge').textContent = ok ? (c.instagram?.oauthUsername || 'Conectado') : 'Sin conectar';
+    $('cbIgConnBadge').className = `badge ${ok ? 'ok' : ''}`;
+  }
+  if ($('cbWaConnBadge')) {
+    const ok = Boolean(cb.whatsappConfig?.phoneNumberId);
+    $('cbWaConnBadge').textContent = ok ? 'ID listo' : 'Beta';
+    $('cbWaConnBadge').className = `badge ${ok ? 'ok' : ''}`;
+  }
+
+  const pdfList = $('cbPdfList');
+  if (pdfList) {
+    const docs = Array.isArray(cb.knowledgeDocs) ? cb.knowledgeDocs : [];
+    if (!docs.length) {
+      pdfList.innerHTML = '<p class="muted-sub">Aún no has subido un PDF dedicado al Chat Bot de esta página. Sube uno arriba para entrenar sus respuestas.</p>';
+    } else {
+      pdfList.innerHTML = docs.map((d) => `
+        <div class="cb-pdf-row">
+          <div>
+            <strong>📄 ${escHtml(d.fileName)}</strong>
+            <span>${d.numPages || 1} pág. · ${d.productsCount || 0} productos detectados</span>
+          </div>
+          <button type="button" class="text-btn danger" data-cb-del-pdf="${escHtml(d.id)}">Eliminar</button>
+        </div>
+      `).join('');
+      pdfList.querySelectorAll('[data-cb-del-pdf]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          if (!confirm('¿Quitar este PDF de la base de conocimiento del Chat Bot?')) return;
+          try {
+            await api(`/api/brands/${encodeURIComponent(b.id)}/chatbot/pdf/${encodeURIComponent(btn.dataset.cbDelPdf)}`, { method: 'DELETE' });
+            if ($('cbPdfMsg')) $('cbPdfMsg').textContent = 'PDF eliminado del Chat Bot.';
+            await refreshSessionAndBrands();
+          } catch (err) {
+            if ($('cbPdfMsg')) $('cbPdfMsg').textContent = err.message;
+          }
+        });
+      });
+    }
+  }
+
+  const sub = cb.metaSubscription || {};
+  if ($('cbSubStatusBadge')) {
+    $('cbSubStatusBadge').textContent = sub.subscribed ? 'Suscrito en Meta' : 'Beta · Pendiente webhook';
+  }
+  if ($('cbSubDetailMsg')) {
+    $('cbSubDetailMsg').textContent = sub.subscribed
+      ? `Página suscrita correctamente en Meta (${(sub.subscribedFields || []).join(', ')}).`
+      : (sub.lastError || 'Conecta tu página y enciende el bot para suscribirla al webhook de Meta Business Suite.');
+  }
+
+  ensureChatbotGlobalConfig().then((cfg) => {
+    if ($('cbWebhookUrlCode') && cfg?.webhookUrl) $('cbWebhookUrlCode').textContent = cfg.webhookUrl;
+    if ($('cbVerifyTokenCode') && cfg?.verifyToken) $('cbVerifyTokenCode').textContent = cfg.verifyToken;
+  });
+
+  const logsWrap = $('cbRecentLogsWrap');
+  if (logsWrap) {
+    const logs = Array.isArray(cb.recentLogs) ? cb.recentLogs : [];
+    if (!logs.length) {
+      logsWrap.innerHTML = '<p class="muted-sub" style="font-size:12px;">Aún no hay mensajes entrantes procesados por webhook en esta página.</p>';
+    } else {
+      logsWrap.innerHTML = `<strong style="font-size:12.5px;display:block;margin-bottom:6px;">Últimas respuestas automáticas (${cb.stats?.totalReplies || logs.length})</strong>` +
+        logs.slice(0, 6).map((l) => `
+          <div style="font-size:12px;padding:7px 10px;border-radius:8px;background:var(--surface-tint);margin-bottom:6px;">
+            <strong>[${escHtml(l.channel.toUpperCase())} · ${l.mode === 'comment' ? 'Comentario' : 'Inbox'}]</strong> ${escHtml(l.userMessage)}
+            <div style="color:var(--ink-soft);margin-top:3px;">↳ ${escHtml(l.botReply)}</div>
+          </div>
+        `).join('');
+    }
+  }
+
+  updateChatbotUiToggles();
+}
+
+async function saveChatbotConfigForActiveBrand(extra = {}) {
+  const b = getActiveBrandObj();
+  if (!b) return;
+  if ($('cbSaveMsg')) $('cbSaveMsg').textContent = 'Guardando configuración del Chat Bot...';
+  const payload = {
+    enabled: Boolean($('chkCbEnabled')?.checked),
+    channels: {
+      facebook: Boolean($('chkCbFb')?.checked),
+      instagram: Boolean($('chkCbIg')?.checked),
+      whatsapp: Boolean($('chkCbWa')?.checked)
+    },
+    comments: {
+      enabled: Boolean($('chkCbCommentsEnabled')?.checked),
+      facebook: Boolean($('chkCbCommentsFb')?.checked),
+      instagram: Boolean($('chkCbCommentsIg')?.checked),
+      replyInPrivateDm: Boolean($('chkCbCommentsDm')?.checked)
+    },
+    whatsappConfig: {
+      phoneNumberId: String($('cbWaPhoneNumberId')?.value || '').trim(),
+      displayPhone: String($('cbWaDisplayPhone')?.value || '').trim()
+    },
+    useBrandCatalog: Boolean($('chkCbUseBrandCatalog')?.checked),
+    tone: String($('cbToneSelect')?.value || 'amigable'),
+    welcomeMessage: String($('cbWelcomeInput')?.value || '').trim(),
+    customInstructions: String($('cbCustomInstructions')?.value || '').trim(),
+    ...extra
+  };
+  try {
+    const res = await api(`/api/brands/${encodeURIComponent(b.id)}/chatbot`, {
+      method: 'PUT',
+      body: JSON.stringify(payload)
+    });
+    const sub = res?.chatbot?.metaSubscription;
+    if ($('cbSaveMsg')) {
+      $('cbSaveMsg').textContent = payload.enabled
+        ? (sub?.subscribed
+            ? '✓ Chat Bot encendido y suscrito a Meta Business Suite.'
+            : `✓ Chat Bot encendido en modo Beta (${sub?.lastError || 'listo para recibir webhook de Meta'}).`)
+        : '✓ Chat Bot guardado y apagado.';
+    }
+    await refreshSessionAndBrands();
+  } catch (err) {
+    if ($('cbSaveMsg')) $('cbSaveMsg').textContent = err.message;
+  }
+}
+
+['chkCbEnabled', 'chkCbFb', 'chkCbIg', 'chkCbWa', 'chkCbCommentsEnabled'].forEach((id) => {
+  $(id)?.addEventListener('change', () => {
+    updateChatbotUiToggles();
+    if (id === 'chkCbEnabled') {
+      saveChatbotConfigForActiveBrand({ resubscribeMeta: Boolean($('chkCbEnabled')?.checked) });
+    }
+  });
+});
+
+$('btnCbSaveConfig')?.addEventListener('click', () => saveChatbotConfigForActiveBrand());
+
+$('btnCbConnectMeta')?.addEventListener('click', () => {
+  if (!activeBrandId) return;
+  const url = `${API_BASE}/api/brands/${encodeURIComponent(activeBrandId)}/chatbot/oauth/start?channel=web${authToken ? `&token=${encodeURIComponent(authToken)}` : ''}`;
+  if ($('cbSaveMsg')) $('cbSaveMsg').textContent = 'Abriendo autorización oficial Meta para Chat Bot...';
+  const pop = window.open(url, 'trimix_chatbot_oauth', 'width=540,height=720,menubar=no,toolbar=no,status=no');
+  if (!pop) window.location.href = url;
+});
+
+$('cbPdfUploadInput')?.addEventListener('change', async (evt) => {
+  const file = evt.target.files?.[0];
+  evt.target.value = '';
+  const b = getActiveBrandObj();
+  if (!file || !b) return;
+  if ($('cbPdfMsg')) $('cbPdfMsg').textContent = `Analizando PDF "${file.name}" para el Chat Bot de ${b.name}...`;
+  try {
+    const fd = new FormData();
+    fd.append('pdf', file);
+    const res = await api(`/api/brands/${encodeURIComponent(b.id)}/chatbot/pdf`, {
+      method: 'POST',
+      body: fd
+    });
+    if ($('cbPdfMsg')) {
+      $('cbPdfMsg').textContent = `✓ PDF "${res.doc?.fileName || file.name}" agregado a la base de conocimiento (${res.doc?.productsCount || 0} productos extraídos).`;
+    }
+    await refreshSessionAndBrands();
+  } catch (err) {
+    if ($('cbPdfMsg')) $('cbPdfMsg').textContent = err.message;
+  }
+});
+
+async function runChatbotSimulatorTest() {
+  const b = getActiveBrandObj();
+  const input = $('cbTestInput');
+  const stage = $('cbSimMessages');
+  if (!b || !input || !stage) return;
+  const msg = String(input.value || '').trim();
+  if (!msg) return;
+  const channel = String($('cbTestChannel')?.value || 'facebook');
+  const mode = String($('cbTestMode')?.value || 'dm');
+  input.value = '';
+
+  const userDiv = document.createElement('div');
+  userDiv.className = 'cb-bubble user';
+  userDiv.textContent = msg;
+  stage.appendChild(userDiv);
+
+  const waitDiv = document.createElement('div');
+  waitDiv.className = 'cb-bubble bot';
+  waitDiv.textContent = 'Pensando respuesta con IA...';
+  stage.appendChild(waitDiv);
+  stage.scrollTop = stage.scrollHeight;
+
+  try {
+    const res = await api(`/api/brands/${encodeURIComponent(b.id)}/chatbot/test`, {
+      method: 'POST',
+      body: JSON.stringify({ message: msg, channel, mode })
+    });
+    const srcTxt = Array.isArray(res.matchedSources) && res.matchedSources.length
+      ? `Fuentes: ${res.matchedSources.join(', ')}`
+      : 'Respuesta IA gratuita Trimix';
+    waitDiv.innerHTML = `${escHtml(res.reply || '')}<small>${escHtml(srcTxt)}</small>`;
+  } catch (err) {
+    waitDiv.textContent = `Error: ${err.message}`;
+  }
+  stage.scrollTop = stage.scrollHeight;
+}
+
+$('btnCbSendTest')?.addEventListener('click', runChatbotSimulatorTest);
+$('cbTestInput')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    runChatbotSimulatorTest();
+  }
+});

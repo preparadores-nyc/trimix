@@ -1,7 +1,7 @@
 name: trimix_app
 description: "Trimix — App Nativa iPhone y Android de Estudio Creativo IA para Redes Sociales."
 publish_to: 'none'
-version: 3.14.0+25
+version: 3.15.0+26
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
