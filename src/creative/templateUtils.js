@@ -171,7 +171,15 @@ function cleanPublicWhatsapp(rawWa = '') {
 function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'story', slideIndex = 0, logoDataUri = '', customTopic = '' }) {
   const isStory = format !== 'feed';
   const W = 1080;
-  const H = isStory ? 1920 : 1350;
+  const H = isStory ? 1920 : 1080; // Post cuadrado 1:1 (1080x1080) e Historia vertical 9:16 (1080x1920)
+  const fsc = (brand?.flyerStyleConfig && typeof brand.flyerStyleConfig === 'object') ? brand.flyerStyleConfig : {};
+  const logoVariant = ['auto', 'light', 'dark', 'none'].includes(String(fsc.logoVariant || '').toLowerCase())
+    ? String(fsc.logoVariant).toLowerCase()
+    : 'auto';
+  const rawLogoScale = Number(fsc.logoScale);
+  const logoScale = Number.isFinite(rawLogoScale) ? Math.max(0.6, Math.min(1.8, rawLogoScale)) : 1.0;
+  const rawFontScale = Number(fsc.fontScale);
+  const fontScale = Number.isFinite(rawFontScale) ? Math.max(0.75, Math.min(1.45, rawFontScale)) : 1.0;
 
   const brandName = clampText(brand?.name || 'Tu Marca', 52);
   const igHandle = clampText(brand?.deepProfile?.instagramUsername || brand?.credentials?.instagram?.oauthUsername || '', 36);
@@ -349,7 +357,10 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
     winUser,
     winMsg,
     cta,
-    logoDataUri: String(logoDataUri || '').trim(),
+    logoDataUri: logoVariant === 'none' ? '' : String(logoDataUri || '').trim(),
+    logoVariant,
+    logoScale,
+    fontScale,
     year,
     dayNum,
     monthNum,
@@ -358,12 +369,14 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
 }
 
 function renderLogoImg(d, { size = 44, radius = 12, pad = 3, bg = 'rgba(255,255,255,0.14)', border = '1px solid rgba(255,255,255,0.28)' } = {}) {
-  if (!d?.logoDataUri) return '';
-  return `<img src="${esc(d.logoDataUri)}" alt="${esc(d.brandName)}" style="width:${size}px;height:${size}px;border-radius:${radius}px;object-fit:contain;background:${bg};padding:${pad}px;border:${border};flex-shrink:0;vertical-align:middle;" />`;
+  if (!d?.logoDataUri || d?.logoVariant === 'none') return '';
+  const sc = Number.isFinite(Number(d?.logoScale)) ? Number(d.logoScale) : 1.0;
+  const effSize = Math.max(24, Math.round(size * sc));
+  return `<img src="${esc(d.logoDataUri)}" alt="${esc(d.brandName)}" style="width:${effSize}px;height:${effSize}px;border-radius:${Math.round(radius * sc)}px;object-fit:contain;background:${bg};padding:${pad}px;border:${border};flex-shrink:0;vertical-align:middle;" />`;
 }
 
 function renderBrandBadgeInline(d, { size = 42, fontSize = 22, color = '#ffffff', light = true, letterSpacing = '0.12em', uppercase = true } = {}) {
-  const logo = d?.logoDataUri
+  const logo = d?.logoDataUri && d?.logoVariant !== 'none'
     ? renderLogoImg(d, {
         size,
         radius: Math.round(size * 0.24),
@@ -377,22 +390,55 @@ function renderBrandBadgeInline(d, { size = 42, fontSize = 22, color = '#ffffff'
 
 function renderBrandMark(d, { light = true, size = 46, showBox = false } = {}) {
   const color = light ? '#ffffff' : '#0f172a';
+  const sc = Number.isFinite(Number(d?.logoScale)) ? Number(d.logoScale) : 1.0;
+  const effSize = Math.max(26, Math.round(size * sc));
+  const textPx = Math.max(18, Math.round(size * 0.50 * Math.min(1.25, Math.max(0.85, sc))));
+  if (d?.logoVariant === 'none') {
+    return `<div style="display:inline-flex;align-items:center;gap:10px;">
+      <span style="font-weight:800;font-size:${textPx}px;letter-spacing:0.05em;color:${color};">${esc(d.brandName)}</span>
+    </div>`;
+  }
   if (d.logoDataUri) {
     return `<div style="display:inline-flex;align-items:center;gap:12px;">
-      <img src="${esc(d.logoDataUri)}" alt="${esc(d.brandName)}" style="width:${size}px;height:${size}px;border-radius:${Math.round(size * 0.24)}px;object-fit:contain;${showBox ? `background:${light ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.06)'};padding:4px;` : ''}" />
-      <span style="font-weight:800;font-size:${Math.round(size * 0.50)}px;letter-spacing:0.05em;color:${color};">${esc(d.brandName)}</span>
+      <img src="${esc(d.logoDataUri)}" alt="${esc(d.brandName)}" style="width:${effSize}px;height:${effSize}px;border-radius:${Math.round(effSize * 0.24)}px;object-fit:contain;${showBox ? `background:${light ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.06)'};padding:4px;` : ''}" />
+      <span style="font-weight:800;font-size:${textPx}px;letter-spacing:0.05em;color:${color};">${esc(d.brandName)}</span>
     </div>`;
   }
   return `<div style="display:inline-flex;align-items:center;gap:12px;">
-    <span style="width:${size}px;height:${size}px;border-radius:${Math.round(size * 0.26)}px;background:linear-gradient(135deg,#ec4899,#6366f1);color:#fff;font-weight:900;font-size:${Math.round(size * 0.52)}px;display:inline-flex;align-items:center;justify-content:center;">${esc(d.brandName.charAt(0).toUpperCase())}</span>
-    <span style="font-weight:800;font-size:${Math.round(size * 0.50)}px;letter-spacing:0.05em;color:${color};">${esc(d.brandName)}</span>
+    <span style="width:${effSize}px;height:${effSize}px;border-radius:${Math.round(effSize * 0.26)}px;background:linear-gradient(135deg,#ec4899,#6366f1);color:#fff;font-weight:900;font-size:${Math.round(effSize * 0.52)}px;display:inline-flex;align-items:center;justify-content:center;">${esc(d.brandName.charAt(0).toUpperCase())}</span>
+    <span style="font-weight:800;font-size:${textPx}px;letter-spacing:0.05em;color:${color};">${esc(d.brandName)}</span>
   </div>`;
 }
 
-function buildAutoFitRuntimeScript() {
+function buildAutoFitRuntimeScript(fontScale = 1.0) {
+  const safeFs = Number.isFinite(Number(fontScale)) ? Math.max(0.75, Math.min(1.45, Number(fontScale))) : 1.0;
   return `<script>
 (function(){
+  var USER_FONT_SCALE = ${safeFs};
+  function applyUserFontScale() {
+    if (Math.abs(USER_FONT_SCALE - 1) < 0.02) return;
+    var canvas = document.querySelector('.canvas');
+    if (!canvas) return;
+    var els = canvas.querySelectorAll('h1, h2, h3, p, div, span, strong, small, li');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      // Escalar solo nodos hoja o con texto directo para no multiplicar escalas anidadas
+      var hasDirectText = false;
+      for (var c = 0; c < el.childNodes.length; c++) {
+        if (el.childNodes[c].nodeType === 3 && el.childNodes[c].nodeValue.trim().length > 0) {
+          hasDirectText = true; break;
+        }
+      }
+      if (!hasDirectText) continue;
+      var cs = window.getComputedStyle(el);
+      var fs = parseFloat(cs.fontSize);
+      if (fs && fs >= 12) {
+        el.style.fontSize = Math.max(13, Math.round(fs * USER_FONT_SCALE * 10) / 10) + 'px';
+      }
+    }
+  }
   function runAutoFit() {
+    applyUserFontScale();
     var nodes = document.querySelectorAll('[data-autofit]');
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
@@ -494,7 +540,7 @@ function wrapHtml(d, extraFonts, styles, bodyHtml, extraScripts = '') {
 </head>
 <body>
   <div class="canvas">${bodyHtml}</div>
-  ${extraScripts}${readyFallback}${buildAutoFitRuntimeScript()}
+  ${extraScripts}${readyFallback}${buildAutoFitRuntimeScript(d?.fontScale)}
 </body>
 </html>`;
 }

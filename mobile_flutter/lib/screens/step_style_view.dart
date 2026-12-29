@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -38,15 +39,20 @@ class _StepStyleViewState extends State<StepStyleView> {
   String _activeCat = 'all';
   bool _tplRotEnabled = false;
   List<String> _tplRotIds = [];
+  String _logoVariant = 'auto';
+  double _logoScale = 1.0;
+  double _fontScale = 1.0;
   String _reelStyle = 'flyer_sync';
   bool _reelRotEnabled = false;
   List<String> _reelRotStyles = [];
+  int _reelDuration = 12;
   String _reelPace = 'balanced';
-  String _reelAudio = 'music_sfx';
+  String _reelAudio = 'upbeat_pop';
   bool _reelCaptions = true;
   bool _busy = false;
   String _msg = '';
   String _loadedBrandId = '';
+  Timer? _tplWaitTimer;
 
   @override
   void initState() {
@@ -71,22 +77,85 @@ class _StepStyleViewState extends State<StepStyleView> {
     final trot = (b['templateRotation'] as Map<String, dynamic>?) ?? {};
     _tplRotEnabled = trot['enabled'] == true;
     _tplRotIds = ((trot['templateIds'] as List<dynamic>?) ?? []).map((e) => e.toString()).toList();
+    final fsc = (b['flyerStyleConfig'] as Map<String, dynamic>?) ?? {};
+    _logoVariant = (fsc['logoVariant'] ?? 'auto').toString();
+    _logoScale = ((fsc['logoScale'] is num) ? (fsc['logoScale'] as num).toDouble() : 1.0).clamp(0.6, 1.8);
+    _fontScale = ((fsc['fontScale'] is num) ? (fsc['fontScale'] as num).toDouble() : 1.0).clamp(0.75, 1.45);
     final rc = (b['reelConfig'] as Map<String, dynamic>?) ?? {};
     _reelStyle = (rc['style'] ?? 'flyer_sync').toString();
     final rrot = (rc['rotation'] as Map<String, dynamic>?) ?? {};
     _reelRotEnabled = rrot['enabled'] == true;
     _reelRotStyles = ((rrot['styles'] as List<dynamic>?) ?? []).map((e) => e.toString()).toList();
+    final rawDur = (rc['durationSec'] is num) ? (rc['durationSec'] as num).round() : 12;
+    _reelDuration = const [8, 10, 12, 15, 20, 30].contains(rawDur) ? rawDur : 12;
     _reelPace = (rc['pace'] ?? 'balanced').toString();
-    _reelAudio = (rc['audioMode'] ?? 'music_sfx').toString();
+    final rawAudio = (rc['audioMode'] ?? 'upbeat_pop').toString();
+    _reelAudio = rawAudio == 'music_sfx'
+        ? 'upbeat_pop'
+        : (rawAudio == 'music_soft' ? 'lofi_chill' : rawAudio);
     _reelCaptions = rc['showCaptions'] != false;
     _reelPromptCtrl.text = (rc['prompt'] ?? '').toString();
   }
 
   @override
   void dispose() {
+    _tplWaitTimer?.cancel();
     _reelPromptCtrl.dispose();
     _customTplNameCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _saveFlyerStyleConfig() async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    try {
+      await widget.api.saveBrand({
+        'id': b['id'],
+        'flyerStyleConfig': {
+          'logoVariant': _logoVariant,
+          'logoScale': double.parse(_logoScale.toStringAsFixed(2)),
+          'fontScale': double.parse(_fontScale.toStringAsFixed(2)),
+        },
+      });
+      await widget.onRefresh();
+    } catch (_) {}
+  }
+
+  Future<void> _renameCustomTemplate(String id, String currentName) async {
+    final ctrl = TextEditingController(text: currentName);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Renombrar plantilla'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(labelText: 'Nuevo nombre'),
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
+        ],
+      ),
+    );
+    if (ok != true || ctrl.text.trim().isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.renameCustomTemplate(id, ctrl.text.trim());
+      await widget.onRefresh();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _deleteCustomTemplate(String id) async {
+    setState(() => _busy = true);
+    try {
+      await widget.api.deleteCustomTemplate(id);
+      await widget.onRefresh();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _selectTemplate(String tplId) async {
@@ -149,9 +218,16 @@ class _StepStyleViewState extends State<StepStyleView> {
     if (b == null) return;
     final res = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
     if (res == null || res.files.isEmpty || res.files.first.bytes == null) return;
+    int remSec = 18;
     setState(() {
       _busy = true;
-      _msg = 'Convirtiendo tu diseño al motor profesional Trimix (paleta y miniatura HD)...';
+      _msg = 'Analizando tu diseño y convirtiéndolo 1-a-1... espera aprox. ${remSec}s';
+    });
+    _tplWaitTimer?.cancel();
+    _tplWaitTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      remSec = remSec > 2 ? remSec - 1 : 2;
+      setState(() => _msg = 'Analizando tu diseño y convirtiéndolo 1-a-1... espera aprox. ${remSec}s');
     });
     try {
       final f = res.files.first;
@@ -175,12 +251,13 @@ class _StepStyleViewState extends State<StepStyleView> {
       _customTplNameCtrl.clear();
       setState(() {
         _activeCat = 'mis-templates';
-        _msg = '"$name" convertido al motor Pro y listo para usar.';
+        _msg = '"$name" convertido 1-a-1 y guardado en Mis Plantillas.';
       });
       await widget.onRefresh();
     } catch (e) {
       setState(() => _msg = e.toString());
     } finally {
+      _tplWaitTimer?.cancel();
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -203,6 +280,7 @@ class _StepStyleViewState extends State<StepStyleView> {
         'reelConfig': {
           'style': styleToSave,
           'prompt': _reelPromptCtrl.text.trim(),
+          'durationSec': _reelDuration,
           'pace': _reelPace,
           'audioMode': _reelAudio,
           'showCaptions': _reelCaptions,
@@ -215,8 +293,8 @@ class _StepStyleViewState extends State<StepStyleView> {
       await widget.onRefresh();
       setState(() {
         _msg = rotEnabled
-            ? 'Reel Rotativo guardado (${rotStyles.isEmpty ? widget.reelStyles.length : rotStyles.length} estilos) para esta página.'
-            : 'Estilo de Video Reel y prompt guardados para esta página.';
+            ? 'Reel Rotativo guardado (${rotStyles.isEmpty ? widget.reelStyles.length : rotStyles.length} estilos · ${_reelDuration}s) para esta página.'
+            : 'Estilo de Video Reel (${_reelDuration}s) y música guardados para esta página.';
       });
     } catch (e) {
       setState(() => _msg = e.toString());
@@ -362,9 +440,8 @@ class _StepStyleViewState extends State<StepStyleView> {
                 final isHighlighted = isSel || inRot;
                 final highlightColor = inRot ? const Color(0xFF7C3AED) : TrimixColors.pink;
                 final thumbUrl = widget.api.resolveUrl((t['thumbFeedUrl'] ?? '').toString());
-                final previewUrl = widget.api.resolveUrl(
-                  '/api/templates/${Uri.encodeComponent(id)}/preview?format=feed&brandId=${Uri.encodeComponent((b?['id'] ?? '').toString())}',
-                );
+                final previewUrl = widget.api.buildTemplatePreviewUrl(id, (b?['id'] ?? '').toString());
+                final isCustom = t['isCustom'] == true;
                 return Container(
                   width: 210,
                   decoration: BoxDecoration(
@@ -426,11 +503,33 @@ class _StepStyleViewState extends State<StepStyleView> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              (t['name'] ?? 'Plantilla').toString(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    (t['name'] ?? 'Plantilla').toString(),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                                  ),
+                                ),
+                                if (isCustom) ...[
+                                  InkWell(
+                                    onTap: _busy ? null : () => _renameCustomTemplate(id, (t['name'] ?? '').toString()),
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(3),
+                                      child: Icon(Icons.edit_outlined, size: 15, color: TrimixColors.inkSoft),
+                                    ),
+                                  ),
+                                  InkWell(
+                                    onTap: _busy ? null : () => _deleteCustomTemplate(id),
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(3),
+                                      child: Icon(CupertinoIcons.trash, size: 15, color: TrimixColors.danger),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                             const SizedBox(height: 8),
                             Row(
@@ -472,10 +571,77 @@ class _StepStyleViewState extends State<StepStyleView> {
           ),
 
         const SizedBox(height: 14),
+        // Personalización completa del Flyer (logo Light/Dark, tamaño de logo y tamaño de letra)
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: TrimixColors.tint,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: TrimixColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Personalizar Flyer', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: TrimixColors.ink)),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: _logoVariant,
+                decoration: const InputDecoration(labelText: 'Versión de logo en el flyer'),
+                items: const [
+                  DropdownMenuItem(value: 'auto', child: Text('Automático (Light en claro · Dark en oscuro)')),
+                  DropdownMenuItem(value: 'light', child: Text('Siempre Logo Light (Día)')),
+                  DropdownMenuItem(value: 'dark', child: Text('Siempre Logo Dark (Noche)')),
+                  DropdownMenuItem(value: 'none', child: Text('Sin logo')),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() => _logoVariant = v);
+                    _saveFlyerStyleConfig();
+                  }
+                },
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Tamaño del logo: ${(_logoScale * 100).round()}%', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                  ),
+                ],
+              ),
+              Slider(
+                value: _logoScale,
+                min: 0.6,
+                max: 1.8,
+                divisions: 24,
+                activeColor: TrimixColors.pink,
+                onChanged: (v) => setState(() => _logoScale = v),
+                onChangeEnd: (_) => _saveFlyerStyleConfig(),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Tamaño de letras: ${(_fontScale * 100).round()}%', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                  ),
+                ],
+              ),
+              Slider(
+                value: _fontScale,
+                min: 0.75,
+                max: 1.45,
+                divisions: 14,
+                activeColor: TrimixColors.pink,
+                onChanged: (v) => setState(() => _fontScale = v),
+                onChangeEnd: (_) => _saveFlyerStyleConfig(),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 10),
         ExpansionTile(
           tilePadding: EdgeInsets.zero,
           title: const Text(
-            'Subir mi propia plantilla (conversión Pro)',
+            'Subir a Mis Plantillas (conversión 1-a-1 editable)',
             style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: TrimixColors.ink),
           ),
           children: [
@@ -569,6 +735,26 @@ class _StepStyleViewState extends State<StepStyleView> {
           ),
         ),
         const SizedBox(height: 12),
+        if (!_reelRotEnabled && widget.reelStyles.isNotEmpty) ...[
+          DropdownButtonFormField<String>(
+            initialValue: widget.reelStyles.any((s) => s['id'].toString() == _reelStyle)
+                ? _reelStyle
+                : widget.reelStyles.first['id'].toString(),
+            decoration: const InputDecoration(labelText: 'Estilo predeterminado del Reel'),
+            items: widget.reelStyles
+                .map((s) => DropdownMenuItem<String>(
+                      value: s['id'].toString(),
+                      child: Text('${s['name']} (${s['badge'] ?? 'Reel'})', overflow: TextOverflow.ellipsis),
+                    ))
+                .toList(),
+            onChanged: _busy
+                ? null
+                : (v) {
+                    if (v != null) _saveReelConfig(v);
+                  },
+          ),
+          const SizedBox(height: 12),
+        ],
 
         SizedBox(
           height: 134,
@@ -655,7 +841,7 @@ class _StepStyleViewState extends State<StepStyleView> {
           controller: _reelPromptCtrl,
           maxLines: 3,
           decoration: const InputDecoration(
-            labelText: 'Prompt libre para tu Video Reel (opcional)',
+            labelText: 'Prompt del Video Reel (Prioridad #1 sobre el estilo)',
             hintText: 'Ej: Historia 3D explicando en 3 pasos cómo pedir online sin dinero por adelantado...',
           ),
         ),
@@ -674,34 +860,73 @@ class _StepStyleViewState extends State<StepStyleView> {
         ),
 
         const SizedBox(height: 12),
+        DropdownButtonFormField<int>(
+          initialValue: _reelDuration,
+          decoration: const InputDecoration(labelText: 'Duración exacta del video'),
+          items: const [
+            DropdownMenuItem(value: 8, child: Text('8 segundos (impacto rápido)')),
+            DropdownMenuItem(value: 10, child: Text('10 segundos (ágil)')),
+            DropdownMenuItem(value: 12, child: Text('12 segundos (estándar Reels)')),
+            DropdownMenuItem(value: 15, child: Text('15 segundos (detallado)')),
+            DropdownMenuItem(value: 20, child: Text('20 segundos (storytelling)')),
+            DropdownMenuItem(value: 30, child: Text('30 segundos (explicación completa)')),
+          ],
+          onChanged: (v) {
+            if (v != null) {
+              setState(() => _reelDuration = v);
+              _saveReelConfig();
+            }
+          },
+        ),
+        const SizedBox(height: 10),
         Row(
           children: [
             Expanded(
               child: DropdownButtonFormField<String>(
                 initialValue: _reelPace,
-                decoration: const InputDecoration(labelText: 'Ritmo'),
+                decoration: const InputDecoration(labelText: 'Ritmo visual'),
                 items: const [
-                  DropdownMenuItem(value: 'energetic', child: Text('Energético · 10.5s')),
-                  DropdownMenuItem(value: 'balanced', child: Text('Equilibrado · 12s')),
-                  DropdownMenuItem(value: 'cinematic', child: Text('Cine · 14s')),
+                  DropdownMenuItem(value: 'energetic', child: Text('Energético')),
+                  DropdownMenuItem(value: 'balanced', child: Text('Equilibrado')),
+                  DropdownMenuItem(value: 'cinematic', child: Text('Cine')),
                 ],
                 onChanged: (v) {
-                  if (v != null) setState(() => _reelPace = v);
+                  if (v != null) {
+                    setState(() => _reelPace = v);
+                    _saveReelConfig();
+                  }
                 },
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: DropdownButtonFormField<String>(
-                initialValue: _reelAudio,
-                decoration: const InputDecoration(labelText: 'Audio'),
+                initialValue: const [
+                  'upbeat_pop',
+                  'electronic_trap',
+                  'cinematic_epic',
+                  'lofi_chill',
+                  'corporate_clean',
+                  'latin_urban',
+                  'silent'
+                ].contains(_reelAudio)
+                    ? _reelAudio
+                    : 'upbeat_pop',
+                decoration: const InputDecoration(labelText: 'Música'),
                 items: const [
-                  DropdownMenuItem(value: 'music_sfx', child: Text('Música + SFX')),
-                  DropdownMenuItem(value: 'music_soft', child: Text('Música suave')),
-                  DropdownMenuItem(value: 'silent', child: Text('Sin audio')),
+                  DropdownMenuItem(value: 'upbeat_pop', child: Text('Pop Energético')),
+                  DropdownMenuItem(value: 'electronic_trap', child: Text('Electrónica / Trap')),
+                  DropdownMenuItem(value: 'cinematic_epic', child: Text('Cinematográfico')),
+                  DropdownMenuItem(value: 'lofi_chill', child: Text('Lo-Fi / Chill')),
+                  DropdownMenuItem(value: 'corporate_clean', child: Text('Corporativo')),
+                  DropdownMenuItem(value: 'latin_urban', child: Text('Urbano Latino')),
+                  DropdownMenuItem(value: 'silent', child: Text('Sin música')),
                 ],
                 onChanged: (v) {
-                  if (v != null) setState(() => _reelAudio = v);
+                  if (v != null) {
+                    setState(() => _reelAudio = v);
+                    _saveReelConfig();
+                  }
                 },
               ),
             ),

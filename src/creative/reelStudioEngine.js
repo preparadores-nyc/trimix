@@ -1150,7 +1150,8 @@ async function renderProReelMp4({
     }
   }
 
-  const durationSec = storyboard.durationSec || 12.0;
+  const durationSec = Number(cfg.durationSec || storyboard.durationSec || 12.0);
+  storyboard.durationSec = durationSec;
   const T1 = durationSec * 0.27;
   const T2 = durationSec * 0.54;
   const T3 = durationSec * 0.78;
@@ -1160,7 +1161,7 @@ async function renderProReelMp4({
 
   const useSilent = cfg.audioMode === 'silent';
   if (!useSilent) {
-    const cues = cfg.audioMode === 'music_soft'
+    const cues = cfg.audioMode === 'lofi_chill' || cfg.audioMode === 'music_soft'
       ? [
           { t: Math.max(0.2, T1 - 0.15), type: 'whoosh', dur: 0.36, gain: 0.55 },
           { t: Math.max(0.2, T2 - 0.15), type: 'whoosh', dur: 0.36, gain: 0.55 },
@@ -1174,7 +1175,7 @@ async function renderProReelMp4({
           { t: Math.max(0.2, T3 - 0.18), type: 'whoosh', dur: 0.36, gain: 0.85 },
           { t: T3 + 0.08, type: 'sparkle', dur: 1.0, gain: 0.95 }
         ];
-    generateProceduralReelAudioWav(wavPath, { durationSec, cues });
+    generateProceduralReelAudioWav(wavPath, { durationSec, musicStyle: cfg.audioMode, cues });
   }
 
   try {
@@ -1290,36 +1291,42 @@ async function renderProReelMp4({
         durationSec,
         fps,
         style: cfg.style,
+        audioMode: cfg.audioMode,
         prompt: cfg.prompt,
-        engine: 'trimix_pro_reel_canvas_30fps',
+        engine: isCinema3d ? 'trimix_cinema_3d_threejs_30fps' : 'trimix_pro_reel_canvas_30fps',
         hasAudio: !useSilent
       };
     }
 
-    // Fallback FFmpeg rápido (tests sin Chromium)
+    // Fallback FFmpeg rápido (respeta exactamente durationSec)
     if (!storyPaths.length) return null;
     const s0 = storyPaths[0];
     const s1 = storyPaths[1] || s0;
     const s2 = storyPaths[2] || s1 || s0;
+    const xfDur = 0.45;
+    const segDur = Math.max(2.2, Math.round(((durationSec + xfDur * 2) / 3) * 100) / 100);
+    const off1 = Math.max(1.2, Math.round((segDur - xfDur) * 100) / 100);
+    const off2 = Math.max(2.4, Math.round((segDur * 2 - xfDur * 2) * 100) / 100);
     const audioInputs = useSilent
-      ? ['-f', 'lavfi', '-t', '10.5', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100']
+      ? ['-f', 'lavfi', '-t', String(durationSec), '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100']
       : ['-i', wavPath];
 
     await new Promise((resolve, reject) => {
       const args = [
         '-v', 'error', '-y',
-        '-loop', '1', '-t', '4', '-i', s0,
-        '-loop', '1', '-t', '4', '-i', s1,
-        '-loop', '1', '-t', '4', '-i', s2,
+        '-loop', '1', '-t', String(segDur), '-i', s0,
+        '-loop', '1', '-t', String(segDur), '-i', s1,
+        '-loop', '1', '-t', String(segDur), '-i', s2,
         ...audioInputs,
         '-filter_complex',
         '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p[v0];' +
         '[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p[v1];' +
         '[2:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,format=yuv420p[v2];' +
-        '[v0][v1]xfade=transition=slideleft:duration=0.45:offset=3.4[v01];' +
-        '[v01][v2]xfade=transition=smoothup:duration=0.45:offset=6.8[v]',
+        `[v0][v1]xfade=transition=slideleft:duration=${xfDur}:offset=${off1}[v01];` +
+        `[v01][v2]xfade=transition=smoothup:duration=${xfDur}:offset=${off2}[v]`,
         '-map', '[v]',
         '-map', '3:a',
+        '-t', String(durationSec),
         '-c:v', 'libx264',
         '-profile:v', 'high',
         '-pix_fmt', 'yuv420p',
@@ -1337,7 +1344,7 @@ async function renderProReelMp4({
       ff.on('error', reject);
       ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg fallback exited ${code}: ${errStr}`))));
     });
-    return { mp4Path, durationSec: 10.3, fps: 30, style: cfg.style, prompt: cfg.prompt, engine: 'trimix_ffmpeg_xfade_audio', hasAudio: !useSilent };
+    return { mp4Path, durationSec, fps: 30, style: cfg.style, audioMode: cfg.audioMode, prompt: cfg.prompt, engine: 'trimix_ffmpeg_xfade_audio', hasAudio: !useSilent };
   } finally {
     if (fs.existsSync(wavPath)) {
       try { fs.unlinkSync(wavPath); } catch {}

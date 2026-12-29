@@ -35,6 +35,7 @@ class _StepBusinessViewState extends State<StepBusinessView> {
   bool _busy = false;
   String _statusMsg = '';
   String _loadedBrandId = '';
+  List<PlatformFile> _pendingPdfs = [];
 
   @override
   void initState() {
@@ -85,9 +86,7 @@ class _StepBusinessViewState extends State<StepBusinessView> {
     } catch (_) {}
   }
 
-  Future<void> _uploadPdfs() async {
-    final b = widget.activeBrand;
-    if (b == null) return;
+  Future<void> _pickPdfs() async {
     final res = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: const ['pdf'],
@@ -95,36 +94,10 @@ class _StepBusinessViewState extends State<StepBusinessView> {
       withData: true,
     );
     if (res == null || res.files.isEmpty) return;
-
     setState(() {
-      _busy = true;
-      _statusMsg = 'Leyendo ${res.files.length} PDF(s) a profundidad y organizando tu calendario...';
+      _pendingPdfs = res.files.where((f) => f.bytes != null).toList();
+      _statusMsg = '${_pendingPdfs.length} PDF(s) seleccionados. Pulsa "Analizar negocio" para procesarlos.';
     });
-    try {
-      await _persistSources();
-      int totalProds = 0;
-      for (int i = 0; i < res.files.length; i++) {
-        final f = res.files[i];
-        if (f.bytes == null) continue;
-        setState(() {
-          _statusMsg = 'Analizando PDF ${i + 1}/${res.files.length}: ${f.name}...';
-        });
-        final out = await widget.api.uploadBrandPdf(
-          brandId: b['id'].toString(),
-          bytes: f.bytes!,
-          fileName: f.name,
-        );
-        totalProds = (out['brand']?['products'] as List?)?.length ?? totalProds;
-      }
-      await widget.onRefresh();
-      setState(() {
-        _statusMsg = '¡Listo! PDF(s) leídos a profundidad ($totalProds productos organizados por tema y día).';
-      });
-    } catch (e) {
-      setState(() => _statusMsg = e.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
   Future<void> _analyzeBusiness() async {
@@ -132,19 +105,35 @@ class _StepBusinessViewState extends State<StepBusinessView> {
     if (b == null) return;
     setState(() {
       _busy = true;
-      _statusMsg = 'Analizando tu negocio y organizando productos con IA...';
+      _statusMsg = 'Analizando tu negocio...';
     });
     try {
       await _persistSources();
-      await widget.api.analyzeBusiness(
-        brandId: b['id'].toString(),
-        source: _sourceCtrl.text.trim(),
-        whatsapp: _waCtrl.text.trim(),
-        useWeb: _useWeb,
-        usePdf: _usePdf,
-      );
+      if (_usePdf && _pendingPdfs.isNotEmpty) {
+        for (int i = 0; i < _pendingPdfs.length; i++) {
+          final f = _pendingPdfs[i];
+          setState(() => _statusMsg = 'Analizando PDF ${i + 1}/${_pendingPdfs.length}: ${f.name}...');
+          await widget.api.uploadBrandPdf(
+            brandId: b['id'].toString(),
+            bytes: f.bytes!,
+            fileName: f.name,
+          );
+        }
+        _pendingPdfs = [];
+      }
+      final hasDocs = ((b['businessDocs'] as List?)?.isNotEmpty ?? false) || _usePdf;
+      if (_useWeb || hasDocs) {
+        setState(() => _statusMsg = 'Consolidando productos y calendario para esta página...');
+        await widget.api.analyzeBusiness(
+          brandId: b['id'].toString(),
+          source: _sourceCtrl.text.trim(),
+          whatsapp: _waCtrl.text.trim(),
+          useWeb: _useWeb,
+          usePdf: _usePdf,
+        );
+      }
       await widget.onRefresh();
-      setState(() => _statusMsg = 'Negocio analizado con éxito. Productos y temas actualizados.');
+      setState(() => _statusMsg = '¡Negocio analizado con éxito! Productos y temas actualizados.');
     } catch (e) {
       setState(() => _statusMsg = e.toString());
     } finally {
@@ -152,23 +141,24 @@ class _StepBusinessViewState extends State<StepBusinessView> {
     }
   }
 
-  Future<void> _uploadLogo() async {
+  Future<void> _uploadLogo(String variant) async {
     final b = widget.activeBrand;
     if (b == null) return;
     final res = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
     if (res == null || res.files.isEmpty || res.files.first.bytes == null) return;
     setState(() {
       _busy = true;
-      _statusMsg = 'Guardando logotipo exclusivo para esta página...';
+      _statusMsg = 'Guardando logo ${variant == 'dark' ? 'Dark (Noche)' : 'Light (Día)'} en esta página...';
     });
     try {
       await widget.api.uploadBrandLogo(
         brandId: b['id'].toString(),
         bytes: res.files.first.bytes!,
         fileName: res.files.first.name,
+        variant: variant,
       );
       await widget.onRefresh();
-      setState(() => _statusMsg = 'Logotipo guardado permanentemente en esta página.');
+      setState(() => _statusMsg = 'Logo ${variant == 'dark' ? 'Dark (Noche)' : 'Light (Día)'} guardado en esta página.');
     } catch (e) {
       setState(() => _statusMsg = e.toString());
     } finally {
@@ -262,9 +252,9 @@ class _StepBusinessViewState extends State<StepBusinessView> {
               ),
               const Spacer(),
               FilledButton.tonalIcon(
-                onPressed: _busy ? null : _uploadPdfs,
+                onPressed: _busy ? null : _pickPdfs,
                 icon: const Icon(CupertinoIcons.doc_on_doc, size: 16),
-                label: const Text('Subir PDFs'),
+                label: Text(_pendingPdfs.isEmpty ? 'Elegir PDFs' : '${_pendingPdfs.length} listo(s)'),
               ),
             ],
           ),
@@ -310,7 +300,11 @@ class _StepBusinessViewState extends State<StepBusinessView> {
 
         const SizedBox(height: 16),
         TrimixGradientButton(
-          label: 'Analizar negocio con IA',
+          label: (_useWeb && _usePdf)
+              ? 'Analizar negocio (Página + PDF)'
+              : _useWeb
+                  ? 'Analizar negocio (Página)'
+                  : 'Analizar negocio (PDF)',
           icon: CupertinoIcons.sparkles,
           loading: _busy,
           onPressed: (_useWeb || _usePdf) ? _analyzeBusiness : null,
@@ -345,9 +339,9 @@ class _StepBusinessViewState extends State<StepBusinessView> {
         const Divider(height: 1, color: TrimixColors.border),
         const SizedBox(height: 18),
 
-        // Identidad y logotipo exclusivo por página
+        // Identidad y logotipos (Light / Día y Dark / Noche) exclusivos por página
         const Text(
-          'Identidad y logotipo de esta página',
+          'Identidad y logotipos (Light y Dark)',
           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: TrimixColors.ink),
         ),
         const SizedBox(height: 12),
@@ -356,36 +350,88 @@ class _StepBusinessViewState extends State<StepBusinessView> {
             ClipRRect(
               borderRadius: BorderRadius.circular(14),
               child: Container(
-                width: 60,
-                height: 60,
+                width: 58,
+                height: 58,
                 color: Colors.white,
                 child: Image.network(logoUrl, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.image)),
               ),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    b?['logoCustom'] == true ? 'Logo guardado en esta página' : 'Logo por defecto',
+                    (b?['logoLightCustom'] == true || b?['logoCustom'] == true) ? 'Logo Light (Día) guardado' : 'Logo Light (Día)',
                     style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
                   ),
                   const SizedBox(height: 6),
                   Row(
                     children: [
                       OutlinedButton.icon(
-                        onPressed: _busy ? null : _uploadLogo,
-                        icon: const Icon(CupertinoIcons.photo, size: 15),
-                        label: const Text('Subir logo'),
+                        onPressed: _busy ? null : () => _uploadLogo('light'),
+                        icon: const Icon(CupertinoIcons.sun_max, size: 15),
+                        label: const Text('Subir Light'),
                       ),
-                      if (b?['logoCustom'] == true) ...[
+                      if (b?['logoLightCustom'] == true || b?['logoCustom'] == true) ...[
                         const SizedBox(width: 6),
                         TextButton(
                           onPressed: _busy
                               ? null
                               : () async {
-                                  await widget.api.resetBrandLogo(b!['id'].toString());
+                                  await widget.api.resetBrandLogo(b!['id'].toString(), variant: 'light');
+                                  await widget.onRefresh();
+                                },
+                          child: const Text('Quitar'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Container(
+                width: 58,
+                height: 58,
+                color: const Color(0xFF0F172A),
+                child: Image.network(
+                  widget.api.resolveUrl((b?['logoDarkUrl'] ?? '').toString()),
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => const Icon(Icons.nightlight_round, color: Colors.white70),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    b?['logoDarkCustom'] == true ? 'Logo Dark (Noche) guardado' : 'Logo Dark (Noche · opcional)',
+                    style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : () => _uploadLogo('dark'),
+                        icon: const Icon(CupertinoIcons.moon_stars, size: 15),
+                        label: const Text('Subir Dark'),
+                      ),
+                      if (b?['logoDarkCustom'] == true) ...[
+                        const SizedBox(width: 6),
+                        TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () async {
+                                  await widget.api.resetBrandLogo(b!['id'].toString(), variant: 'dark');
                                   await widget.onRefresh();
                                 },
                           child: const Text('Quitar'),

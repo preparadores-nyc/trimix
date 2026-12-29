@@ -300,11 +300,11 @@ function syncAnalysisSourcePanels() {
   if ($('panelAnalyzePdf')) $('panelAnalyzePdf').style.display = usePdf ? 'block' : 'none';
   if ($('btnAnalyze')) {
     $('btnAnalyze').textContent = (useWeb && usePdf)
-      ? 'Analizar página y PDF con IA'
+      ? 'Analizar negocio (Página + PDF)'
       : useWeb
-        ? 'Analizar mi página con IA'
+        ? 'Analizar negocio (Página)'
         : usePdf
-          ? 'Analizar PDF con IA'
+          ? 'Analizar negocio (PDF)'
           : 'Selecciona al menos una opción';
     $('btnAnalyze').disabled = !useWeb && !usePdf;
   }
@@ -591,17 +591,29 @@ function renderSavedLogoPanel(b) {
 
   if (img) img.src = `${logoSrc}${logoSrc.includes('?') ? '&' : '?'}v=${Date.now()}`;
   if ($('sidebarBrandLogo')) $('sidebarBrandLogo').src = logoSrc;
-  if ($('savedLogoTitle')) $('savedLogoTitle').textContent = `Logo de ${b.name || 'esta página'}`;
+  if ($('savedLogoTitle')) $('savedLogoTitle').textContent = `Logo Claro · ${b.name || 'esta página'}`;
   if (badge) {
-    badge.textContent = b.logoCustom ? 'Guardado en esta página' : 'Logo automático / defecto';
-    badge.className = `badge ${b.logoCustom ? 'ok' : ''}`;
+    badge.textContent = (b.logoLightCustom || b.logoCustom) ? 'Guardado en esta página' : 'Por defecto';
+    badge.className = `badge ${(b.logoLightCustom || b.logoCustom) ? 'ok' : ''}`;
   }
   if (hint) {
-    hint.textContent = b.logoCustom
-      ? `Este logo está guardado exclusivamente para "${b.name}" y no se mezclará con otras páginas.`
-      : 'Sube un PNG o JPG; quedará guardado permanentemente solo en esta página.';
+    hint.textContent = (b.logoLightCustom || b.logoCustom)
+      ? `Logo Light guardado exclusivamente para "${b.name}".`
+      : 'Se usa automáticamente en flyers de fondo claro o al elegir versión Light.';
   }
-  if (resetBtn) resetBtn.style.display = b.logoCustom ? 'inline-flex' : 'none';
+  if (resetBtn) resetBtn.style.display = (b.logoLightCustom || b.logoCustom) ? 'inline-flex' : 'none';
+
+  const darkImg = $('savedLogoDarkPreview');
+  const darkBadge = $('savedLogoDarkBadge');
+  const darkReset = $('btnResetLogoDark');
+  const hasDark = Boolean(b.logoDarkCustom && b.logoDarkUrl);
+  const darkSrc = hasDark ? resolveLogoSrc({ logoUrl: b.logoDarkUrl }) : `${API_BASE}/assets/trimix-symbol.png`;
+  if (darkImg) darkImg.src = `${darkSrc}${darkSrc.includes('?') ? '&' : '?'}v=${Date.now()}`;
+  if (darkBadge) {
+    darkBadge.textContent = hasDark ? 'Guardado en esta página' : 'Opcional';
+    darkBadge.className = `badge ${hasDark ? 'ok' : ''}`;
+  }
+  if (darkReset) darkReset.style.display = hasDark ? 'inline-flex' : 'none';
 }
 
 function formatAiEngineBadge(engine) {
@@ -807,9 +819,28 @@ function renderProductCalendarGrid(b) {
           <option value="">Auto (secuencia)</option>
           ${prods.map((p, idx) => `<option value="${escHtml(p.id)}" ${ovProdId === p.id ? 'selected' : ''}>${idx + 1}. ${escHtml(formatProductWithPrice(p).slice(0, 36))}</option>`).join('')}
         </select>
+        ${day.product ? `
+          <div class="cal-day-actions">
+            <button type="button" class="text-btn" style="font-size:11.5px;" data-cal-edit-prod="${escHtml(day.product.id)}">Editar</button>
+            <button type="button" class="text-btn danger" style="font-size:11.5px;" data-cal-del-prod="${escHtml(day.product.id)}">Eliminar</button>
+          </div>
+        ` : ''}
       </div>
     `;
   }).join('');
+
+  grid.querySelectorAll('[data-cal-edit-prod]').forEach((btn) => {
+    btn.addEventListener('click', () => editProductById(btn.dataset.calEditProd));
+  });
+  grid.querySelectorAll('[data-cal-del-prod]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const pid = btn.dataset.calDelProd;
+      const curBrand = getActiveBrandObj();
+      if (!curBrand) return;
+      const nextProds = (curBrand.products || []).filter((p) => p.id !== pid);
+      await saveBrandProductOrder(nextProds);
+    });
+  });
 
   grid.querySelectorAll('[data-cal-date]').forEach((selEl) => {
     selEl.addEventListener('change', async () => {
@@ -1010,8 +1041,9 @@ function renderContentAndTopicTab(b) {
             <div class="rot-controls">
               <button type="button" class="mini-move-btn" data-move-up="${i}" ${i === 0 ? 'disabled' : ''} title="Subir en el orden">↑</button>
               <button type="button" class="mini-move-btn" data-move-down="${i}" ${i === prods.length - 1 ? 'disabled' : ''} title="Bajar en el orden">↓</button>
+              <button type="button" class="text-btn" data-edit-prod="${i}">Editar</button>
               <button type="button" class="text-btn" data-toggle-pause="${escHtml(p.id)}" title="${isPaused ? 'Reactivar en el calendario' : 'Pausar temporalmente'}">${isPaused ? 'Activar' : 'Pausar'}</button>
-              <button type="button" class="text-btn danger" data-del-prod="${i}">Quitar</button>
+              <button type="button" class="text-btn danger" data-del-prod="${i}">Eliminar</button>
             </div>
           </div>
         `;
@@ -1081,6 +1113,13 @@ function renderContentAndTopicTab(b) {
         });
       });
 
+      rotBox.querySelectorAll('[data-edit-prod]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.editProd);
+          if (prods[idx]) editProductById(prods[idx].id, idx);
+        });
+      });
+
       rotBox.querySelectorAll('[data-del-prod]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const idx = Number(btn.dataset.delProd);
@@ -1092,6 +1131,32 @@ function renderContentAndTopicTab(b) {
   }
 
   renderProductCalendarGrid(b);
+}
+
+async function editProductById(prodId, fallbackIdx = -1) {
+  const b = getActiveBrandObj();
+  if (!b) return;
+  const prods = Array.isArray(b.products) ? [...b.products] : [];
+  const idx = prods.findIndex((p) => p.id === prodId);
+  const targetIdx = idx >= 0 ? idx : fallbackIdx;
+  if (targetIdx < 0 || !prods[targetIdx]) return;
+  const cur = prods[targetIdx];
+  const nextName = prompt('Nombre del producto o tema:', cur.name || '');
+  if (nextName === null) return;
+  const cleanName = nextName.trim();
+  if (!cleanName) return;
+  const nextPrice = prompt('Precio o promoción (opcional):', cur.price || '');
+  if (nextPrice === null) return;
+  const nextDesc = prompt('Descripción breve (opcional):', cur.description || cur.summary || '');
+  if (nextDesc === null) return;
+  prods[targetIdx] = {
+    ...cur,
+    name: cleanName,
+    price: nextPrice.trim(),
+    description: nextDesc.trim() || cur.description || '',
+    summary: nextDesc.trim() || cur.summary || ''
+  };
+  await saveBrandProductOrder(prods);
 }
 
 async function saveBrandStyleSelection(templateId) {
@@ -1211,12 +1276,20 @@ function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
     return;
   }
 
+  const fsc = b?.flyerStyleConfig || { logoVariant: 'auto', logoScale: 1.0, fontScale: 1.0 };
+  if ($('flyerLogoVariant')) $('flyerLogoVariant').value = fsc.logoVariant || 'auto';
+  if ($('flyerLogoScale')) $('flyerLogoScale').value = String(Math.round((Number(fsc.logoScale) || 1.0) * 100));
+  if ($('flyerLogoScaleVal')) $('flyerLogoScaleVal').textContent = `${Math.round((Number(fsc.logoScale) || 1.0) * 100)}%`;
+  if ($('flyerFontScale')) $('flyerFontScale').value = String(Math.round((Number(fsc.fontScale) || 1.0) * 100));
+  if ($('flyerFontScaleVal')) $('flyerFontScaleVal').textContent = `${Math.round((Number(fsc.fontScale) || 1.0) * 100)}%`;
+
   grid.innerHTML = filtered.map((t) => {
     const isSel = !rotEnabled && activeTplId === t.id;
     const inRot = rotEnabled && rotSet.has(t.id);
     const rotOrder = inRot ? (rotIds.indexOf(t.id) + 1) : 0;
     const imgSrc = t.thumbFeedUrl ? `${API_BASE}${t.thumbFeedUrl}` : `${API_BASE}/api/templates/${encodeURIComponent(t.id)}/thumb.svg`;
-    const previewUrl = `${API_BASE}/api/templates/${encodeURIComponent(t.id)}/preview?format=feed&brandId=${encodeURIComponent(activeBrandId || '')}`;
+    const tokenParam = authToken ? `&token=${encodeURIComponent(authToken)}` : '';
+    const previewUrl = `${API_BASE}/api/templates/${encodeURIComponent(t.id)}/preview?format=feed&brandId=${encodeURIComponent(activeBrandId || '')}${tokenParam}`;
     const cardCls = rotEnabled ? (inRot ? 'in-rotation' : '') : (isSel ? 'active' : '');
     const tagCls = rotEnabled ? (inRot ? 'rot' : '') : (isSel ? 'active' : '');
     const tagTxt = rotEnabled
@@ -1233,19 +1306,42 @@ function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
         <div class="my-tpl-meta">
           <div class="my-tpl-meta-head">
             <strong>${escHtml(t.name)}</strong>
-            ${t.isCustom ? `<button type="button" class="text-btn danger" style="font-size:12px;" data-del-custom="${escHtml(t.id)}">Eliminar</button>` : ''}
+            ${t.isCustom ? `
+              <span style="display:inline-flex;gap:6px;">
+                <button type="button" class="text-btn" style="font-size:12px;" data-rename-custom="${escHtml(t.id)}" data-cur-name="${escHtml(t.name)}">Renombrar</button>
+                <button type="button" class="text-btn danger" style="font-size:12px;" data-del-custom="${escHtml(t.id)}">Eliminar</button>
+              </span>
+            ` : ''}
           </div>
           <p>${escHtml(t.tagline || 'Plantilla Pro renderizada en alta definición con tu marca.')}</p>
           <div class="my-tpl-actions">
             <button type="button" class="${btnCls} btn-sm" style="flex:1;justify-content:center;" data-use-tpl="${escHtml(t.id)}">
               ${btnTxt}
             </button>
-            <a href="${previewUrl}" target="_blank" rel="noopener" class="btn-subtle btn-sm" title="Ver en vivo con tu marca">Ver</a>
+            <a href="${previewUrl}" target="_blank" rel="noopener" class="btn-subtle btn-sm" title="Ver en vivo con el producto de hoy de esta página">Ver</a>
           </div>
         </div>
       </article>
     `;
   }).join('');
+
+  grid.querySelectorAll('[data-rename-custom]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const next = prompt('Nuevo nombre para tu plantilla:', btn.dataset.curName || '');
+      if (!next || !next.trim()) return;
+      try {
+        await api(`/api/templates/custom/${encodeURIComponent(btn.dataset.renameCustom)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ name: next.trim() })
+        });
+        await loadMyTemplatesAndAngles(true, activeBrandId);
+        renderMyTemplatesGallery();
+        updateLaunchSummary();
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  });
 
   grid.querySelectorAll('[data-use-tpl]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1284,17 +1380,19 @@ function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
 
 function collectReelConfigFromDom(overrideStyle = null, overrideRotation = null) {
   const b = getActiveBrandObj();
-  const activeStyle = overrideStyle || b?.reelConfig?.style || 'flyer_sync';
+  const activeStyle = overrideStyle || $('reelStyleSelect')?.value || b?.reelConfig?.style || 'flyer_sync';
   const prevRot = b?.reelConfig?.rotation || { enabled: false, styles: [] };
   const nextRot = overrideRotation || {
     enabled: $('chkReelRotation') ? Boolean($('chkReelRotation').checked) : Boolean(prevRot.enabled),
     styles: Array.isArray(prevRot.styles) ? prevRot.styles : []
   };
+  const durVal = Number($('reelDurationSelect')?.value || b?.reelConfig?.durationSec || 12);
   return {
     style: activeStyle,
     prompt: $('reelCustomPrompt')?.value?.trim() || '',
+    durationSec: Number.isFinite(durVal) && durVal >= 6 ? durVal : 12,
     pace: $('reelPaceSelect')?.value || 'balanced',
-    audioMode: $('reelAudioSelect')?.value || 'music_sfx',
+    audioMode: $('reelAudioSelect')?.value || 'upbeat_pop',
     showCaptions: $('chkReelCaptions') ? Boolean($('chkReelCaptions').checked) : true,
     rotation: {
       enabled: Boolean(nextRot.enabled),
@@ -1363,11 +1461,19 @@ function renderReelCustomizer(b) {
       $('reelStyleActiveBadge').textContent = found ? found.name : 'Sincronizado con tus Flyers';
     }
   }
+  if ($('reelStyleSelect')) {
+    $('reelStyleSelect').innerHTML = reelStyleOptions.map((o) => `<option value="${escHtml(o.id)}" ${o.id === activeStyle ? 'selected' : ''}>${escHtml(o.name)} (${escHtml(o.badge || 'Reel')})</option>`).join('');
+    $('reelStyleSelect').value = activeStyle;
+  }
   if ($('reelCustomPrompt') && document.activeElement !== $('reelCustomPrompt')) {
     $('reelCustomPrompt').value = rc.prompt || '';
   }
+  if ($('reelDurationSelect')) $('reelDurationSelect').value = String(Math.round(Number(rc.durationSec || 12)));
   if ($('reelPaceSelect')) $('reelPaceSelect').value = rc.pace || 'balanced';
-  if ($('reelAudioSelect')) $('reelAudioSelect').value = rc.audioMode || 'music_sfx';
+  if ($('reelAudioSelect')) {
+    const mappedAudio = rc.audioMode === 'music_sfx' ? 'upbeat_pop' : (rc.audioMode === 'music_soft' ? 'lofi_chill' : (rc.audioMode || 'upbeat_pop'));
+    $('reelAudioSelect').value = mappedAudio;
+  }
   if ($('chkReelCaptions')) $('chkReelCaptions').checked = rc.showCaptions !== false;
 
   grid.innerHTML = reelStyleOptions.map((opt) => {
@@ -1534,8 +1640,36 @@ $('btnReelRotClear')?.addEventListener('click', () => {
 });
 
 $('btnSaveReelConfig')?.addEventListener('click', () => persistReelConfig(null, true));
-['reelPaceSelect', 'reelAudioSelect', 'chkReelCaptions'].forEach((id) => {
+$('reelStyleSelect')?.addEventListener('change', () => persistReelConfig($('reelStyleSelect').value, true));
+['reelDurationSelect', 'reelPaceSelect', 'reelAudioSelect', 'chkReelCaptions'].forEach((id) => {
   $(id)?.addEventListener('change', () => persistReelConfig(null, true));
+});
+
+let flyerStyleSavePromise = Promise.resolve();
+function persistFlyerStyleConfig() {
+  if (!activeBrandId) return Promise.resolve();
+  const cfg = {
+    logoVariant: $('flyerLogoVariant')?.value || 'auto',
+    logoScale: Number($('flyerLogoScale')?.value || 100) / 100,
+    fontScale: Number($('flyerFontScale')?.value || 100) / 100
+  };
+  if ($('flyerLogoScaleVal')) $('flyerLogoScaleVal').textContent = `${Math.round(cfg.logoScale * 100)}%`;
+  if ($('flyerFontScaleVal')) $('flyerFontScaleVal').textContent = `${Math.round(cfg.fontScale * 100)}%`;
+  const idx = brands.findIndex((x) => x.id === activeBrandId);
+  if (idx >= 0) brands[idx] = { ...brands[idx], flyerStyleConfig: cfg };
+  const req = api('/api/brands', {
+    method: 'POST',
+    body: JSON.stringify({ id: activeBrandId, flyerStyleConfig: cfg })
+  }).catch(() => {});
+  flyerStyleSavePromise = req;
+  return req;
+}
+['flyerLogoVariant', 'flyerLogoScale', 'flyerFontScale'].forEach((id) => {
+  $(id)?.addEventListener('input', () => {
+    if ($('flyerLogoScaleVal') && $('flyerLogoScale')) $('flyerLogoScaleVal').textContent = `${$('flyerLogoScale').value}%`;
+    if ($('flyerFontScaleVal') && $('flyerFontScale')) $('flyerFontScaleVal').textContent = `${$('flyerFontScale').value}%`;
+  });
+  $(id)?.addEventListener('change', persistFlyerStyleConfig);
 });
 $('reelCustomPrompt')?.addEventListener('input', updateLaunchSummary);
 document.querySelectorAll('[data-reel-preset]').forEach((btn) => {
@@ -1589,7 +1723,19 @@ async function refreshSessionAndBrands() {
   if ($('btnTopAccount')) $('btnTopAccount').textContent = me.isGuest ? 'Iniciar sesión' : currentUser.name.split(' ')[0];
   if ($('drawerUserName')) $('drawerUserName').textContent = me.isGuest ? 'Iniciar sesión' : currentUser.name;
   if ($('drawerUserEmail')) $('drawerUserEmail').textContent = me.isGuest ? 'Google, Apple o correo' : currentUser.email;
-  if ($('sidebarAvatar')) $('sidebarAvatar').textContent = me.isGuest ? 'T' : (currentUser.name || 'U').trim().charAt(0).toUpperCase();
+  const userAvatarSrc = (!me.isGuest && currentUser?.picture)
+    ? (/^https?:/i.test(currentUser.picture) ? currentUser.picture : `${API_BASE}${currentUser.picture}`)
+    : '';
+  if ($('sidebarAvatar')) {
+    if (userAvatarSrc) {
+      $('sidebarAvatar').innerHTML = `<img src="${escHtml(userAvatarSrc)}" alt="Avatar" style="width:100%;height:100%;border-radius:50%;object-fit:cover;" />`;
+    } else {
+      $('sidebarAvatar').textContent = me.isGuest ? 'T' : (currentUser.name || 'U').trim().charAt(0).toUpperCase();
+    }
+  }
+  if ($('accountAvatarImg')) {
+    $('accountAvatarImg').src = userAvatarSrc || `${API_BASE}/assets/trimix-symbol.png`;
+  }
 
   if (me.isGuest) {
     $('authUserBox').innerHTML = '';
@@ -1945,13 +2091,31 @@ $('btnUploadBrandPdf')?.addEventListener('click', async () => {
 $('mLogoFile')?.addEventListener('change', async () => {
   const f = $('mLogoFile')?.files?.[0];
   if (!f || !activeBrandId) return;
-  if ($('brandMsg')) $('brandMsg').textContent = 'Guardando logotipo en esta página...';
+  if ($('brandMsg')) $('brandMsg').textContent = 'Guardando logo Light (Día) en esta página...';
   try {
     const fd = new FormData();
     fd.append('logo', f);
-    await api(`/api/brands/${encodeURIComponent(activeBrandId)}/logo`, { method: 'POST', body: fd });
+    fd.append('variant', 'light');
+    await api(`/api/brands/${encodeURIComponent(activeBrandId)}/logo?variant=light`, { method: 'POST', body: fd });
     $('mLogoFile').value = '';
-    if ($('brandMsg')) $('brandMsg').textContent = 'Logotipo guardado permanentemente en esta página.';
+    if ($('brandMsg')) $('brandMsg').textContent = 'Logo Light (Día) guardado permanentemente en esta página.';
+    await refreshSessionAndBrands();
+  } catch (err) {
+    if ($('brandMsg')) $('brandMsg').textContent = err.message;
+  }
+});
+
+$('mLogoDarkFile')?.addEventListener('change', async () => {
+  const f = $('mLogoDarkFile')?.files?.[0];
+  if (!f || !activeBrandId) return;
+  if ($('brandMsg')) $('brandMsg').textContent = 'Guardando logo Dark (Noche) en esta página...';
+  try {
+    const fd = new FormData();
+    fd.append('logo', f);
+    fd.append('variant', 'dark');
+    await api(`/api/brands/${encodeURIComponent(activeBrandId)}/logo?variant=dark`, { method: 'POST', body: fd });
+    $('mLogoDarkFile').value = '';
+    if ($('brandMsg')) $('brandMsg').textContent = 'Logo Dark (Noche) guardado permanentemente en esta página.';
     await refreshSessionAndBrands();
   } catch (err) {
     if ($('brandMsg')) $('brandMsg').textContent = err.message;
@@ -1961,11 +2125,38 @@ $('mLogoFile')?.addEventListener('change', async () => {
 $('btnResetLogo')?.addEventListener('click', async () => {
   if (!activeBrandId) return;
   try {
-    await api(`/api/brands/${encodeURIComponent(activeBrandId)}/logo`, { method: 'DELETE' });
-    if ($('brandMsg')) $('brandMsg').textContent = 'Logo restaurado en esta página.';
+    await api(`/api/brands/${encodeURIComponent(activeBrandId)}/logo?variant=light`, { method: 'DELETE' });
+    if ($('brandMsg')) $('brandMsg').textContent = 'Logo Light quitado de esta página.';
     await refreshSessionAndBrands();
   } catch (err) {
     if ($('brandMsg')) $('brandMsg').textContent = err.message;
+  }
+});
+
+$('btnResetLogoDark')?.addEventListener('click', async () => {
+  if (!activeBrandId) return;
+  try {
+    await api(`/api/brands/${encodeURIComponent(activeBrandId)}/logo?variant=dark`, { method: 'DELETE' });
+    if ($('brandMsg')) $('brandMsg').textContent = 'Logo Dark quitado de esta página.';
+    await refreshSessionAndBrands();
+  } catch (err) {
+    if ($('brandMsg')) $('brandMsg').textContent = err.message;
+  }
+});
+
+$('userAvatarFile')?.addEventListener('change', async () => {
+  const f = $('userAvatarFile')?.files?.[0];
+  if (!f) return;
+  if ($('authMsg')) $('authMsg').textContent = 'Subiendo foto de perfil...';
+  try {
+    const fd = new FormData();
+    fd.append('avatar', f);
+    await api('/api/auth/avatar', { method: 'POST', body: fd });
+    $('userAvatarFile').value = '';
+    if ($('authMsg')) $('authMsg').textContent = 'Foto de perfil actualizada.';
+    await refreshSessionAndBrands();
+  } catch (err) {
+    if ($('authMsg')) $('authMsg').textContent = err.message;
   }
 });
 
@@ -1989,7 +2180,17 @@ $('btnCreateCustomTpl')?.addEventListener('click', async () => {
     return;
   }
   $('btnCreateCustomTpl').disabled = true;
-  $('customTplMsg').textContent = 'Convirtiendo tu diseño al motor profesional Trimix (paleta real, composición y miniatura HD)...';
+  let remSec = 18;
+  const renderWait = () => {
+    if ($('customTplMsg')) {
+      $('customTplMsg').textContent = `Analizando tu diseño y convirtiéndolo 1-a-1 a plantilla editable... espera aprox. ${remSec}s`;
+    }
+  };
+  renderWait();
+  const waitTimer = setInterval(() => {
+    remSec = Math.max(2, remSec - 1);
+    renderWait();
+  }, 1000);
   try {
     const fd = new FormData();
     fd.append('image', file);
@@ -2002,10 +2203,11 @@ $('btnCreateCustomTpl')?.addEventListener('click', async () => {
     renderMyTemplatesGallery({ scrollToActive: true });
     if ($('customTplName')) $('customTplName').value = '';
     if ($('customTplFile')) $('customTplFile').value = '';
-    $('customTplMsg').textContent = `"${res.template.name}" convertido al motor Pro y listo para usar en esta página.`;
+    $('customTplMsg').textContent = `"${res.template.name}" convertido 1-a-1 y guardado en Mis Plantillas para esta página.`;
   } catch (err) {
     $('customTplMsg').textContent = err.message;
   } finally {
+    clearInterval(waitTimer);
     $('btnCreateCustomTpl').disabled = false;
   }
 });
@@ -2267,22 +2469,25 @@ $('btnAnalyze')?.addEventListener('click', async () => {
   $('btnAnalyze').disabled = true;
   try {
     await persistAnalysisSourceOptions();
-    // 1) Si el usuario marcó PDF y seleccionó un archivo nuevo en el selector, subirlo y analizarlo primero para ESTA página
-    const pendingPdf = usePdf ? $('brandPdfFile')?.files?.[0] : null;
+    // 1) Si el usuario marcó PDF y seleccionó uno o varios archivos nuevos, subirlos y analizarlos primero para ESTA página
+    const pendingPdfs = usePdf ? [...($('brandPdfFile')?.files || [])] : [];
     let pdfSummaryNote = '';
-    if (pendingPdf) {
-      $('analyzeResult').textContent = 'Subiendo y analizando tu PDF con IA para esta página...';
-      const fd = new FormData();
-      fd.append('pdf', pendingPdf);
-      const pdfRes = await api(`/api/brands/${encodeURIComponent(activeBrandId)}/pdf`, { method: 'POST', body: fd });
+    if (pendingPdfs.length) {
+      for (let i = 0; i < pendingPdfs.length; i++) {
+        const pf = pendingPdfs[i];
+        $('analyzeResult').textContent = `Analizando PDF ${i + 1}/${pendingPdfs.length} ("${pf.name}")...`;
+        const fd = new FormData();
+        fd.append('pdf', pf);
+        const pdfRes = await api(`/api/brands/${encodeURIComponent(activeBrandId)}/pdf`, { method: 'POST', body: fd });
+        pdfSummaryNote = `PDF "${pdfRes.doc.fileName}" guardado (${pdfRes.doc.productsCount} productos)`;
+      }
       if ($('brandPdfFile')) $('brandPdfFile').value = '';
-      pdfSummaryNote = `PDF "${pdfRes.doc.fileName}" guardado (${pdfRes.doc.productsCount} productos)`;
-      if ($('brandPdfMsg')) $('brandPdfMsg').textContent = `${pdfSummaryNote} exclusivamente en esta página.`;
+      if ($('brandPdfMsg')) $('brandPdfMsg').textContent = `${pendingPdfs.length} PDF(s) guardados exclusivamente en esta página.`;
     }
 
-    // 2) Si marcó analizar su página (o quiere consolidar con los PDFs guardados), ejecutar el analizador IA
+    // 2) Si marcó analizar su página (o tiene PDFs guardados), ejecutar el analizador consolidado
     const activeB = getActiveBrandObj();
-    const hasSavedPdfs = Boolean(pendingPdf || (Array.isArray(activeB?.businessDocs) && activeB.businessDocs.length));
+    const hasSavedPdfs = Boolean(pendingPdfs.length || (Array.isArray(activeB?.businessDocs) && activeB.businessDocs.length));
     if (useWeb || hasSavedPdfs) {
       $('analyzeResult').textContent = useWeb
         ? 'Analizando tu página y consolidando tus productos con IA...'

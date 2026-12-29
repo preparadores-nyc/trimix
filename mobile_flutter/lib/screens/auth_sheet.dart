@@ -1,3 +1,5 @@
+import 'dart:math';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
@@ -43,6 +45,32 @@ class _AuthAccountSheetState extends State<AuthAccountSheet> {
     super.dispose();
   }
 
+  Future<void> _signInGoogleViaBrowserFallback() async {
+    final rng = Random.secure();
+    final nonce = List.generate(24, (_) => rng.nextInt(36).toRadixString(36)).join();
+    final authUrl = Uri.parse('$kTrimixApiBase/mobile-google-auth?session=$nonce');
+    if (mounted) {
+      setState(() => _msg = 'Abriendo Google en el navegador... Al confirmar volverás automáticamente.');
+    }
+    await launchUrl(authUrl, mode: LaunchMode.externalApplication);
+    for (int i = 0; i < 80; i++) {
+      await Future.delayed(const Duration(milliseconds: 1800));
+      if (!mounted) return;
+      try {
+        final poll = await widget.api.pollMobileGoogleSession(nonce);
+        if (poll['ready'] == true && (poll['token'] ?? '').toString().isNotEmpty) {
+          await widget.api.setToken(poll['token'].toString());
+          await widget.onAuthChanged();
+          if (mounted) Navigator.pop(context);
+          return;
+        }
+      } catch (_) {}
+    }
+    if (mounted) {
+      setState(() => _msg = 'Tiempo agotado esperando confirmación de Google. Intenta nuevamente.');
+    }
+  }
+
   Future<void> _signInGoogle() async {
     setState(() {
       _busy = true;
@@ -50,6 +78,30 @@ class _AuthAccountSheetState extends State<AuthAccountSheet> {
     });
     try {
       final isIos = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+      final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      if (isAndroid) {
+        // Intentar Google Sign-In nativo primero; si el APK usa firma debug/efímera (ApiException: 10),
+        // abrir automáticamente el flujo oficial en Chrome con retorno automático a Trimix.
+        try {
+          final gs = GoogleSignIn(
+            scopes: const ['email', 'profile'],
+            serverClientId: kTrimixWebGoogleClientId,
+          );
+          final acc = await gs.signIn();
+          if (acc == null) {
+            setState(() => _msg = 'Inicio de sesión cancelado.');
+            return;
+          }
+          final auth = await acc.authentication;
+          await widget.api.authGoogle(idToken: auth.idToken, accessToken: auth.accessToken);
+          await widget.onAuthChanged();
+          if (mounted) Navigator.pop(context);
+          return;
+        } catch (_) {
+          await _signInGoogleViaBrowserFallback();
+          return;
+        }
+      }
       final gs = GoogleSignIn(
         scopes: const ['email', 'profile'],
         clientId: kIsWeb
@@ -68,6 +120,24 @@ class _AuthAccountSheetState extends State<AuthAccountSheet> {
       if (mounted) Navigator.pop(context);
     } catch (e) {
       setState(() => _msg = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _pickAndUploadAvatar() async {
+    final res = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+    if (res == null || res.files.isEmpty || res.files.first.bytes == null) return;
+    setState(() {
+      _busy = true;
+      _msg = 'Subiendo foto de perfil...';
+    });
+    try {
+      await widget.api.uploadAvatar(bytes: res.files.first.bytes!, fileName: res.files.first.name);
+      await widget.onAuthChanged();
+      if (mounted) setState(() => _msg = 'Foto de perfil actualizada.');
+    } catch (e) {
+      if (mounted) setState(() => _msg = e.toString());
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -182,14 +252,23 @@ class _AuthAccountSheetState extends State<AuthAccountSheet> {
             if (!widget.isGuest) ...[
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: CircleAvatar(
-                  backgroundColor: TrimixColors.pink,
-                  child: Text(
-                    ((widget.user?['name'] ?? 'U').toString().isNotEmpty
-                            ? (widget.user?['name'] ?? 'U').toString()[0]
-                            : 'U')
-                        .toUpperCase(),
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                leading: GestureDetector(
+                  onTap: _busy ? null : _pickAndUploadAvatar,
+                  child: CircleAvatar(
+                    radius: 24,
+                    backgroundColor: TrimixColors.pink,
+                    backgroundImage: (widget.user?['picture'] ?? '').toString().isNotEmpty
+                        ? NetworkImage(widget.api.resolveUrl((widget.user?['picture'] ?? '').toString()))
+                        : null,
+                    child: (widget.user?['picture'] ?? '').toString().isEmpty
+                        ? Text(
+                            ((widget.user?['name'] ?? 'U').toString().isNotEmpty
+                                    ? (widget.user?['name'] ?? 'U').toString()[0]
+                                    : 'U')
+                                .toUpperCase(),
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                          )
+                        : null,
                   ),
                 ),
                 title: Text((widget.user?['name'] ?? 'Usuario').toString(), style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -199,6 +278,14 @@ class _AuthAccountSheetState extends State<AuthAccountSheet> {
                       ? 'Admin Ilimitado'
                       : (widget.plan?['name'] ?? 'Activo').toString(),
                   color: TrimixColors.ok,
+                ),
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _busy ? null : _pickAndUploadAvatar,
+                  icon: const Icon(CupertinoIcons.camera, size: 16),
+                  label: const Text('Cambiar foto de perfil'),
                 ),
               ),
               const SizedBox(height: 14),

@@ -16,7 +16,7 @@ const TEMPLATE_CATEGORIES = [
   { id: 'eventos-impacto', name: 'Eventos & Impacto', desc: 'Tipografía 3D metálica, acid lime, banderas y alto contraste.' },
   { id: 'saas-comercial', name: 'SaaS & Comercial', desc: 'Fintech, dashboards B2B, mockups iPhone, comparativas y conversión.' },
   { id: 'social-creativo', name: 'Editorial & Ilustración', desc: 'Ilustración editorial, pasos visuales y piezas limpias de alto CTR.' },
-  { id: 'mis-templates', name: 'Mis Templates', desc: 'Tus propios estilos personalizados subidos a Trimix.' }
+  { id: 'mis-templates', name: 'Mis Plantillas', desc: 'Tus propias plantillas personalizadas convertidas 1-a-1 en Trimix.' }
 ];
 
 const TEMPLATES = [

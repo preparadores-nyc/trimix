@@ -714,24 +714,12 @@ async function publishMetaViaOfficialOAuth({ brandId, manifest, publicBaseUrl, t
       igStories += 1;
     }
 
-    let igMediaId = null;
-    if (manifest.feedReel?.fileName && fs.existsSync(manifest.feedReel.path)) {
-      log('Publicando Video Reel MP4 en Instagram (OAuth oficial)...');
-      igMediaId = await publishInstagramMediaItem({
-        oIg,
-        params: {
-          media_type: 'REELS',
-          video_url: `${base}/api/batches/${manifest.batchId}/${manifest.feedReel.fileName}`,
-          caption: (manifest.caption || '').slice(0, 2200),
-          share_to_feed: true
-        },
-        log
-      });
-      feedPublished = true;
-      feedType = 'reel_video';
-    } else if (manifest.feedFlyer?.fileName) {
-      log('Publicando Flyer 4:5 en Feed Instagram (OAuth oficial)...');
-      igMediaId = await publishInstagramMediaItem({
+    let igPostId = null;
+    let igReelId = null;
+    // Publicar AMBOS en Instagram: 1 Post Cuadrado (1080x1080) + 1 Video Reel (1080x1920)
+    if (manifest.feedFlyer?.fileName && fs.existsSync(manifest.feedFlyer.path)) {
+      log('Publicando Post Cuadrado 1:1 en Feed Instagram (OAuth oficial)...');
+      igPostId = await publishInstagramMediaItem({
         oIg,
         params: {
           image_url: `${base}/api/batches/${manifest.batchId}/${manifest.feedFlyer.fileName}`,
@@ -742,7 +730,28 @@ async function publishMetaViaOfficialOAuth({ brandId, manifest, publicBaseUrl, t
       feedPublished = true;
       feedType = 'feed_photo';
     }
-    details.instagram = { username: oIg.username || oIg.igUserId, storiesPublished: igStories, mediaId: igMediaId };
+    if (manifest.feedReel?.fileName && fs.existsSync(manifest.feedReel.path)) {
+      log('Publicando Video Reel MP4 en Instagram (OAuth oficial)...');
+      igReelId = await publishInstagramMediaItem({
+        oIg,
+        params: {
+          media_type: 'REELS',
+          video_url: `${base}/api/batches/${manifest.batchId}/${manifest.feedReel.fileName}`,
+          caption: (manifest.caption || '').slice(0, 2200),
+          share_to_feed: true
+        },
+        log
+      });
+      feedPublished = true;
+      feedType = igPostId ? 'square_post_and_reel' : 'reel_video';
+    }
+    details.instagram = {
+      username: oIg.username || oIg.igUserId,
+      storiesPublished: igStories,
+      postId: igPostId,
+      reelId: igReelId,
+      mediaId: igReelId || igPostId
+    };
   }
 
   if (targets.includes('facebook') && oFb?.pageId && oFb?.pageAccessToken) {
@@ -782,27 +791,10 @@ async function publishMetaViaOfficialOAuth({ brandId, manifest, publicBaseUrl, t
     }
 
     let fbPostId = null;
-    if (manifest.feedReel?.fileName && fs.existsSync(manifest.feedReel.path)) {
-      log('Publicando Video Reel MP4 en Página Facebook (OAuth oficial)...');
-      const vRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(pageId)}/videos`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          file_url: `${base}/api/batches/${manifest.batchId}/${manifest.feedReel.fileName}`,
-          description: (manifest.caption || '').slice(0, 2200),
-          published: true,
-          access_token: pTok
-        })
-      });
-      if (!vRes.ok || !vRes.data?.id) {
-        throw new Error(vRes.data?.error?.message || 'Error publicando video en Página Facebook.');
-      }
-      fbPostId = vRes.data.id;
-      feedPublished = true;
-      feedType = 'reel_video';
-      log(`Video publicado en Página Facebook (ID: ${fbPostId}).`);
-    } else if (manifest.feedFlyer?.fileName) {
-      log('Publicando Flyer 4:5 en Página Facebook (OAuth oficial)...');
+    let fbReelId = null;
+    // Publicar AMBOS en Página Facebook: 1 Post Cuadrado (1080x1080) + 1 Video Reel (1080x1920)
+    if (manifest.feedFlyer?.fileName && fs.existsSync(manifest.feedFlyer.path)) {
+      log('Publicando Post Cuadrado 1:1 en Página Facebook (OAuth oficial)...');
       const pRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(pageId)}/photos`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -819,9 +811,29 @@ async function publishMetaViaOfficialOAuth({ brandId, manifest, publicBaseUrl, t
       fbPostId = pRes.data.post_id || pRes.data.id;
       feedPublished = true;
       feedType = feedType || 'feed_photo';
-      log(`Foto publicada en Página Facebook (ID: ${fbPostId}).`);
+      log(`Post cuadrado publicado en Página Facebook (ID: ${fbPostId}).`);
     }
-    details.facebook = { pageId, pageName: oFb.pageName, storiesPublished: fbStories, storyError: fbStoryError, postId: fbPostId };
+    if (manifest.feedReel?.fileName && fs.existsSync(manifest.feedReel.path)) {
+      log('Publicando Video Reel MP4 en Página Facebook (OAuth oficial)...');
+      const vRes = await fetchJson(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(pageId)}/videos`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          file_url: `${base}/api/batches/${manifest.batchId}/${manifest.feedReel.fileName}`,
+          description: (manifest.caption || '').slice(0, 2200),
+          published: true,
+          access_token: pTok
+        })
+      });
+      if (!vRes.ok || !vRes.data?.id) {
+        throw new Error(vRes.data?.error?.message || 'Error publicando video en Página Facebook.');
+      }
+      fbReelId = vRes.data.id;
+      feedPublished = true;
+      feedType = fbPostId ? 'square_post_and_reel' : 'reel_video';
+      log(`Video Reel publicado en Página Facebook (ID: ${fbReelId}).`);
+    }
+    details.facebook = { pageId, pageName: oFb.pageName, storiesPublished: fbStories, storyError: fbStoryError, postId: fbPostId, reelId: fbReelId };
   }
 
   return { ok: true, oauth: true, storiesPublished, feedPublished, feedType, details };

@@ -356,19 +356,24 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
               child: CircleAvatar(
                 radius: 17,
                 backgroundColor: _isGuest ? TrimixColors.tint : TrimixColors.pink,
-                child: Text(
-                  _isGuest
-                      ? '?'
-                      : ((_user?['name'] ?? 'U').toString().isNotEmpty
-                              ? (_user?['name'] ?? 'U').toString()[0]
-                              : 'U')
-                          .toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: _isGuest ? TrimixColors.ink : Colors.white,
-                  ),
-                ),
+                backgroundImage: (!_isGuest && (_user?['picture'] ?? '').toString().isNotEmpty)
+                    ? NetworkImage(_api.resolveUrl((_user?['picture'] ?? '').toString()))
+                    : null,
+                child: (_isGuest || (_user?['picture'] ?? '').toString().isEmpty)
+                    ? Text(
+                        _isGuest
+                            ? '?'
+                            : ((_user?['name'] ?? 'U').toString().isNotEmpty
+                                    ? (_user?['name'] ?? 'U').toString()[0]
+                                    : 'U')
+                                .toUpperCase(),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: _isGuest ? TrimixColors.ink : Colors.white,
+                        ),
+                      )
+                    : null,
               ),
             ),
           ),

@@ -1717,6 +1717,32 @@ input:focus, select:focus, textarea:focus {
   border-color: #7c3aed;
   background: rgba(124, 58, 237, 0.07);
 }
+.dual-logo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+}
+.flyer-customizer-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: var(--surface-tint);
+  margin: 14px 0 18px;
+  align-items: center;
+}
+.flyer-customizer-bar input[type="range"] {
+  width: 100%;
+  accent-color: var(--pink);
+  cursor: pointer;
+}
+.cal-day-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  justify-content: flex-end;
+}
 .my-tpl-thumb {
   position: relative;
   aspect-ratio: 4 / 5;

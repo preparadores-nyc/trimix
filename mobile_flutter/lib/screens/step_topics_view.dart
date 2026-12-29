@@ -146,6 +146,87 @@ class _StepTopicsViewState extends State<StepTopicsView> {
     }
   }
 
+  Future<void> _deleteProductById(String prodId, {int fallbackIndex = -1}) async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    final next = List<Map<String, dynamic>>.from(_orderedProducts);
+    int idx = next.indexWhere((e) => (e['id'] ?? '').toString() == prodId && prodId.isNotEmpty);
+    if (idx < 0) idx = fallbackIndex;
+    if (idx < 0 || idx >= next.length) return;
+    next.removeAt(idx);
+    setState(() {
+      _orderedProducts = next;
+      _savingOrder = true;
+      _msg = 'Eliminando producto del orden diario y calendario...';
+    });
+    try {
+      await widget.api.saveProductOrder(b['id'].toString(), products: next);
+      _productsSignature = next.map((e) => '${e['id'] ?? ''}:${e['name'] ?? ''}').join('|');
+      await widget.onRefresh();
+      if (mounted) setState(() => _msg = 'Producto eliminado del orden diario y calendario.');
+    } catch (e) {
+      if (mounted) setState(() => _msg = e.toString());
+    } finally {
+      if (mounted) setState(() => _savingOrder = false);
+    }
+  }
+
+  Future<void> _editProductDialog(Map<String, dynamic> prod) async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    final nameCtrl = TextEditingController(text: (prod['name'] ?? '').toString());
+    final priceCtrl = TextEditingController(text: (prod['price'] ?? '').toString());
+    final descCtrl = TextEditingController(text: (prod['description'] ?? prod['summary'] ?? '').toString());
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Editar producto o tema'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Nombre')),
+              const SizedBox(height: 10),
+              TextField(controller: priceCtrl, decoration: const InputDecoration(labelText: 'Precio (opcional)')),
+              const SizedBox(height: 10),
+              TextField(controller: descCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Descripción')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
+        ],
+      ),
+    );
+    if (ok != true || nameCtrl.text.trim().isEmpty) return;
+    final pid = (prod['id'] ?? '').toString();
+    final next = List<Map<String, dynamic>>.from(_orderedProducts);
+    final idx = next.indexWhere((e) => (e['id'] ?? '').toString() == pid);
+    if (idx < 0) return;
+    next[idx] = {
+      ...next[idx],
+      'name': nameCtrl.text.trim(),
+      'price': priceCtrl.text.trim(),
+      'description': descCtrl.text.trim(),
+      'summary': descCtrl.text.trim(),
+    };
+    setState(() {
+      _orderedProducts = next;
+      _savingOrder = true;
+    });
+    try {
+      await widget.api.saveProductOrder(b['id'].toString(), products: next);
+      _productsSignature = next.map((e) => '${e['id'] ?? ''}:${e['name'] ?? ''}').join('|');
+      await widget.onRefresh();
+      if (mounted) setState(() => _msg = 'Producto actualizado en el calendario.');
+    } catch (e) {
+      if (mounted) setState(() => _msg = e.toString());
+    } finally {
+      if (mounted) setState(() => _savingOrder = false);
+    }
+  }
+
   Future<void> _saveStrategy() async {
     final b = widget.activeBrand;
     if (b == null) return;
@@ -290,6 +371,26 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 11, color: TrimixColors.muted),
                           ),
+                        if (prod != null)
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              InkWell(
+                                onTap: () => _editProductDialog(prod),
+                                child: const Padding(
+                                  padding: EdgeInsets.all(4),
+                                  child: Icon(Icons.edit_outlined, size: 16, color: TrimixColors.inkSoft),
+                                ),
+                              ),
+                              InkWell(
+                                onTap: () => _deleteProductById((prod['id'] ?? '').toString()),
+                                child: const Padding(
+                                  padding: EdgeInsets.all(4),
+                                  child: Icon(CupertinoIcons.trash, size: 15, color: TrimixColors.danger),
+                                ),
+                              ),
+                            ],
+                          ),
                       ],
                     ),
                   );
@@ -419,12 +520,31 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                                 'Día ${i + 1}',
                                 style: const TextStyle(fontSize: 12, color: TrimixColors.muted),
                               ),
-                        trailing: ReorderableDragStartListener(
-                          index: i,
-                          child: const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-                            child: Icon(Icons.drag_handle_rounded, size: 20, color: TrimixColors.muted),
-                          ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: 'Editar',
+                              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                              padding: EdgeInsets.zero,
+                              icon: const Icon(Icons.edit_outlined, size: 18, color: TrimixColors.inkSoft),
+                              onPressed: () => _editProductDialog(p),
+                            ),
+                            IconButton(
+                              tooltip: 'Eliminar',
+                              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                              padding: EdgeInsets.zero,
+                              icon: const Icon(CupertinoIcons.trash, size: 17, color: TrimixColors.danger),
+                              onPressed: () => _deleteProductById((p['id'] ?? '').toString(), fallbackIndex: i),
+                            ),
+                            ReorderableDragStartListener(
+                              index: i,
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                                child: Icon(Icons.drag_handle_rounded, size: 20, color: TrimixColors.muted),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),

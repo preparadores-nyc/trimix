@@ -238,8 +238,97 @@ async function analyzeCustomTemplateImage(imagePath) {
 }
 
 /**
- * Renderiza una miniatura convertida HD (540x675 Feed 4:5) de la plantilla del cliente
- * usando exactamente el mismo motor HTML Pro que las 22 plantillas integradas.
+ * Genera un blueprint HTML+CSS+SVG 1-a-1 fiel a la imagen subida usando IA Visión (Gemini o OpenAI)
+ * cuando hay clave configurada. Usa placeholders seguros ({{BRAND_MARK}}, {{HEADLINE}}, {{ACCENT}},
+ * {{PRICE}}, {{DETAIL}}, {{POINTS}}, {{CTA}}, {{WEBSITE}}, {{WHATSAPP}}) sin usar jamás la foto como fondo.
+ */
+async function synthesizeCustomTemplateBlueprint(imagePath) {
+  if (!imagePath || !fs.existsSync(imagePath)) return null;
+  const geminiKey = String(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+  const openaiKey = String(process.env.OPENAI_API_KEY || '').trim();
+  if (!geminiKey && !openaiKey) return null;
+
+  const ext = path.extname(imagePath).toLowerCase();
+  const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+  const b64 = fs.readFileSync(imagePath).toString('base64');
+
+  const prompt = `Eres un diseñador front-end experto en recrear flyers publicitarios 1-a-1 en HTML + CSS + SVG puro.
+Analiza la imagen adjunta y devuelve SOLO un JSON válido (sin markdown) con esta estructura:
+{
+  "styles": "CSS completo para .canvas y sus elementos internos reproduciendo exactamente colores, degradados, formas geométricas/tarjetas/bordes, tipografía, sombras, pill CTA y composición de la imagen",
+  "body": "HTML+SVG limpio que replica 1-a-1 la estructura visual de la imagen usando EXACTAMENTE estos marcadores de posición: {{BRAND_MARK}}, {{TAG}}, {{HEADLINE}}, {{ACCENT}}, {{PRICE}}, {{DETAIL}}, {{POINTS}}, {{CTA}}, {{WEBSITE}}, {{WHATSAPP}}"
+}
+Reglas estrictas:
+1. PROHIBIDO usar <img> de la foto original o background-image url() externos. Todo gráfico/forma/tarjeta/brillo debe ser CSS o SVG puro.
+2. PROHIBIDO incluir <script>, onerror, onclick o JavaScript.
+3. Los gráficos decorativos deben quedar DETRÁS del texto (z-index: 1 o 2) y el contenido de texto en z-index: 6.
+4. Incluye {{HEADLINE}}, {{ACCENT}}, {{DETAIL}}, {{POINTS}} y {{BRAND_MARK}} siempre visibles y legibles sin texto cortado.
+5. Debe adaptarse automáticamente tanto a 1080x1920 como a 1080x1080 usando flexbox/grid con padding cómodo.`;
+
+  try {
+    let parsed = null;
+    if (geminiKey) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`;
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(22000),
+        body: JSON.stringify({
+          contents: [{
+            role: 'user',
+            parts: [
+              { text: prompt },
+              { inline_data: { mime_type: mime, data: b64 } }
+            ]
+          }],
+          generationConfig: { temperature: 0.35, responseMimeType: 'application/json' }
+        })
+      });
+      if (resp.ok) {
+        const json = await resp.json();
+        const raw = json?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        parsed = JSON.parse(raw.replace(/^```json\s*/i, '').replace(/```$/i, '').trim());
+      }
+    } else if (openaiKey) {
+      const resp = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${openaiKey}` },
+        signal: AbortSignal.timeout(22000),
+        body: JSON.stringify({
+          model: 'gpt-4o-mini',
+          temperature: 0.35,
+          response_format: { type: 'json_object' },
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'text', text: prompt },
+              { type: 'image_url', image_url: { url: `data:${mime};base64,${b64}` } }
+            ]
+          }]
+        })
+      });
+      if (resp.ok) {
+        const json = await resp.json();
+        parsed = JSON.parse(json?.choices?.[0]?.message?.content || '{}');
+      }
+    }
+
+    if (parsed && typeof parsed.styles === 'string' && typeof parsed.body === 'string') {
+      const cleanStyles = parsed.styles.replace(/<\/?script[^>]*>/gi, '').replace(/url\s*\(\s*['"]?https?:/gi, 'none(/*');
+      const cleanBody = parsed.body
+        .replace(/<script[\s\S]*?<\/script>/gi, '')
+        .replace(/\son[a-z]+\s*=\s*['"][^'"]*['"]/gi, '');
+      if (cleanBody.includes('{{HEADLINE}}') && cleanBody.length > 80 && cleanStyles.length > 60) {
+        return { styles: cleanStyles, body: cleanBody, engine: geminiKey ? 'vision_1to1' : 'vision_1to1' };
+      }
+    }
+  } catch {}
+  return null;
+}
+
+/**
+ * Renderiza una miniatura convertida HD (1080x1080 cuadrado) de la plantilla del cliente
+ * usando exactamente el mismo motor HTML Pro que las 41 plantillas integradas.
  */
 async function renderConvertedCustomThumbnail(tpl, outThumbPath) {
   if (!tpl || !outThumbPath) return false;
@@ -285,7 +374,7 @@ async function renderConvertedCustomThumbnail(tpl, outThumbPath) {
       executablePath: detectChromiumExecutable(),
       args: ['--no-sandbox', '--disable-setuid-sandbox']
     });
-    const page = await browser.newPage({ viewport: { width: 1080, height: 1350 } });
+    const page = await browser.newPage({ viewport: { width: 1080, height: 1080 } });
     await page.setContent(html, { waitUntil: 'networkidle', timeout: 15000 }).catch(async () => {
       await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 15000 });
     });
@@ -301,6 +390,7 @@ async function renderConvertedCustomThumbnail(tpl, outThumbPath) {
 
 module.exports = {
   analyzeCustomTemplateImage,
+  synthesizeCustomTemplateBlueprint,
   renderConvertedCustomThumbnail,
   hexToRgb
 };

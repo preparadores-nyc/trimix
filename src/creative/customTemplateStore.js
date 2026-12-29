@@ -17,7 +17,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { DATA_DIR } = require('../vault/cryptoVault');
 const { analyzeReferenceFlyerWithGemini } = require('./nanoBananaEngine');
-const { analyzeCustomTemplateImage, renderConvertedCustomThumbnail } = require('./customTemplateAnalyzer');
+const { analyzeCustomTemplateImage, synthesizeCustomTemplateBlueprint, renderConvertedCustomThumbnail } = require('./customTemplateAnalyzer');
 
 const CUSTOM_TPL_FILE = path.join(DATA_DIR, 'trimix-custom-templates.json');
 const CUSTOM_IMG_DIR = path.join(DATA_DIR, 'custom-templates');
@@ -65,6 +65,17 @@ function getCustomTemplateById(id, ownerId = null) {
   return found;
 }
 
+function renameCustomTemplate(id, ownerId = 'guest', newName = '') {
+  const cleanName = String(newName || '').trim().slice(0, 48);
+  if (!cleanName) throw new Error('Escribe un nombre válido para tu plantilla.');
+  const all = readAllCustomTemplates();
+  const idx = all.findIndex((t) => t.id === id && (t.ownerId || 'guest') === ownerId);
+  if (idx < 0) return null;
+  all[idx] = { ...all[idx], name: cleanName, updatedAt: new Date().toISOString() };
+  writeAllCustomTemplates(all);
+  return all[idx];
+}
+
 function deleteCustomTemplate(id, ownerId = 'guest') {
   const all = readAllCustomTemplates();
   const target = all.find((t) => t.id === id && (t.ownerId || 'guest') === ownerId);
@@ -90,10 +101,11 @@ async function createCustomTemplateFromImage({ ownerId = 'guest', brandId = '', 
   const id = `custom_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
   const cleanName = String(name || 'Mi Estilo de Flyer').trim().slice(0, 48) || 'Mi Estilo de Flyer';
 
-  // 1) Análisis visual real 100% gratis (extrae paleta real, luminancia claro/oscuro y arquetipo 3D/glass/editorial)
-  const [visualDna, aiStyleGuide] = await Promise.all([
+  // 1) Análisis visual real + conversión 1-a-1 (paleta exacta, polaridad, composición y blueprint HTML editable)
+  const [visualDna, aiStyleGuide, customHtmlBlueprint] = await Promise.all([
     analyzeCustomTemplateImage(imagePath).catch(() => null),
-    analyzeReferenceFlyerWithGemini(imagePath).catch(() => null)
+    analyzeReferenceFlyerWithGemini(imagePath).catch(() => null),
+    synthesizeCustomTemplateBlueprint(imagePath).catch(() => null)
   ]);
 
   const dna = visualDna || {
@@ -130,13 +142,14 @@ async function createCustomTemplateFromImage({ ownerId = 'guest', brandId = '', 
     layoutStyle: dna.layoutStyle || '3d_glow_stage',
     fontStyle: dna.fontStyle || 'unbounded',
     glassCard: dna.glassCard !== false,
-    badge: 'MI TEMPLATE PRO',
+    badge: 'MI PLANTILLA PRO',
     tagline,
     dark: dna.dark !== false,
     referenceImageFile: fileName,
     referenceImagePath: imagePath,
     referenceImageUrl: `/api/custom-templates/image/${encodeURIComponent(fileName)}`,
     aiStyleGuide: aiStyleGuide || null,
+    customHtmlBlueprint: customHtmlBlueprint || null,
     colors: dna.colors,
     createdAt: new Date().toISOString()
   };
@@ -161,6 +174,7 @@ module.exports = {
   CUSTOM_IMG_DIR,
   listCustomTemplates,
   getCustomTemplateById,
+  renameCustomTemplate,
   deleteCustomTemplate,
   createCustomTemplateFromImage
 };

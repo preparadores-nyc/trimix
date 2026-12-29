@@ -305,6 +305,15 @@ function deleteUserAccount(userId) {
   return true;
 }
 
+function updateUserAvatar(userId, pictureUrl) {
+  const db = readStoreFile();
+  const idx = db.users.findIndex((u) => u.id === userId);
+  if (idx < 0) throw new Error('Usuario no encontrado');
+  db.users[idx].picture = String(pictureUrl || '').trim();
+  writeStoreFile(db);
+  return sanitizeUser(db.users[idx]);
+}
+
 function incrementUserUsage(userId) {
   const db = readStoreFile();
   const idx = db.users.findIndex((u) => u.id === userId);
@@ -334,5 +343,6 @@ module.exports = {
   updateSubscriptionStatusFromMp,
   getUserOrders,
   deleteUserAccount,
+  updateUserAvatar,
   incrementUserUsage
 };

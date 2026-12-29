@@ -65,6 +65,7 @@ const {
 const {
   CUSTOM_IMG_DIR,
   createCustomTemplateFromImage,
+  renameCustomTemplate,
   deleteCustomTemplate
 } = require('./creative/customTemplateStore');
 const { submitTwoFactorCode } = require('./rpa/socialPublisher');
@@ -75,9 +76,11 @@ app.set('trust proxy', 1);
 
 const PORT = Number(process.env.PORT || 3600);
 const LOGOS_DIR = path.join(DATA_DIR, 'logos');
+const AVATARS_DIR = path.join(DATA_DIR, 'avatars');
 const BRAND_PDFS_DIR = path.join(DATA_DIR, 'brand-pdfs');
 const DOCS_DIR = path.join(__dirname, '..', 'docs');
 fs.mkdirSync(LOGOS_DIR, { recursive: true });
+fs.mkdirSync(AVATARS_DIR, { recursive: true });
 fs.mkdirSync(BRAND_PDFS_DIR, { recursive: true });
 
 const MP_ACCESS_TOKEN = String(process.env.MP_ACCESS_TOKEN || '').trim();
@@ -98,13 +101,13 @@ function readMobileAppVersion() {
       if (m) return m[1].trim();
     }
   } catch {}
-  return '3.3.0';
+  return '3.4.0';
 }
 const MOBILE_APP_VERSION = readMobileAppVersion();
 
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
@@ -143,6 +146,19 @@ const uploadLogo = multer({
       const ext = path.extname(file.originalname || '.png').toLowerCase() || '.png';
       const safeId = String(req.params.brandId || 'logo').replace(/[^a-z0-9_-]/gi, '_');
       cb(null, `${safeId}-${Date.now()}${ext}`);
+    }
+  }),
+  limits: { fileSize: 4 * 1024 * 1024 }
+});
+
+const uploadAvatar = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, AVATARS_DIR),
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname || '.png').toLowerCase();
+      const safeExt = ['.png', '.jpg', '.jpeg', '.webp'].includes(ext) ? ext : '.png';
+      const safeUid = String(req.actor?.user?.id || 'usr').replace(/[^a-z0-9_-]/gi, '_');
+      cb(null, `avatar-${safeUid}-${Date.now()}${safeExt}`);
     }
   }),
   limits: { fileSize: 4 * 1024 * 1024 }
@@ -427,6 +443,123 @@ app.get('/api/auth/me', (req, res) => {
   });
 });
 
+// Foto de perfil de la cuenta del usuario (Web, iPhone y Android)
+app.post('/api/auth/avatar', requireUser, uploadAvatar.single('avatar'), (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ ok: false, error: 'Sube una imagen PNG, JPG o WEBP para tu foto de perfil.' });
+    const avatarUrl = `/api/avatars/${encodeURIComponent(path.basename(req.file.path))}`;
+    const user = userStore.updateUserAvatar(req.actor.user.id, avatarUrl);
+    return res.json({ ok: true, avatarUrl, user });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/avatars/:file', (req, res) => {
+  const safe = path.basename(String(req.params.file || ''));
+  const full = path.join(AVATARS_DIR, safe);
+  if (!fs.existsSync(full)) return res.status(404).end();
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  return res.sendFile(full);
+});
+
+// Flujo Google Sign-In móvil vía navegador oficial (100% inmune a errores SHA-1 / ApiException 10 en APK Android)
+const mobileGoogleAuthSessions = new Map();
+function pruneMobileGoogleSessions() {
+  const now = Date.now();
+  for (const [k, v] of mobileGoogleAuthSessions.entries()) {
+    if (now - Number(v.createdAt || 0) > 5 * 60 * 1000) mobileGoogleAuthSessions.delete(k);
+  }
+}
+
+app.get('/mobile-google-auth', (req, res) => {
+  pruneMobileGoogleSessions();
+  const sessionId = String(req.query.session || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  const primaryGoogle = GOOGLE_CLIENT_ID.split(',').map((s) => s.trim()).filter(Boolean)[0] || '';
+  if (!primaryGoogle) {
+    return res.status(503).send('Google Sign-In no configurado en el servidor.');
+  }
+  const safeSess = JSON.stringify(sessionId);
+  const safeCid = JSON.stringify(primaryGoogle);
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  return res.send(`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Iniciar sesión con Google · Trimix</title>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,sans-serif;background:linear-gradient(155deg,#fff5fa 0%,#f5f3ff 100%);color:#111827;padding:24px;box-sizing:border-box;}
+    .card{max-width:420px;width:100%;background:#fff;border-radius:24px;padding:30px 24px;text-align:center;box-shadow:0 20px 50px rgba(236,72,153,.14);}
+    h1{margin:12px 0 8px;font-size:22px;} p{margin:0 0 22px;color:#475569;font-size:14px;line-height:1.45;}
+    #gBtnWrap{display:flex;justify-content:center;min-height:48px;} #status{margin-top:16px;font-size:13.5px;font-weight:600;color:#db2777;}
+    .back-btn{display:none;margin-top:16px;padding:12px 24px;border-radius:999px;background:#111827;color:#fff;text-decoration:none;font-weight:700;font-size:14px;}
+  </style></head><body><div class="card">
+    <img src="/assets/trimix-symbol.png" width="54" height="54" alt="Trimix"/>
+    <h1>Continuar con Google</h1>
+    <p>Elige tu cuenta de Google para entrar automáticamente a tu app <strong>Trimix</strong>.</p>
+    <div id="gBtnWrap"></div>
+    <div id="status"></div>
+    <a id="backBtn" class="back-btn" href="trimix://oauth">Volver a la app Trimix</a>
+  </div><script>
+    const SESSION_ID = ${safeSess};
+    const CLIENT_ID = ${safeCid};
+    async function handleCred(resp) {
+      const st = document.getElementById('status');
+      st.textContent = 'Validando tu cuenta...';
+      try {
+        const r = await fetch('/api/auth/google', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken: resp.credential })
+        });
+        const data = await r.json();
+        if (!r.ok || !data.ok || !data.token) throw new Error(data.error || 'No se pudo iniciar sesión.');
+        if (SESSION_ID) {
+          await fetch('/api/auth/mobile-session/' + encodeURIComponent(SESSION_ID), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: data.token, user: data.user })
+          });
+        }
+        st.textContent = '¡Listo! Volviendo a Trimix...';
+        const deepUrl = 'trimix://oauth?authToken=' + encodeURIComponent(data.token);
+        const btn = document.getElementById('backBtn');
+        btn.href = deepUrl;
+        btn.style.display = 'inline-block';
+        window.location.href = deepUrl;
+      } catch (e) {
+        st.textContent = e.message || 'Error al iniciar sesión con Google.';
+      }
+    }
+    window.addEventListener('load', () => {
+      const tryInit = () => {
+        if (!window.google?.accounts?.id) return setTimeout(tryInit, 150);
+        window.google.accounts.id.initialize({ client_id: CLIENT_ID, callback: handleCred, ux_mode: 'popup' });
+        window.google.accounts.id.renderButton(document.getElementById('gBtnWrap'), { theme: 'outline', size: 'large', shape: 'pill', text: 'continue_with', width: 290 });
+      };
+      tryInit();
+    });
+  </script></body></html>`);
+});
+
+app.post('/api/auth/mobile-session/:sessionId', (req, res) => {
+  pruneMobileGoogleSessions();
+  const sid = String(req.params.sessionId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  const tok = String(req.body?.token || '').trim();
+  if (!sid || !tok || !userStore.verifyToken(tok)) {
+    return res.status(400).json({ ok: false, error: 'Sesión inválida.' });
+  }
+  mobileGoogleAuthSessions.set(sid, { token: tok, createdAt: Date.now() });
+  return res.json({ ok: true });
+});
+
+app.get('/api/auth/mobile-session/:sessionId', (req, res) => {
+  pruneMobileGoogleSessions();
+  const sid = String(req.params.sessionId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  const hit = mobileGoogleAuthSessions.get(sid);
+  if (!hit) return res.json({ ok: true, ready: false });
+  mobileGoogleAuthSessions.delete(sid);
+  return res.json({ ok: true, ready: true, token: hit.token });
+});
+
 function handleDeleteAccount(req, res) {
   userStore.deleteUserAccount(req.actor.user.id);
   res.json({ ok: true, message: 'Tu cuenta Trimix ha sido eliminada.' });
@@ -549,11 +682,12 @@ app.get('/api/content-angles', (_req, res) => {
 });
 
 app.get('/api/reel-styles', (_req, res) => {
-  const { REEL_STYLE_OPTIONS, REEL_PACE_OPTIONS, REEL_AUDIO_OPTIONS } = require('./creative/reelDirector');
+  const { REEL_STYLE_OPTIONS, REEL_PACE_OPTIONS, REEL_DURATION_OPTIONS, REEL_AUDIO_OPTIONS } = require('./creative/reelDirector');
   res.json({
     ok: true,
     styles: REEL_STYLE_OPTIONS,
     paces: REEL_PACE_OPTIONS,
+    durations: REEL_DURATION_OPTIONS,
     audioModes: REEL_AUDIO_OPTIONS
   });
 });
@@ -618,6 +752,17 @@ app.post('/api/templates/custom', uploadTemplateRef.single('image'), async (req,
   }
 });
 
+app.patch('/api/templates/custom/:templateId', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const updated = renameCustomTemplate(req.params.templateId, actor.ownerId, req.body?.name);
+    if (!updated) return res.status(404).json({ ok: false, error: 'Plantilla personalizada no encontrada.' });
+    res.json({ ok: true, template: updated });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
 app.delete('/api/templates/custom/:templateId', (req, res) => {
   const actor = resolveActor(req);
   const deleted = deleteCustomTemplate(req.params.templateId, actor.ownerId);
@@ -648,14 +793,42 @@ app.get('/api/templates/:templateId/preview', async (req, res) => {
   try {
     const actor = resolveActor(req);
     const tpl = getTemplateById(req.params.templateId, actor.ownerId) || getTemplateById(req.params.templateId, null);
-    if (!tpl) return res.status(404).send('Template no encontrado');
-    const defaultBrand = listBrands(actor.ownerId)[0];
-    const brandId = String(req.query.brandId || defaultBrand?.id || '');
-    const brand = getBrand(brandId, actor.ownerId) || defaultBrand;
+    if (!tpl) return res.status(404).send('Plantilla no encontrada');
     const format = req.query.format === 'feed' ? 'feed' : 'story';
-    const rawLogo = String(brand?.logoUrl || '').trim();
-    const useLogo = rawLogo && (brand?.logoCustom || rawLogo !== '/assets/trimix-symbol.png');
-    const logoDataUri = useLogo ? await resolveLogoDataUri(rawLogo) : '';
+
+    let brand = null;
+    if (actor.isGuest) {
+      // Visitante sin iniciar sesión: JAMÁS mostrar datos de otra cuenta ni páginas guardadas
+      brand = {
+        id: 'guest-preview',
+        name: 'Tu Negocio',
+        website: '',
+        whatsapp: '',
+        logoUrl: '/assets/trimix-symbol.png',
+        logoCustom: false,
+        flyerStyleConfig: { logoVariant: 'auto', logoScale: 1.0, fontScale: 1.0 },
+        products: []
+      };
+    } else {
+      const mine = listBrands(actor.ownerId);
+      const reqBrandId = String(req.query.brandId || '').trim();
+      brand = (reqBrandId ? getBrand(reqBrandId, actor.ownerId) : null) || mine[0];
+    }
+
+    const resolveEffectiveBrandLogo = async (b, isDarkTpl) => {
+      const variant = String(b?.flyerStyleConfig?.logoVariant || 'auto').toLowerCase();
+      if (variant === 'none') return '';
+      const lightSrc = b?.logoLightCustom && b?.logoLightUrl ? b.logoLightUrl : (b?.logoCustom && b?.logoUrl ? b.logoUrl : '');
+      const darkSrc = b?.logoDarkCustom && b?.logoDarkUrl ? b.logoDarkUrl : '';
+      let chosen = '';
+      if (variant === 'light') chosen = lightSrc || darkSrc;
+      else if (variant === 'dark') chosen = darkSrc || lightSrc;
+      else chosen = isDarkTpl ? (darkSrc || lightSrc) : (lightSrc || darkSrc);
+      if (!chosen || chosen === '/assets/trimix-symbol.png') return '';
+      return resolveLogoDataUri(chosen);
+    };
+
+    const logoDataUri = await resolveEffectiveBrandLogo(brand, tpl.dark !== false);
     const html = buildTemplateInfoPreviewHtml(brand, tpl, format, logoDataUri);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
@@ -937,11 +1110,27 @@ app.post('/api/brands/:brandId/logo', uploadLogo.single('logo'), (req, res) => {
   const brand = getBrand(req.params.brandId, actor.ownerId);
   if (!brand) return res.status(404).json({ ok: false, error: 'Marca no encontrada' });
   if (!req.file) return res.status(400).json({ ok: false, error: 'Logo requerido' });
+  const variant = String(req.body?.variant || req.query?.variant || 'light').toLowerCase() === 'dark' ? 'dark' : 'light';
   const logoPublic = `/api/logos/${encodeURIComponent(path.basename(req.file.path))}`;
-  const updated = upsertBrand({ id: brand.id, logoUrl: logoPublic, logoCustom: true }, actor.ownerId);
+  const patch = variant === 'dark'
+    ? {
+        id: brand.id,
+        logoDarkUrl: logoPublic,
+        logoDarkCustom: true,
+        ...(!brand.logoCustom ? { logoUrl: logoPublic, logoCustom: true } : {})
+      }
+    : {
+        id: brand.id,
+        logoUrl: logoPublic,
+        logoCustom: true,
+        logoLightUrl: logoPublic,
+        logoLightCustom: true
+      };
+  const updated = upsertBrand(patch, actor.ownerId);
   res.json({
     ok: true,
-    brand: { ...updated, credentials: getBrandCredentialSummary(updated.id, { includeOwnerHandles: !actor.isGuest }) },
+    variant,
+    brand: sanitizeBrandForClient(updated, !actor.isGuest),
     logoUrl: logoPublic,
     logoPath: logoPublic
   });
@@ -951,10 +1140,33 @@ app.delete('/api/brands/:brandId/logo', (req, res) => {
   const actor = resolveActor(req);
   const brand = getBrand(req.params.brandId, actor.ownerId);
   if (!brand) return res.status(404).json({ ok: false, error: 'Marca no encontrada' });
-  const updated = upsertBrand({ id: brand.id, logoUrl: '/assets/trimix-symbol.png', logoCustom: false }, actor.ownerId);
+  const variant = String(req.query?.variant || req.body?.variant || 'all').toLowerCase();
+  let patch;
+  if (variant === 'dark') {
+    patch = { id: brand.id, logoDarkUrl: '', logoDarkCustom: false };
+  } else if (variant === 'light') {
+    patch = {
+      id: brand.id,
+      logoLightUrl: '',
+      logoLightCustom: false,
+      logoUrl: brand.logoDarkCustom && brand.logoDarkUrl ? brand.logoDarkUrl : '/assets/trimix-symbol.png',
+      logoCustom: Boolean(brand.logoDarkCustom && brand.logoDarkUrl)
+    };
+  } else {
+    patch = {
+      id: brand.id,
+      logoUrl: '/assets/trimix-symbol.png',
+      logoCustom: false,
+      logoLightUrl: '',
+      logoLightCustom: false,
+      logoDarkUrl: '',
+      logoDarkCustom: false
+    };
+  }
+  const updated = upsertBrand(patch, actor.ownerId);
   res.json({
     ok: true,
-    brand: { ...updated, credentials: getBrandCredentialSummary(updated.id, { includeOwnerHandles: !actor.isGuest }) }
+    brand: sanitizeBrandForClient(updated, !actor.isGuest)
   });
 });
 

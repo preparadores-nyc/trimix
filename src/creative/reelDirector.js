@@ -63,20 +63,40 @@ const REEL_STYLE_OPTIONS = [
 ];
 
 const REEL_PACE_OPTIONS = [
-  { id: 'energetic', label: 'Energético (rápido · 10s)', durationSec: 10.5 },
-  { id: 'balanced', label: 'Equilibrado (estándar · 12s)', durationSec: 12.0 },
-  { id: 'cinematic', label: 'Cinematográfico (pausado · 14s)', durationSec: 14.0 }
+  { id: 'energetic', label: 'Energético (rápido)', durationSec: 9.0 },
+  { id: 'balanced', label: 'Equilibrado (estándar)', durationSec: 12.0 },
+  { id: 'cinematic', label: 'Cinematográfico (pausado)', durationSec: 16.0 }
+];
+
+const REEL_DURATION_OPTIONS = [
+  { sec: 8, label: '8 segundos (impacto rápido)' },
+  { sec: 10, label: '10 segundos (ágil)' },
+  { sec: 12, label: '12 segundos (estándar Reels)' },
+  { sec: 15, label: '15 segundos (detallado)' },
+  { sec: 20, label: '20 segundos (storytelling)' },
+  { sec: 30, label: '30 segundos (explicación completa)' }
 ];
 
 const REEL_AUDIO_OPTIONS = [
-  { id: 'music_sfx', label: 'Música moderna + efectos de sonido (gratis)' },
-  { id: 'music_soft', label: 'Música ambiental suave + transiciones' },
-  { id: 'silent', label: 'Sin audio (solo texto y subtítulos visuales)' }
+  { id: 'upbeat_pop', label: 'Pop Energético / Comercial (122 BPM)' },
+  { id: 'electronic_trap', label: 'Electrónica / Trap Viral (128 BPM)' },
+  { id: 'cinematic_epic', label: 'Cinematográfico / Épico (92 BPM)' },
+  { id: 'lofi_chill', label: 'Lo-Fi / Chill Elegante (84 BPM)' },
+  { id: 'corporate_clean', label: 'Corporativo / Tech Limpio (112 BPM)' },
+  { id: 'latin_urban', label: 'Urbano / Ritmo Latino (98 BPM)' },
+  { id: 'silent', label: 'Sin música (solo texto y subtítulos)' }
 ];
 
 const VALID_STYLE_IDS = new Set(REEL_STYLE_OPTIONS.map((o) => o.id));
 const VALID_PACE_IDS = new Set(REEL_PACE_OPTIONS.map((o) => o.id));
-const VALID_AUDIO_IDS = new Set(REEL_AUDIO_OPTIONS.map((o) => o.id));
+const VALID_AUDIO_IDS = new Set([...REEL_AUDIO_OPTIONS.map((o) => o.id), 'music_sfx', 'music_soft']);
+
+function normalizeAudioModeId(raw) {
+  const s = String(raw || '').trim();
+  if (s === 'music_sfx') return 'upbeat_pop';
+  if (s === 'music_soft') return 'lofi_chill';
+  return VALID_AUDIO_IDS.has(s) ? s : 'upbeat_pop';
+}
 
 function computeRotationDayIndex(timezone = 'America/Santiago', dayOffset = 0) {
   const tz = String(timezone || 'America/Santiago').trim() || 'America/Santiago';
@@ -110,11 +130,16 @@ function sanitizeReelConfig(raw = {}) {
   const src = (raw && typeof raw === 'object') ? raw : {};
   const style = VALID_STYLE_IDS.has(String(src.style || '').trim()) ? String(src.style).trim() : 'flyer_sync';
   const pace = VALID_PACE_IDS.has(String(src.pace || '').trim()) ? String(src.pace).trim() : 'balanced';
-  const audioMode = VALID_AUDIO_IDS.has(String(src.audioMode || '').trim()) ? String(src.audioMode).trim() : 'music_sfx';
+  const audioMode = normalizeAudioModeId(src.audioMode || src.musicStyle);
+  const rawDur = Number(src.durationSec);
+  const paceDef = (REEL_PACE_OPTIONS.find((p) => p.id === pace) || REEL_PACE_OPTIONS[1]).durationSec;
+  const durationSec = Number.isFinite(rawDur) && rawDur >= 6 && rawDur <= 35
+    ? Math.round(rawDur * 10) / 10
+    : paceDef;
   const prompt = String(src.prompt || '').replace(/\s+/g, ' ').trim().slice(0, 600);
   const showCaptions = src.showCaptions !== false;
   const rotation = sanitizeReelRotation(src.rotation);
-  return { style, pace, audioMode, prompt, showCaptions, rotation };
+  return { style, pace, durationSec, audioMode, prompt, showCaptions, rotation };
 }
 
 function resolveReelStyleForDay(brandOrReelConfig = {}, dayOffset = 0, timezone = '') {
@@ -235,17 +260,26 @@ function buildLocalStoryboard({ brand, productOfTheDay, featuredProduct, feedTop
   const benefit0 = stripEmojis(brand?.contentCustomPrompt || productOfTheDay?.benefits?.[0] || storyTopics?.[2]?.cards?.[0]?.desc || `Atención directa y respaldo oficial de ${brandName}.`);
 
   const hasPrompt = clauses.length > 0;
+  // PRIORIDAD ABSOLUTA #1 AL PROMPT DEL CLIENTE: si escribió indicaciones, ellas mandan en titulares, cuerpos y subtítulos
   const s1Body = hasPrompt ? clauses[0] : (feedTopic?.detailDescription || feat0);
-  const s2Body = hasPrompt ? (clauses[1] || feat0) : feat1;
-  const s3Body = hasPrompt ? (clauses[2] || benefit0) : benefit0;
+  const s2Body = hasPrompt ? (clauses[1] || clauses[0]) : feat1;
+  const s3Body = hasPrompt ? (clauses[2] || clauses[clauses.length - 1]) : benefit0;
 
   const hookHeadline = hasPrompt
-    ? (clauses[0].length <= 44 ? clauses[0] : productName)
+    ? (clauses[0].length <= 52 ? clauses[0] : clauses[0].split(/[,.;]/)[0].trim().slice(0, 52) || productName)
     : productName;
+
+  const s2Headline = hasPrompt && clauses[1]
+    ? (clauses[1].length <= 46 ? clauses[1] : `${productName}${price ? ` · ${price}` : ''}`)
+    : (price ? `${productName} · ${price}` : 'Qué incluye y cómo pedirlo');
+
+  const s3Headline = hasPrompt && clauses[2]
+    ? (clauses[2].length <= 46 ? clauses[2] : `Con ${brandName}`)
+    : `Con ${brandName}`;
 
   const scenes = [
     {
-      kicker: stripEmojis(storyTopics?.[0]?.angleLabel || (hasPrompt ? 'HISTORIA DESTACADA' : 'DESTACADO HOY')).toUpperCase(),
+      kicker: stripEmojis(hasPrompt ? 'TU HISTORIA HOY' : (storyTopics?.[0]?.angleLabel || 'DESTACADO HOY')).toUpperCase(),
       headline: hookHeadline,
       body: s1Body,
       badge: price ? `VALOR ${price}` : brandName.toUpperCase(),
@@ -253,26 +287,26 @@ function buildLocalStoryboard({ brand, productOfTheDay, featuredProduct, feedTop
       captionText: hasPrompt ? clauses[0] : `${productName}${price ? ` ${price}` : ''}`
     },
     {
-      kicker: stripEmojis(storyTopics?.[1]?.angleLabel || 'CÓMO FUNCIONA').toUpperCase(),
-      headline: price ? `${productName} · ${price}` : 'Qué incluye y cómo pedirlo',
+      kicker: stripEmojis(hasPrompt ? 'DETALLE CLAVE' : (storyTopics?.[1]?.angleLabel || 'CÓMO FUNCIONA')).toUpperCase(),
+      headline: s2Headline,
       body: s2Body,
       badge: 'PASO A PASO',
-      prop: detectPropFromText(`${s2Body} ${feat1}`, 'check'),
+      prop: detectPropFromText(`${cfg.prompt} ${s2Body} ${feat1}`, 'check'),
       captionText: s2Body
     },
     {
-      kicker: stripEmojis(storyTopics?.[2]?.angleLabel || 'POR QUÉ ELEGIRNOS').toUpperCase(),
-      headline: `Con ${brandName}`,
+      kicker: stripEmojis(hasPrompt ? 'RESULTADO REAL' : (storyTopics?.[2]?.angleLabel || 'POR QUÉ ELEGIRNOS')).toUpperCase(),
+      headline: s3Headline,
       body: s3Body,
-      badge: 'RESULTADO GARANTIZADO',
-      prop: detectPropFromText(`${s3Body} ${benefit0}`, 'star'),
+      badge: 'DISPONIBLE HOY',
+      prop: detectPropFromText(`${cfg.prompt} ${s3Body} ${benefit0}`, 'star'),
       captionText: s3Body
     }
   ];
 
   return {
     ...cfg,
-    durationSec: paceObj.durationSec,
+    durationSec: cfg.durationSec || paceObj.durationSec,
     palette,
     scenes,
     endCard: {
@@ -282,9 +316,9 @@ function buildLocalStoryboard({ brand, productOfTheDay, featuredProduct, feedTop
       ctaLabel,
       website,
       whatsapp,
-      note: stripEmojis(brand?.contentCustomPrompt || '')
+      note: stripEmojis(hasPrompt ? clauses[0] : (brand?.contentCustomPrompt || ''))
     },
-    directedBy: 'local_director'
+    directedBy: hasPrompt ? 'prompt_priority_director' : 'local_director'
   };
 }
 
@@ -414,6 +448,7 @@ Reglas estrictas:
 module.exports = {
   REEL_STYLE_OPTIONS,
   REEL_PACE_OPTIONS,
+  REEL_DURATION_OPTIONS,
   REEL_AUDIO_OPTIONS,
   computeRotationDayIndex,
   sanitizeReelRotation,

@@ -27,6 +27,15 @@ function defaultBrands(ownerId = 'guest') {
       whatsapp: '',
       logoUrl: '/assets/trimix-symbol.png',
       logoCustom: false,
+      logoLightUrl: '',
+      logoLightCustom: false,
+      logoDarkUrl: '',
+      logoDarkCustom: false,
+      flyerStyleConfig: {
+        logoVariant: 'auto',
+        logoScale: 1.0,
+        fontScale: 1.0
+      },
       palette: 'nycCoral',
       templateCategory: 'glassmorphism',
       storyTemplateId: 'glass-pink',
@@ -146,8 +155,24 @@ function readState() {
     const parsed = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
     if (!Array.isArray(parsed.brands)) parsed.brands = defaultBrands('guest');
     if (!Array.isArray(parsed.jobs)) parsed.jobs = [];
-    // Limpieza automática: nunca exponer marcas internas de otros proyectos
-    parsed.brands = parsed.brands.filter((b) => !['preparadores-nyc', 'zarate'].includes(b.id));
+    // Limpieza automática: nunca exponer marcas internas de otros proyectos ni filtrar datos reales en modo visitante (guest)
+    parsed.brands = parsed.brands
+      .filter((b) => !['preparadores-nyc', 'zarate'].includes(b.id))
+      .map((b) => {
+        if ((b.ownerId || 'guest') === 'guest') {
+          const blob = JSON.stringify({
+            name: b.name,
+            website: b.website,
+            products: b.products,
+            topics: b.topics,
+            deepProfile: b.deepProfile
+          }).toLowerCase();
+          if (/preparadores|certificado de defunci|zarate|medirama|localcheck/i.test(blob)) {
+            return defaultBrands('guest')[0];
+          }
+        }
+        return b;
+      });
     if (!parsed.brands.length) parsed.brands = defaultBrands('guest');
     return parsed;
   } catch {
@@ -162,24 +187,39 @@ function writeState(state) {
   fs.renameSync(tmp, STATE_FILE);
 }
 
+function sanitizeFlyerStyleConfig(raw = {}) {
+  const src = (raw && typeof raw === 'object') ? raw : {};
+  const variant = ['auto', 'light', 'dark', 'none'].includes(String(src.logoVariant || '').toLowerCase())
+    ? String(src.logoVariant).toLowerCase()
+    : 'auto';
+  const rawLogoScale = Number(src.logoScale);
+  const logoScale = Number.isFinite(rawLogoScale) ? Math.max(0.6, Math.min(1.8, Math.round(rawLogoScale * 100) / 100)) : 1.0;
+  const rawFontScale = Number(src.fontScale);
+  const fontScale = Number.isFinite(rawFontScale) ? Math.max(0.75, Math.min(1.45, Math.round(rawFontScale * 100) / 100)) : 1.0;
+  return { logoVariant: variant, logoScale, fontScale };
+}
+
+function normalizeLogoPublicUrl(raw) {
+  let u = String(raw || '').trim();
+  if (!u) return '';
+  if (!u.startsWith('http://') && !u.startsWith('https://') && !u.startsWith('/') && !u.startsWith('data:')) {
+    const base = path.basename(u);
+    if (base) u = `/api/logos/${encodeURIComponent(base)}`;
+  } else if (/[/\\]logos[/\\]/i.test(u) && !u.startsWith('/api/logos/')) {
+    const base = path.basename(u);
+    if (base) u = `/api/logos/${encodeURIComponent(base)}`;
+  }
+  return u;
+}
+
 function normalizeBrandRecord(b) {
   if (!b || typeof b !== 'object') return b;
-  let logoUrl = String(b.logoUrl || '').trim();
-  let logoCustom = Boolean(b.logoCustom);
-  // Convertir rutas absolutas antiguas de disco (ej. C:\...\logos\x.png o /app/data/logos/x.png) a URL pública /api/logos/x.png
-  if (logoUrl && !logoUrl.startsWith('http://') && !logoUrl.startsWith('https://') && !logoUrl.startsWith('/') && !logoUrl.startsWith('data:')) {
-    const base = path.basename(logoUrl);
-    if (base) {
-      logoUrl = `/api/logos/${encodeURIComponent(base)}`;
-      logoCustom = true;
-    }
-  } else if (logoUrl && /[/\\]logos[/\\]/i.test(logoUrl) && !logoUrl.startsWith('/api/logos/')) {
-    const base = path.basename(logoUrl);
-    if (base) {
-      logoUrl = `/api/logos/${encodeURIComponent(base)}`;
-      logoCustom = true;
-    }
-  }
+  let logoUrl = normalizeLogoPublicUrl(b.logoUrl);
+  let logoCustom = Boolean(b.logoCustom) || Boolean(logoUrl && logoUrl.startsWith('/api/logos/'));
+  const logoLightUrl = normalizeLogoPublicUrl(b.logoLightUrl) || (logoCustom ? logoUrl : '');
+  const logoLightCustom = Boolean(b.logoLightCustom) || Boolean(logoLightUrl && logoLightUrl !== '/assets/trimix-symbol.png');
+  const logoDarkUrl = normalizeLogoPublicUrl(b.logoDarkUrl);
+  const logoDarkCustom = Boolean(b.logoDarkCustom) || Boolean(logoDarkUrl && logoDarkUrl !== '/assets/trimix-symbol.png');
   const rawWeb = String(b.website || '').trim();
   const cleanWeb = /^(?:https?:\/\/)?(?:www\.)?(?:tumarca\.cl|trimix\.cl)$/i.test(rawWeb) ? '' : rawWeb;
   const rawWa = String(b.whatsapp || '').trim();
@@ -196,6 +236,11 @@ function normalizeBrandRecord(b) {
     whatsapp: cleanWa,
     logoUrl: logoUrl || '/assets/trimix-symbol.png',
     logoCustom,
+    logoLightUrl,
+    logoLightCustom,
+    logoDarkUrl,
+    logoDarkCustom,
+    flyerStyleConfig: sanitizeFlyerStyleConfig(b.flyerStyleConfig),
     topicMode: inferredTopicMode,
     customScope: inferredCustomScope,
     dailyCustomTopics: (b.dailyCustomTopics && typeof b.dailyCustomTopics === 'object') ? b.dailyCustomTopics : {},
@@ -284,6 +329,10 @@ function upsertBrand(payload, ownerId = 'guest') {
     templateRotation: sanitizeTemplateRotation(
       payload.templateRotation !== undefined ? payload.templateRotation : prev.templateRotation
     ),
+    flyerStyleConfig: sanitizeFlyerStyleConfig({
+      ...(prev.flyerStyleConfig || {}),
+      ...(payload.flyerStyleConfig || {})
+    }),
     reelConfig: sanitizeReelConfig({
       ...(prev.reelConfig || {}),
       ...(payload.reelConfig || {}),
@@ -588,8 +637,11 @@ function startTrimixBatchJob({
           job.stage = 'done';
           job.stageTitle = '¡Publicado con éxito!';
           const stCount = Number(results.meta?.storiesPublished || 0);
-          const feedLabel = results.meta?.feedType === 'reel_video' ? '1 Reel' : '1 publicación en Feed';
-          job.stageDetail = `Se subieron ${stCount} historias y ${feedLabel} en tus redes conectadas.`;
+          const ft = results.meta?.feedType;
+          const feedLabel = ft === 'square_post_and_reel'
+            ? '1 Post cuadrado y 1 Video Reel'
+            : (ft === 'reel_video' ? '1 Reel' : '1 Post cuadrado');
+          job.stageDetail = `Se subieron ${stCount} historias, ${feedLabel} en tus redes conectadas.`;
         }
       } else {
         job.status = 'completed';

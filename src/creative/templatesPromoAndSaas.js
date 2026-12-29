@@ -1395,7 +1395,33 @@ function renderCustomEditorialStudio(d, tpl) {
     ? 'family=Playfair+Display:wght@700;800;900&family=Unbounded:wght@800;900'
     : 'family=Unbounded:wght@800;900';
 
-  const hSize = fitFontSize(d.headline, d.isStory ? 104 : 88, 52, 12);
+  // Si la plantilla personalizada tiene blueprint HTML 1-a-1 sintetizado, renderizarlo directamente con los datos vivos
+  if (tpl?.customHtmlBlueprint?.styles && tpl?.customHtmlBlueprint?.body) {
+    const bp = tpl.customHtmlBlueprint;
+    const pointsHtml = renderAnglePoints(d, {
+      ink,
+      subInk,
+      accent,
+      divider,
+      fontSize: d.isStory ? 28 : 22,
+      maxItems: 3,
+      compact: !d.isStory
+    });
+    const replacedBody = String(bp.body)
+      .replace(/\{\{BRAND_MARK\}\}/g, renderBrandMark(d, { light: isDark, size: 52 }))
+      .replace(/\{\{TAG\}\}/g, esc(d.tag))
+      .replace(/\{\{HEADLINE\}\}/g, esc(d.headline))
+      .replace(/\{\{ACCENT\}\}/g, esc(d.accent))
+      .replace(/\{\{PRICE\}\}/g, esc(d.priceShort || d.price || ''))
+      .replace(/\{\{DETAIL\}\}/g, esc(d.detail))
+      .replace(/\{\{POINTS\}\}/g, pointsHtml)
+      .replace(/\{\{CTA\}\}/g, esc(d.cta))
+      .replace(/\{\{WEBSITE\}\}/g, esc(d.website))
+      .replace(/\{\{WHATSAPP\}\}/g, esc(d.whatsapp || ''));
+    return wrapHtml(d, googleFonts, `${bp.styles}\n.canvas { overflow: hidden; }`, replacedBody);
+  }
+
+  const hSize = fitFontSize(d.headline, d.isStory ? 104 : 84, 48, 12);
   const aSize = fitFontSize(d.accent, d.isStory ? 66 : 54, 38, 16);
 
   const styles = `

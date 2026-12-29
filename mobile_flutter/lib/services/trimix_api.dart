@@ -93,6 +93,10 @@ class TrimixApiClient {
       resp = await http
           .put(uri, headers: _headers(), body: jsonEncode(body ?? {}))
           .timeout(timeout);
+    } else if (method == 'PATCH') {
+      resp = await http
+          .patch(uri, headers: _headers(), body: jsonEncode(body ?? {}))
+          .timeout(timeout);
     } else if (method == 'DELETE') {
       resp = await http.delete(uri, headers: _headers(json: false)).timeout(timeout);
     } else {
@@ -199,6 +203,27 @@ class TrimixApiClient {
     await setActiveBrandId('');
   }
 
+  Future<Map<String, dynamic>> uploadAvatar({
+    required Uint8List bytes,
+    required String fileName,
+  }) =>
+      _uploadMultipart(
+        '/api/auth/avatar',
+        fieldName: 'avatar',
+        bytes: bytes,
+        fileName: fileName,
+      );
+
+  Future<Map<String, dynamic>> pollMobileGoogleSession(String sessionId) =>
+      _request('GET', '/api/auth/mobile-session/${Uri.encodeComponent(sessionId)}');
+
+  String buildTemplatePreviewUrl(String templateId, String brandId, {String format = 'feed'}) {
+    final tok = _token.isNotEmpty ? '&token=${Uri.encodeComponent(_token)}' : '';
+    return resolveUrl(
+      '/api/templates/${Uri.encodeComponent(templateId)}/preview?format=$format&brandId=${Uri.encodeComponent(brandId)}$tok',
+    );
+  }
+
   // ---- Marcas / Páginas ----
   Future<Map<String, dynamic>> listBrands() => _request('GET', '/api/brands');
   Future<Map<String, dynamic>> saveBrand(Map<String, dynamic> patch) =>
@@ -233,11 +258,12 @@ class TrimixApiClient {
   }) =>
       _request(
         'POST',
-        '/api/analyze-page',
+        '/api/analyzer',
         timeout: const Duration(seconds: 65),
         body: {
           'brandId': brandId,
           'platform': 'instagram',
+          'sourceUrl': source,
           'handle': source,
           'whatsapp': whatsapp,
           'useWeb': useWeb,
@@ -272,16 +298,18 @@ class TrimixApiClient {
     required String brandId,
     required Uint8List bytes,
     required String fileName,
+    String variant = 'light',
   }) =>
       _uploadMultipart(
-        '/api/brands/${Uri.encodeComponent(brandId)}/logo',
+        '/api/brands/${Uri.encodeComponent(brandId)}/logo?variant=${Uri.encodeComponent(variant)}',
         fieldName: 'logo',
         bytes: bytes,
         fileName: fileName,
+        fields: {'variant': variant},
       );
 
-  Future<Map<String, dynamic>> resetBrandLogo(String brandId) =>
-      _request('DELETE', '/api/brands/${Uri.encodeComponent(brandId)}/logo');
+  Future<Map<String, dynamic>> resetBrandLogo(String brandId, {String variant = 'all'}) =>
+      _request('DELETE', '/api/brands/${Uri.encodeComponent(brandId)}/logo?variant=${Uri.encodeComponent(variant)}');
 
   // ---- Calendario y Orden de Productos ----
   Future<Map<String, dynamic>> saveProductOrder(
@@ -337,6 +365,9 @@ class TrimixApiClient {
         fields: {'brandId': brandId, 'name': name},
         timeout: const Duration(seconds: 60),
       );
+
+  Future<Map<String, dynamic>> renameCustomTemplate(String templateId, String name) =>
+      _request('PATCH', '/api/templates/custom/${Uri.encodeComponent(templateId)}', body: {'name': name});
 
   Future<Map<String, dynamic>> deleteCustomTemplate(String templateId) =>
       _request('DELETE', '/api/templates/custom/${Uri.encodeComponent(templateId)}');

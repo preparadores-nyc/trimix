@@ -549,12 +549,28 @@ async function generateTrimixBatch({
 
   const rawLogoSrc = String(brand?.logoUrl || '').trim();
   const isDefaultTrimixSymbol = !brand?.logoCustom && rawLogoSrc === '/assets/trimix-symbol.png';
-  const logoSrc = isDefaultTrimixSymbol
-    ? ''
-    : (rawLogoSrc.startsWith('/assets/')
-      ? path.join(__dirname, '..', '..', 'docs', rawLogoSrc.replace(/^\/+/, ''))
-      : rawLogoSrc);
-  const logoDataUri = await resolveLogoDataUri(logoSrc);
+  const resolveLogoPath = (src) => {
+    const s = String(src || '').trim();
+    if (!s || s === '/assets/trimix-symbol.png') return '';
+    return s.startsWith('/assets/')
+      ? path.join(__dirname, '..', '..', 'docs', s.replace(/^\/+/, ''))
+      : s;
+  };
+  const lightLogoRaw = (brand?.logoLightCustom && brand?.logoLightUrl) ? brand.logoLightUrl : (isDefaultTrimixSymbol ? '' : rawLogoSrc);
+  const darkLogoRaw = (brand?.logoDarkCustom && brand?.logoDarkUrl) ? brand.logoDarkUrl : '';
+  const [lightLogoDataUri, darkLogoDataUri] = await Promise.all([
+    resolveLogoDataUri(resolveLogoPath(lightLogoRaw)),
+    resolveLogoDataUri(resolveLogoPath(darkLogoRaw))
+  ]);
+  const pickLogoForTpl = (tpl) => {
+    const variant = String(brand?.flyerStyleConfig?.logoVariant || 'auto').toLowerCase();
+    if (variant === 'none') return '';
+    if (variant === 'light') return lightLogoDataUri || darkLogoDataUri;
+    if (variant === 'dark') return darkLogoDataUri || lightLogoDataUri;
+    const isDarkTpl = tpl?.dark !== false;
+    return isDarkTpl ? (darkLogoDataUri || lightLogoDataUri) : (lightLogoDataUri || darkLogoDataUri);
+  };
+  const logoDataUri = lightLogoDataUri || darkLogoDataUri;
 
   const storyRot = resolveTemplateForDay(brand, { format: 'story', dayOffset });
   const feedRot = resolveTemplateForDay(brand, { format: 'feed', dayOffset });
@@ -638,8 +654,9 @@ async function generateTrimixBatch({
   };
 
   const runImage = async ({ topic, format, slideIndex, tpl, outPath }) => {
+    const tplLogoUri = pickLogoForTpl(tpl);
     if (typeof imageGenerator === 'function') {
-      return imageGenerator({ brand, topic, productOfTheDay, format, slideIndex, template: tpl, logoDataUri, customTopic: activeCustomTopic, angles, outPath });
+      return imageGenerator({ brand, topic, productOfTheDay, format, slideIndex, template: tpl, logoDataUri: tplLogoUri, customTopic: activeCustomTopic, angles, outPath });
     }
     const html = buildHtmlFlyer({
       brand,
@@ -648,7 +665,7 @@ async function generateTrimixBatch({
       template: tpl,
       format,
       slideIndex,
-      logoDataUri,
+      logoDataUri: tplLogoUri,
       customTopic: activeCustomTopic
     });
     const p = await ensureBrowserPage();
@@ -656,7 +673,7 @@ async function generateTrimixBatch({
       html,
       outPath,
       width: 1080,
-      height: format === 'feed' ? 1350 : 1920
+      height: format === 'feed' ? 1080 : 1920
     });
     return { outPath, model: `html:${tpl.id}`, templateId: tpl.id };
   };
@@ -683,9 +700,9 @@ async function generateTrimixBatch({
       });
     }
 
-    // 2) 1 Flyer Feed 4:5
+    // 2) 1 Post Cuadrado 1:1 (1080x1080)
     const feedOutPath = path.join(outDir, 'feed-1.jpg');
-    onProgress(`Renderizando Flyer Feed 4:5 (${feedTpl.name} · ${feedTopic.headline})...`);
+    onProgress(`Renderizando Post Cuadrado 1:1 (${feedTpl.name} · ${feedTopic.headline})...`);
     const feedRes = await runImage({ topic: feedTopic, format: 'feed', slideIndex: 0, tpl: feedTpl, outPath: feedOutPath });
     manifest.feedFlyer = {
       slug: feedTopic.slug || 'feed-1',

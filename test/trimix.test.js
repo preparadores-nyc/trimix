@@ -1422,7 +1422,7 @@ test('Multi-style Reel Director: 7 independent styles (incl. Cinema 3D Three.js)
   assert.equal(REEL_STYLE_OPTIONS.length, 7);
   assert.equal(REEL_STYLE_OPTIONS.some((s) => s.id === 'cinema_3d' && s.independent === true), true);
   assert.equal(REEL_PACE_OPTIONS.length, 3);
-  assert.equal(REEL_AUDIO_OPTIONS.length, 3);
+  assert.equal(REEL_AUDIO_OPTIONS.length, 7);
 
   const customPrompt = 'Haz una animación explicando en 3 pasos cómo pedir online sin dinero por adelantado. Luego muestra que el documento llega en menos de 2 minutos. Finalmente invita a escribir por WhatsApp.';
 
@@ -1443,7 +1443,7 @@ test('Multi-style Reel Director: 7 independent styles (incl. Cinema 3D Three.js)
       allowAi: false
     });
     assert.equal(sb.style, st);
-    assert.equal(sb.durationSec, 10.5);
+    assert.equal(sb.durationSec, 9.0);
     assert.equal(sb.scenes.length, 3);
     assert.match(sb.scenes[0].body, /sin dinero por adelantado/i);
     if (st === 'cinema_3d') {
@@ -1464,7 +1464,7 @@ test('Multi-style Reel Director: 7 independent styles (incl. Cinema 3D Three.js)
   const san = sanitizeReelConfig({ style: 'invalid_style', pace: 'warp', audioMode: 'invalid', prompt: '  Hola   mundo  ', showCaptions: false });
   assert.equal(san.style, 'flyer_sync');
   assert.equal(san.pace, 'balanced');
-  assert.equal(san.audioMode, 'music_sfx');
+  assert.equal(san.audioMode, 'upbeat_pop');
   assert.equal(san.prompt, 'Hola mundo');
   assert.equal(san.showCaptions, false);
 
@@ -1772,5 +1772,135 @@ test('Flyer Rotativo + Reel Rotativo choose a DIFFERENT template and Reel style 
     }
   } finally {
     deleteUserAccount(reg.user.id);
+  }
+});
+
+test('Guest preview isolation, dual Light/Dark logos + flyerStyleConfig, Square 1:1 feed, custom template rename, avatar upload, and real music/duration Reels', async () => {
+  const { buildHtmlFlyer } = require('../src/creative/htmlTemplates');
+  const { generateProceduralReelAudioWav } = require('../src/creative/reelAudioSynth');
+  const { buildLocalStoryboard, sanitizeReelConfig } = require('../src/creative/reelDirector');
+
+  // 1) Square 1:1 Feed (1080x1080) + flyerStyleConfig (logoScale, fontScale, logoVariant)
+  const sqHtml = buildHtmlFlyer({
+    brand: {
+      name: 'Café Aurora',
+      website: 'cafeaurora.cl',
+      flyerStyleConfig: { logoVariant: 'dark', logoScale: 1.4, fontScale: 1.2 }
+    },
+    topic: { headline: 'Espresso de Especialidad', accent: '$3.500 hoy' },
+    template: TEMPLATES[0],
+    format: 'feed',
+    logoDataUri: 'data:image/png;base64,iVBORw0KGgo='
+  });
+  assert.match(sqHtml, /height:\s*1080px/);
+  assert.match(sqHtml, /USER_FONT_SCALE\s*=\s*1\.2/);
+
+  // 2) Real distinct music genres + exact durationSec + prompt #1 priority
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'trimix-audio-'));
+  try {
+    const popWav = path.join(tmpDir, 'pop.wav');
+    const trapWav = path.join(tmpDir, 'trap.wav');
+    const rPop = generateProceduralReelAudioWav(popWav, { durationSec: 8, musicStyle: 'upbeat_pop' });
+    const rTrap = generateProceduralReelAudioWav(trapWav, { durationSec: 15, musicStyle: 'electronic_trap' });
+    assert.equal(rPop.durationSec, 8);
+    assert.equal(rTrap.durationSec, 15);
+    assert.notEqual(rPop.bpm, rTrap.bpm);
+    assert.ok(fs.statSync(trapWav).size > fs.statSync(popWav).size * 1.6, '15s WAV must be proportionally larger than 8s WAV');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  const rc = sanitizeReelConfig({ style: 'cinema_3d', durationSec: 20, audioMode: 'latin_urban', prompt: 'Muestra café recién tostado en 3 pasos rápidos.' });
+  assert.equal(rc.durationSec, 20);
+  assert.equal(rc.audioMode, 'latin_urban');
+  const sb = buildLocalStoryboard({ brand: { name: 'Café Aurora' }, reelConfig: rc });
+  assert.equal(sb.durationSec, 20);
+  assert.equal(sb.directedBy, 'prompt_priority_director');
+  assert.match(sb.scenes[0].body, /café recién tostado/i);
+
+  // 3) API checks: guest preview NEVER leaks other account, logged-in preview with ?token= shows own brand,
+  //    dual logo upload, avatar upload, rename custom template, and mobile-google-auth endpoint
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const base = `http://127.0.0.1:${port}`;
+  const reg = registerUser({ name: 'Josseline Admin Test', email: 'josselinesepulveda947@gmail.com', password: 'Password123!' });
+  const authHdr = { Authorization: `Bearer ${reg.token}` };
+  try {
+    // Admin josselinesepulveda947@gmail.com MUST have unlimited plan
+    const me = await fetch(`${base}/api/auth/me`, { headers: authHdr }).then((r) => r.json());
+    assert.equal(me.user.isAdmin, true);
+    assert.equal(me.user.isUnlimited, true);
+    assert.equal(me.plan.isUnlimited, true);
+
+    // Create private brand for user
+    const br = await fetch(`${base}/api/brands`, {
+      method: 'POST',
+      headers: { ...authHdr, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Pastelería Privada Luna',
+        website: 'pasteleria-luna.cl',
+        products: [{ id: 'p-torta', name: 'Torta Tres Leches Artesanal', price: '$18.000', description: 'Torta fresca del día.' }]
+      })
+    }).then((r) => r.json());
+    assert.equal(br.ok, true);
+
+    // Guest preview MUST NOT see Pastelería Privada Luna nor Preparadores NYC
+    const guestPrev = await fetch(`${base}/api/templates/glass-pink/preview?format=feed&brandId=${encodeURIComponent(br.brand.id)}`).then((r) => r.text());
+    assert.equal(guestPrev.includes('Pastelería Privada Luna'), false);
+    assert.equal(/preparadores|defunci[oó]n/i.test(guestPrev), false);
+
+    // Logged-in preview with ?token= MUST show Pastelería Privada Luna & today's product
+    const userPrev = await fetch(`${base}/api/templates/glass-pink/preview?format=feed&brandId=${encodeURIComponent(br.brand.id)}&token=${encodeURIComponent(reg.token)}`).then((r) => r.text());
+    assert.equal(userPrev.includes('Pastelería Privada Luna'), true);
+    assert.equal(userPrev.includes('Torta Tres Leches'), true);
+
+    // Dual logo upload (light + dark) + Avatar upload + Rename custom template
+    const samplePng = path.join(__dirname, '..', 'docs', 'assets', 'trimix-symbol.png');
+    const blob = new Blob([fs.readFileSync(samplePng)], { type: 'image/png' });
+
+    const fdDark = new FormData();
+    fdDark.append('logo', blob, 'dark.png');
+    fdDark.append('variant', 'dark');
+    const logoDarkRes = await fetch(`${base}/api/brands/${br.brand.id}/logo?variant=dark`, { method: 'POST', headers: authHdr, body: fdDark }).then((r) => r.json());
+    assert.equal(logoDarkRes.ok, true);
+    assert.equal(logoDarkRes.brand.logoDarkCustom, true);
+
+    const fdAv = new FormData();
+    fdAv.append('avatar', blob, 'avatar.png');
+    const avRes = await fetch(`${base}/api/auth/avatar`, { method: 'POST', headers: authHdr, body: fdAv }).then((r) => r.json());
+    assert.equal(avRes.ok, true);
+    assert.match(avRes.avatarUrl, /^\/api\/avatars\//);
+
+    const fdTpl = new FormData();
+    fdTpl.append('name', 'Plantilla Inicial');
+    fdTpl.append('brandId', br.brand.id);
+    fdTpl.append('image', blob, 'ref.png');
+    const ctRes = await fetch(`${base}/api/templates/custom`, { method: 'POST', headers: authHdr, body: fdTpl }).then((r) => r.json());
+    assert.equal(ctRes.ok, true);
+    const renRes = await fetch(`${base}/api/templates/custom/${ctRes.template.id}`, {
+      method: 'PATCH',
+      headers: { ...authHdr, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Plantilla Renombrada Pro' })
+    }).then((r) => r.json());
+    assert.equal(renRes.ok, true);
+    assert.equal(renRes.template.name, 'Plantilla Renombrada Pro');
+    await fetch(`${base}/api/templates/custom/${ctRes.template.id}`, { method: 'DELETE', headers: authHdr });
+
+    // Mobile Google Auth session endpoint check
+    const mgPage = await fetch(`${base}/mobile-google-auth?session=test_sess_1`);
+    assert.ok([200, 503].includes(mgPage.status));
+    const postSess = await fetch(`${base}/api/auth/mobile-session/test_sess_1`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: reg.token })
+    }).then((r) => r.json());
+    assert.equal(postSess.ok, true);
+    const getSess = await fetch(`${base}/api/auth/mobile-session/test_sess_1`).then((r) => r.json());
+    assert.equal(getSess.ready, true);
+    assert.equal(getSess.token, reg.token);
+  } finally {
+    deleteUserAccount(reg.user.id);
+    await new Promise((resolve) => server.close(resolve));
   }
 });

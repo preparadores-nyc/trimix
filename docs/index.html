@@ -342,18 +342,17 @@
                 </div>
 
                 <div class="upload-strip pdf-upload-strip">
-                  <div class="field-clean" style="grid-column:span 2;">
-                    <label for="brandPdfFile">Uno o varios archivos PDF de catálogo o servicios (.pdf, máx. 15 MB c/u)</label>
+                  <div class="field-clean" style="grid-column:span 3;">
+                    <label for="brandPdfFile">Uno o varios archivos PDF de catálogo o servicios (.pdf, máx. 15 MB c/u) — se analizarán al pulsar "Analizar negocio"</label>
                     <input id="brandPdfFile" type="file" accept="application/pdf,.pdf" multiple />
                   </div>
-                  <button type="button" id="btnUploadBrandPdf" class="btn-dark btn-sm" style="align-self:end;height:40px;">Subir y analizar PDFs</button>
                 </div>
                 <p id="brandPdfMsg" class="feedback-line"></p>
                 <div id="brandPdfList" class="pdf-docs-list"></div>
               </div>
 
               <div style="margin-top:20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
-                <button id="btnAnalyze" type="button" class="btn-primary">Analizar negocio con IA</button>
+                <button id="btnAnalyze" type="button" class="btn-primary">Analizar negocio</button>
                 <span id="analyzeResult" class="feedback-inline"></span>
               </div>
 
@@ -372,20 +371,40 @@
                 </div>
               </div>
 
-              <div class="logo-saved-strip">
-                <div class="logo-preview-frame">
-                  <img id="savedLogoPreview" src="/assets/trimix-symbol.png" alt="Logo guardado" />
-                </div>
-                <div class="logo-saved-meta">
-                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                    <strong id="savedLogoTitle">Logotipo actual</strong>
-                    <span id="savedLogoBadge" class="badge">Por defecto</span>
+              <div class="dual-logo-grid">
+                <div class="logo-saved-strip">
+                  <div class="logo-preview-frame" style="background:#ffffff;">
+                    <img id="savedLogoPreview" src="/assets/trimix-symbol.png" alt="Logo Claro (Día)" />
                   </div>
-                  <p class="muted-sub" id="savedLogoHint">Sube un PNG o JPG; quedará guardado exclusivamente en esta página.</p>
-                  <div class="inline-actions" style="margin-top:10px;">
-                    <label for="mLogoFile" class="btn-subtle btn-sm" style="cursor:pointer;">Subir logo para esta página</label>
-                    <input id="mLogoFile" type="file" accept="image/*" style="display:none;" />
-                    <button type="button" id="btnResetLogo" class="text-btn danger" style="display:none;">Quitar logo</button>
+                  <div class="logo-saved-meta">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <strong id="savedLogoTitle">Logo Claro (Día / Fondos claros)</strong>
+                      <span id="savedLogoBadge" class="badge">Por defecto</span>
+                    </div>
+                    <p class="muted-sub" id="savedLogoHint">Se usa automáticamente en flyers de fondo claro o cuando eliges versión Light.</p>
+                    <div class="inline-actions" style="margin-top:10px;">
+                      <label for="mLogoFile" class="btn-subtle btn-sm" style="cursor:pointer;">Subir logo Light</label>
+                      <input id="mLogoFile" type="file" accept="image/*" style="display:none;" />
+                      <button type="button" id="btnResetLogo" class="text-btn danger" style="display:none;">Quitar</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="logo-saved-strip">
+                  <div class="logo-preview-frame" style="background:#0f172a;">
+                    <img id="savedLogoDarkPreview" src="/assets/trimix-symbol.png" alt="Logo Oscuro (Noche)" />
+                  </div>
+                  <div class="logo-saved-meta">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <strong>Logo Oscuro (Noche / Fondos oscuros)</strong>
+                      <span id="savedLogoDarkBadge" class="badge">Opcional</span>
+                    </div>
+                    <p class="muted-sub" id="savedLogoDarkHint">Ideal en blanco o versión clara para destacar sobre flyers oscuros o neón.</p>
+                    <div class="inline-actions" style="margin-top:10px;">
+                      <label for="mLogoDarkFile" class="btn-dark btn-sm" style="cursor:pointer;">Subir logo Dark</label>
+                      <input id="mLogoDarkFile" type="file" accept="image/*" style="display:none;" />
+                      <button type="button" id="btnResetLogoDark" class="text-btn danger" style="display:none;">Quitar</button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -610,14 +629,35 @@
 
             <hr class="hairline" />
 
-            <!-- OPCIONAL: SUBIR IMAGEN PROPIA A MIS TEMPLATES (CONVERSIÓN PRO AUTOMÁTICA) -->
+            <!-- PERSONALIZACIÓN COMPLETA DEL FLYER (LOGO LIGHT/DARK + TAMAÑO LOGO + TAMAÑO LETRA) -->
+            <div class="flyer-customizer-bar">
+              <div class="field-clean">
+                <label for="flyerLogoVariant">Versión del logo en el flyer</label>
+                <select id="flyerLogoVariant">
+                  <option value="auto">Automático (Light en claro · Dark en oscuro)</option>
+                  <option value="light">Siempre Logo Light (Día)</option>
+                  <option value="dark">Siempre Logo Dark (Noche)</option>
+                  <option value="none">Sin logo</option>
+                </select>
+              </div>
+              <div class="field-clean">
+                <label for="flyerLogoScale">Tamaño del logo: <strong id="flyerLogoScaleVal">100%</strong></label>
+                <input id="flyerLogoScale" type="range" min="60" max="180" step="5" value="100" />
+              </div>
+              <div class="field-clean">
+                <label for="flyerFontScale">Tamaño de las letras: <strong id="flyerFontScaleVal">100%</strong></label>
+                <input id="flyerFontScale" type="range" min="75" max="145" step="5" value="100" />
+              </div>
+            </div>
+
+            <!-- OPCIONAL: SUBIR IMAGEN PROPIA A MIS PLANTILLAS (CONVERSIÓN 1-A-1 CON CONTADOR) -->
             <details class="minimal-details">
-              <summary>¿Quieres subir tu propia plantilla a Mis Templates? (Se convierte automáticamente al mismo nivel Pro)</summary>
-              <p class="muted-sub" style="margin-top:10px;">Al subir tu diseño de referencia, Trimix extrae su paleta real, polaridad (claro/oscuro) y estilo 3D/glass para convertirlo en una plantilla totalmente usable con tu marca, productos y textos completos — igual que las 41 plantillas integradas.</p>
+              <summary>¿Quieres subir tu propia plantilla a Mis Plantillas? (Conversión 1-a-1 editable)</summary>
+              <p class="muted-sub" style="margin-top:10px;">Al subir tu diseño de referencia, Trimix analiza su paleta exacta, composición y jerarquía para convertirlo en una plantilla 1-a-1 completamente moldeable al contenido de esta página.</p>
               <div class="upload-strip" style="margin-top:14px;">
                 <div class="field-clean">
                   <label for="customTplName">Nombre de tu plantilla</label>
-                  <input id="customTplName" type="text" placeholder="Ej: Estilo fondo propio" />
+                  <input id="customTplName" type="text" placeholder="Ej: Mi Flyer Principal" />
                 </div>
                 <div class="field-clean">
                   <label for="customTplFile">Imagen de referencia (PNG, JPG o WEBP)</label>
@@ -656,10 +696,15 @@
                 </div>
               </div>
 
+              <div class="field-clean" style="margin-bottom:14px;">
+                <label for="reelStyleSelect">Estilo predeterminado del Video Reel</label>
+                <select id="reelStyleSelect"></select>
+              </div>
+
               <div id="reelStylesGrid" class="reel-styles-grid"></div>
 
               <div class="field-clean" style="margin-top:18px;">
-                <label for="reelCustomPrompt">Indicaciones personalizadas para tu Video Reel (prompt libre · opcional)</label>
+                <label for="reelCustomPrompt">Indicaciones personalizadas para tu Video Reel <span class="badge ok" style="margin-left:6px;">Prioridad #1 sobre el estilo</span></label>
                 <textarea id="reelCustomPrompt" rows="3" placeholder="Ej: Historia animada 3D que abra puertas hacia la solución, explicando cómo pedir online sin pagar por adelantado y con entrega en menos de 2 minutos..."></textarea>
                 <div class="reel-prompt-chips">
                   <button type="button" class="quick-prod-chip" data-reel-preset="Historia emotiva en animación 3D donde se abren nuevas puertas hacia una solución rápida, confiable y sin cobros por adelantado.">Historia 3D inspiradora</button>
@@ -671,19 +716,34 @@
 
               <div class="reel-options-row">
                 <div class="field-clean">
-                  <label for="reelPaceSelect">Ritmo y duración</label>
-                  <select id="reelPaceSelect">
-                    <option value="energetic">Energético (rápido · 10.5s)</option>
-                    <option value="balanced" selected>Equilibrado (estándar · 12s)</option>
-                    <option value="cinematic">Cinematográfico (pausado · 14s)</option>
+                  <label for="reelDurationSelect">Duración exacta del video</label>
+                  <select id="reelDurationSelect">
+                    <option value="8">8 segundos (impacto rápido)</option>
+                    <option value="10">10 segundos (ágil)</option>
+                    <option value="12" selected>12 segundos (estándar Reels)</option>
+                    <option value="15">15 segundos (detallado)</option>
+                    <option value="20">20 segundos (storytelling)</option>
+                    <option value="30">30 segundos (explicación completa)</option>
                   </select>
                 </div>
                 <div class="field-clean">
-                  <label for="reelAudioSelect">Audio del Reel</label>
+                  <label for="reelPaceSelect">Ritmo visual</label>
+                  <select id="reelPaceSelect">
+                    <option value="energetic">Energético (rápido)</option>
+                    <option value="balanced" selected>Equilibrado (estándar)</option>
+                    <option value="cinematic">Cinematográfico (pausado)</option>
+                  </select>
+                </div>
+                <div class="field-clean">
+                  <label for="reelAudioSelect">Estilo de música del Reel</label>
                   <select id="reelAudioSelect">
-                    <option value="music_sfx" selected>Música moderna + efectos de sonido</option>
-                    <option value="music_soft">Música ambiental suave</option>
-                    <option value="silent">Sin audio (solo visual y subtítulos)</option>
+                    <option value="upbeat_pop" selected>Pop Energético / Comercial (122 BPM)</option>
+                    <option value="electronic_trap">Electrónica / Trap Viral (128 BPM)</option>
+                    <option value="cinematic_epic">Cinematográfico / Épico (92 BPM)</option>
+                    <option value="lofi_chill">Lo-Fi / Chill Elegante (84 BPM)</option>
+                    <option value="corporate_clean">Corporativo / Tech Limpio (112 BPM)</option>
+                    <option value="latin_urban">Urbano / Ritmo Latino (98 BPM)</option>
+                    <option value="silent">Sin música (solo visual y subtítulos)</option>
                   </select>
                 </div>
                 <label class="reel-toggle-inline">
@@ -713,7 +773,7 @@
             <header class="page-header">
               <span class="step-kicker">Paso 5 de 5</span>
               <h2>Genera y publica tu lote diario</h2>
-              <p>Revisa el resumen de tu configuración y crea tus 3 Historias, 1 Flyer Feed, 1 Video Reel MP4 y descripción animada.</p>
+              <p>Revisa el resumen de tu configuración y crea/publica tus <strong>3 Historias, 1 Post cuadrado (1:1) y 1 Video Reel MP4</strong> en tus cuentas conectadas.</p>
             </header>
 
             <!-- RESUMEN LIMPIO SIN BORDES PESADOS -->
@@ -1010,6 +1070,14 @@
 
       <div id="authLoggedInPanel" style="display:none;margin-top:16px;">
         <div class="account-summary-clean">
+          <div style="display:flex;align-items:center;gap:14px;margin-bottom:12px;">
+            <img id="accountAvatarImg" src="/assets/trimix-symbol.png" alt="Foto de perfil" style="width:56px;height:56px;border-radius:50%;object-fit:cover;border:2px solid var(--pink);" />
+            <div>
+              <label for="userAvatarFile" class="btn-subtle btn-sm" style="cursor:pointer;">Cambiar foto de perfil</label>
+              <input id="userAvatarFile" type="file" accept="image/*" style="display:none;" />
+              <div class="muted-sub" style="font-size:11.5px;margin-top:4px;">PNG, JPG o WEBP (máx. 4 MB)</div>
+            </div>
+          </div>
           <div id="accountPlanSummary"></div>
           <div class="inline-actions" style="margin-top:14px;">
             <button id="btnCancelSub" type="button" class="btn-subtle btn-sm" style="display:none;">Cancelar renovación</button>

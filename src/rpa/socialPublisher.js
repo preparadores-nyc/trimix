@@ -370,6 +370,34 @@ async function publishMetaSingleStory(page, { businessQuery, storyPath, ctaUrl, 
 }
 
 async function publishMetaReelOrFeed(page, { businessQuery, videoPath, feedImagePath, caption, pageName, wantFb, wantIg, log }) {
+  let publishedPost = false;
+  let publishedReel = false;
+
+  if (feedImagePath && fs.existsSync(feedImagePath)) {
+    log('Preparando Post Cuadrado 1:1 para tu Feed...');
+    await page.goto(`https://business.facebook.com/latest/composer${businessQuery}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForTimeout(3500);
+    await ensurePlacementCheckboxes(page, { pageName, wantFb, wantIg });
+
+    const fileInput = page.locator('input[type="file"]').first();
+    await fileInput.waitFor({ state: 'attached', timeout: 15000 });
+    await fileInput.setInputFiles(feedImagePath);
+    await page.waitForTimeout(4500);
+
+    const textbox = page.locator('div[role="textbox"], textarea').first();
+    if (await textbox.isVisible().catch(() => false)) {
+      await textbox.click();
+      await page.keyboard.insertText(caption);
+    }
+
+    const pubBtn = page.locator('div[role="button"]:has-text("Publicar"), button:has-text("Publicar"), button:has-text("Publish")').last();
+    await pubBtn.waitFor({ state: 'visible', timeout: 20000 });
+    await pubBtn.click();
+    await page.waitForTimeout(7000);
+    log('Post cuadrado 1:1 publicado en Feed.');
+    publishedPost = true;
+  }
+
   if (videoPath && fs.existsSync(videoPath)) {
     log('Preparando Video Reel vertical...');
     await page.goto(`https://business.facebook.com/latest/reels_composer${businessQuery}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
@@ -400,30 +428,11 @@ async function publishMetaReelOrFeed(page, { businessQuery, videoPath, feedImage
     await shareBtn.click();
     await page.waitForTimeout(8000);
     log('Video Reel MP4 publicado.');
-    return { type: 'reel_video', ok: true };
+    publishedReel = true;
   }
 
-  log('Preparando Flyer para tu Feed...');
-  await page.goto(`https://business.facebook.com/latest/composer${businessQuery}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
-  await page.waitForTimeout(3500);
-
-  const fileInput = page.locator('input[type="file"]').first();
-  await fileInput.waitFor({ state: 'attached', timeout: 15000 });
-  await fileInput.setInputFiles(feedImagePath);
-  await page.waitForTimeout(4500);
-
-  const textbox = page.locator('div[role="textbox"], textarea').first();
-  if (await textbox.isVisible().catch(() => false)) {
-    await textbox.click();
-    await page.keyboard.insertText(caption);
-  }
-
-  const pubBtn = page.locator('div[role="button"]:has-text("Publicar"), button:has-text("Publicar"), button:has-text("Publish")').last();
-  await pubBtn.waitFor({ state: 'visible', timeout: 20000 });
-  await pubBtn.click();
-  await page.waitForTimeout(7000);
-  log('Flyer 4:5 publicado en Feed.');
-  return { type: 'feed_photo', ok: true };
+  const type = (publishedPost && publishedReel) ? 'square_post_and_reel' : (publishedReel ? 'reel_video' : 'feed_photo');
+  return { type, ok: publishedPost || publishedReel };
 }
 
 /**
