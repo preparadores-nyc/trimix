@@ -392,6 +392,9 @@ class TrimixApiClient {
   Future<Map<String, dynamic>> autoOrganizeCalendar(String brandId) =>
       _request('POST', '/api/brands/${Uri.encodeComponent(brandId)}/calendar/auto-organize');
 
+  Future<Map<String, dynamic>> getCalendarDayPreview(String brandId, int dayOffset) =>
+      _request('GET', '/api/brands/${Uri.encodeComponent(brandId)}/calendar/day-preview?dayOffset=$dayOffset');
+
   Future<Map<String, dynamic>> uploadProductImage({
     required String brandId,
     required String productId,

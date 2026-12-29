@@ -42,7 +42,7 @@ const VIEW_META = {
   inicio: { title: 'Inicio', stepIndex: 0 },
   'paso-conectar': { title: 'Paso 1 · Conectar redes', stepIndex: 1 },
   'paso-negocio': { title: 'Paso 2 · Analizar negocio', stepIndex: 2 },
-  'paso-tema': { title: 'Paso 3 · Tema y enfoque', stepIndex: 3 },
+  'paso-tema': { title: 'Paso 3 · Tema y calendario', stepIndex: 3 },
   'paso-estilo': { title: 'Paso 4 · Plantilla de flyer', stepIndex: 4 },
   'paso-publicar': { title: 'Paso 5 · Generar y publicar', stepIndex: 5 },
   planes: { title: 'Planes', stepIndex: 0 },
@@ -788,34 +788,198 @@ async function saveBrandProductOrder(nextProducts, extra = {}) {
   }
 }
 
+let activeCalendarViewMode = 'two_weeks'; // 'week' (7) | 'two_weeks' (14) | 'month' (30)
+let expandedCalendarDayOffset = null;
+let expandedCalendarDayData = null;
+let expandedCalendarDayTab = 'stories';
+
+function getCalendarDaysCountForView(viewMode) {
+  if (viewMode === 'week') return 7;
+  if (viewMode === 'month') return 30;
+  return 14;
+}
+
+function renderExpandedCalendarDayPanel() {
+  const panel = $('calDayExpandedPanel');
+  if (!panel) return;
+  if (expandedCalendarDayOffset === null || !expandedCalendarDayData) {
+    panel.style.display = 'none';
+    panel.innerHTML = '';
+    return;
+  }
+  const d = expandedCalendarDayData;
+  const day = d.day || {};
+  const draft = d.draft || {};
+  const stories = Array.isArray(draft.stories) ? draft.stories : [];
+  const feed = draft.feed || {};
+  const reel = draft.reel || {};
+  const scenes = Array.isArray(reel.scenes) ? reel.scenes : [];
+  const caption = String(draft.caption || '');
+  const dayTitle = `${day.isToday ? 'HOY' : (day.isTomorrow ? 'MAÑANA' : (day.weekday || 'Día'))} · ${day.dayLabel || day.date || ''}`;
+  const tokQs = authToken ? `&token=${encodeURIComponent(authToken)}` : '';
+  const storyPrevUrl = d.previewUrls?.story1 ? `${API_BASE}${d.previewUrls.story1}${tokQs}` : '';
+  const feedPrevUrl = d.previewUrls?.feed ? `${API_BASE}${d.previewUrls.feed}${tokQs}` : '';
+
+  let tabContentHtml = '';
+  if (expandedCalendarDayTab === 'stories') {
+    tabContentHtml = `
+      <div class="cal-exp-cards-grid">
+        ${stories.map((st, idx) => `
+          <div class="cal-exp-piece">
+            <h5>Historia ${idx + 1}/${stories.length}${st.tag ? ` · ${escHtml(st.tag)}` : ''}</h5>
+            <strong>${escHtml(st.headline || '')}${st.accent ? ` — ${escHtml(st.accent)}` : ''}</strong>
+            ${st.detailDescription ? `<p>${escHtml(st.detailDescription)}</p>` : ''}
+            ${Array.isArray(st.cards) && st.cards.length ? `<ul>${st.cards.map((c) => `<li><b>${escHtml(c.title || '')}:</b> ${escHtml(c.desc || '')}</li>`).join('')}</ul>` : ''}
+            ${st.ctaLabel ? `<span class="badge ok">CTA: ${escHtml(st.ctaLabel)}</span>` : ''}
+          </div>
+        `).join('')}
+      </div>
+    `;
+  } else if (expandedCalendarDayTab === 'feed') {
+    tabContentHtml = `
+      <div class="cal-exp-piece">
+        <h5>Post Cuadrado 1:1 · ${escHtml(d.template?.feedName || 'Plantilla')}</h5>
+        <strong>${escHtml(feed.headline || '')}${feed.accent ? ` — ${escHtml(feed.accent)}` : ''}</strong>
+        ${feed.detailDescription ? `<p>${escHtml(feed.detailDescription)}</p>` : ''}
+        ${Array.isArray(feed.cards) && feed.cards.length ? `<ul>${feed.cards.map((c) => `<li><b>${escHtml(c.title || '')}:</b> ${escHtml(c.desc || '')}</li>`).join('')}</ul>` : ''}
+        ${feed.ctaLabel ? `<span class="badge ok">CTA: ${escHtml(feed.ctaLabel)}</span>` : ''}
+      </div>
+    `;
+  } else if (expandedCalendarDayTab === 'reel') {
+    tabContentHtml = `
+      <div class="cal-exp-cards-grid">
+        ${scenes.map((sc, idx) => `
+          <div class="cal-exp-piece">
+            <h5>Escena ${idx + 1} · ${escHtml(sc.kicker || d.reel?.styleName || 'Video Reel')}</h5>
+            <strong>${escHtml(sc.headline || '')}</strong>
+            ${sc.body ? `<p>${escHtml(sc.body)}</p>` : ''}
+            ${sc.captionText ? `<span class="badge">Subtítulo: ${escHtml(sc.captionText)}</span>` : ''}
+          </div>
+        `).join('')}
+      </div>
+      <div style="margin-top:8px;font-size:12px;color:var(--muted);">
+        <strong>Estilo Reel:</strong> ${escHtml(d.reel?.styleName || 'Sincronizado')} · <strong>Duración:</strong> ${escHtml(d.reel?.durationSec || 12)}s · <strong>CTA cierre:</strong> ${escHtml(reel.ctaLabel || 'SOLICITAR AHORA')}
+      </div>
+    `;
+  } else {
+    tabContentHtml = `
+      <div class="cal-exp-piece">
+        <h5>Descripción de Post Cuadrado y Video Reel</h5>
+        <pre class="caption-pre" style="margin:6px 0 0;">${escHtml(caption || 'Sin descripción generada.')}</pre>
+      </div>
+    `;
+  }
+
+  panel.style.display = 'block';
+  panel.innerHTML = `
+    <div class="cal-exp-head">
+      <div>
+        <strong style="font-size:15.5px;color:var(--ink);">Contenido multimedia del día · ${escHtml(dayTitle)}</strong>
+        <div class="cal-exp-meta-pills">
+          <span class="badge ok">${escHtml(formatProductWithPrice(day.product) || draft.featuredProduct?.name || 'Tema del día')}</span>
+          <span class="badge">Flyer: ${escHtml(d.template?.storyName || 'Plantilla')}</span>
+          <span class="badge">Reel: ${escHtml(d.reel?.styleName || 'Sincronizado')} (${escHtml(d.reel?.durationSec || 12)}s)</span>
+          <span class="badge">${stories.length} Historias + 1 Post 1:1 + 1 Reel</span>
+        </div>
+      </div>
+      <div class="inline-actions">
+        ${storyPrevUrl ? `<a href="${escHtml(storyPrevUrl)}" target="_blank" rel="noopener" class="btn-subtle btn-sm">Ver Historia 9:16 ↗</a>` : ''}
+        ${feedPrevUrl ? `<a href="${escHtml(feedPrevUrl)}" target="_blank" rel="noopener" class="btn-subtle btn-sm">Ver Post 1:1 ↗</a>` : ''}
+        <button type="button" id="btnCloseCalDayExpanded" class="btn-ghost btn-sm">Cerrar ✕</button>
+      </div>
+    </div>
+    <div class="cal-exp-tabs">
+      <button type="button" class="cal-exp-tab ${expandedCalendarDayTab === 'stories' ? 'active' : ''}" data-cal-exp-tab="stories">Historias (${stories.length})</button>
+      <button type="button" class="cal-exp-tab ${expandedCalendarDayTab === 'feed' ? 'active' : ''}" data-cal-exp-tab="feed">Post Cuadrado 1:1</button>
+      <button type="button" class="cal-exp-tab ${expandedCalendarDayTab === 'reel' ? 'active' : ''}" data-cal-exp-tab="reel">Video Reel (${scenes.length} escenas)</button>
+      <button type="button" class="cal-exp-tab ${expandedCalendarDayTab === 'caption' ? 'active' : ''}" data-cal-exp-tab="caption">Descripción</button>
+    </div>
+    ${tabContentHtml}
+  `;
+
+  panel.querySelectorAll('[data-cal-exp-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      expandedCalendarDayTab = btn.dataset.calExpTab || 'stories';
+      renderExpandedCalendarDayPanel();
+    });
+  });
+  $('btnCloseCalDayExpanded')?.addEventListener('click', () => {
+    expandedCalendarDayOffset = null;
+    expandedCalendarDayData = null;
+    renderExpandedCalendarDayPanel();
+    document.querySelectorAll('.cal-day-cell.expanded-selected').forEach((el) => el.classList.remove('expanded-selected'));
+  });
+}
+
+async function openCalendarDayPreview(dayOffset) {
+  if (!activeBrandId) return;
+  const panel = $('calDayExpandedPanel');
+  if (expandedCalendarDayOffset === dayOffset && expandedCalendarDayData) {
+    expandedCalendarDayOffset = null;
+    expandedCalendarDayData = null;
+    renderExpandedCalendarDayPanel();
+    document.querySelectorAll('.cal-day-cell.expanded-selected').forEach((el) => el.classList.remove('expanded-selected'));
+    return;
+  }
+  expandedCalendarDayOffset = dayOffset;
+  expandedCalendarDayTab = 'stories';
+  document.querySelectorAll('.cal-day-cell').forEach((el) => {
+    el.classList.toggle('expanded-selected', Number(el.dataset.calOffset) === dayOffset);
+  });
+  if (panel) {
+    panel.style.display = 'block';
+    panel.innerHTML = '<p class="muted-sub">Cargando textos, escenas y vista multimedia de este día...</p>';
+    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  try {
+    const res = await api(`/api/brands/${encodeURIComponent(activeBrandId)}/calendar/day-preview?dayOffset=${dayOffset}`);
+    expandedCalendarDayData = res;
+    renderExpandedCalendarDayPanel();
+  } catch (err) {
+    if (panel) panel.innerHTML = `<p class="feedback-line">${escHtml(err.message)}</p>`;
+  }
+}
+
 function renderProductCalendarGrid(b) {
   const grid = $('productCalendarGrid');
   if (!grid) return;
   const cal = Array.isArray(b?.calendar) ? b.calendar : [];
   const prods = Array.isArray(b?.products) ? b.products : [];
   const overrides = b?.calendarConfig?.dateOverrides || {};
+  const savedView = ['week', 'two_weeks', 'month'].includes(b?.calendarConfig?.viewMode) ? b.calendarConfig.viewMode : activeCalendarViewMode;
+  activeCalendarViewMode = savedView;
+  const daysLimit = getCalendarDaysCountForView(activeCalendarViewMode);
+  const rangeName = activeCalendarViewMode === 'week' ? 'próxima semana (7 días)' : (activeCalendarViewMode === 'month' ? 'mes completo (30 días)' : 'próximas 2 semanas (14 días)');
+
+  if ($('calendarRangeTitle')) $('calendarRangeTitle').textContent = `Calendario de lanzamientos (${rangeName})`;
+  document.querySelectorAll('[data-cal-view]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.calView === activeCalendarViewMode);
+  });
+  grid.classList.toggle('view-week', activeCalendarViewMode === 'week');
+  grid.classList.toggle('view-month', activeCalendarViewMode === 'month');
 
   if ($('calendarScheduleHint')) {
     const sc = b?.schedule || {};
     $('calendarScheduleHint').textContent = sc.enabled
-      ? `Publicación automática activa todos los días a las ${sc.time || '11:00'} hrs para "${b.name}". Haz clic en cualquier día para fijar un producto específico.`
-      : `Modo manual (horario sugerido ${sc.time || '11:00'} hrs). Cada día avanza al siguiente producto de tu lista; puedes fijar cualquier fecha manualmente.`;
+      ? `Publicación automática activa a las ${sc.time || '11:00'} hrs. Toca cualquier día para expandir y ver el contenido completo de sus flyers.`
+      : `Modo manual (${sc.time || '11:00'} hrs). Toca cualquier día para ver los textos, Historias, Post cuadrado, Reel y descripción de ese día.`;
   }
 
   if (!prods.length || !cal.length) {
-    grid.innerHTML = '<div class="empty-state-clean" style="grid-column:1/-1;">Analiza tu página, sube un PDF o agrega productos para ver el calendario diario de lanzamientos.</div>';
+    grid.innerHTML = '<div class="empty-state-clean" style="grid-column:1/-1;">Analiza tu página, sube un PDF o agrega productos para ver el calendario de lanzamientos.</div>';
     return;
   }
 
-  grid.innerHTML = cal.slice(0, 14).map((day) => {
+  grid.innerHTML = cal.slice(0, daysLimit).map((day, dayIdx) => {
     const ovProdId = overrides[day.date] || '';
     const dayTag = day.isToday ? 'HOY' : day.isTomorrow ? 'MAÑANA' : day.weekday;
     const prodLabel = day.product ? formatProductWithPrice(day.product) : 'Sin producto';
     const themeLabel = day.themeLabel || day.product?.category || '';
     const angleLabel = day.recommendedAngleLabel || '';
     const dayImgSrc = day.product?.imageUrl ? (/^https?:/i.test(day.product.imageUrl) ? day.product.imageUrl : `${API_BASE}${day.product.imageUrl}`) : '';
+    const isExp = expandedCalendarDayOffset === dayIdx;
     return `
-      <div class="cal-day-cell ${day.isToday ? 'today' : ''} ${day.isOverride ? 'override' : ''}">
+      <div class="cal-day-cell ${day.isToday ? 'today' : ''} ${day.isOverride ? 'override' : ''} ${isExp ? 'expanded-selected' : ''}" data-cal-offset="${dayIdx}">
         <div class="cal-day-head">
           <span>${escHtml(dayTag)} · ${escHtml(day.dayLabel)}</span>
           <span>${escHtml(day.scheduledTime || '11:00')}</span>
@@ -826,27 +990,40 @@ function renderProductCalendarGrid(b) {
           <div class="cal-day-prod" title="${escHtml(prodLabel)}">${escHtml(prodLabel)}</div>
         </div>
         ${angleLabel ? `<span class="cal-day-angle">${escHtml(angleLabel)}</span>` : ''}
+        <button type="button" class="cal-day-expand-btn" data-expand-cal-day="${dayIdx}">${isExp ? 'Ocultar contenido ▲' : 'Ver contenido del día ▾'}</button>
         <select class="cal-day-select" data-cal-date="${escHtml(day.date)}" aria-label="Producto para ${escHtml(day.date)}">
           <option value="">Auto (secuencia)</option>
           ${prods.map((p, idx) => `<option value="${escHtml(p.id)}" ${ovProdId === p.id ? 'selected' : ''}>${idx + 1}. ${escHtml(formatProductWithPrice(p).slice(0, 36))}</option>`).join('')}
         </select>
         ${day.product ? `
           <div class="cal-day-actions">
-            <label class="text-btn" style="font-size:11.5px;cursor:pointer;" title="${dayImgSrc ? 'Reemplazar imagen' : 'Subir imagen'}">
-              ${dayImgSrc ? 'Reemplazar foto' : '+ Foto'}
-              <input type="file" accept="image/png,image/jpeg,image/webp,image/heic,image/heif" data-cal-upload-img="${escHtml(day.product.id)}" style="display:none;" />
-            </label>
-            ${dayImgSrc ? `<button type="button" class="text-btn danger" style="font-size:11.5px;" data-cal-del-img="${escHtml(day.product.id)}">Eliminar foto</button>` : ''}
-            <button type="button" class="text-btn" style="font-size:11.5px;" data-cal-edit-prod="${escHtml(day.product.id)}">Editar</button>
-            <button type="button" class="text-btn danger" style="font-size:11.5px;" data-cal-del-prod="${escHtml(day.product.id)}">Eliminar</button>
+            ${dayImgSrc ? `<label class="text-btn" style="font-size:11px;cursor:pointer;">Cambiar foto<input type="file" accept="image/png,image/jpeg,image/webp,image/heic,image/heif" data-cal-upload-img="${escHtml(day.product.id)}" style="display:none;" /></label>` : ''}
+            <button type="button" class="text-btn" style="font-size:11px;" data-cal-edit-prod="${escHtml(day.product.id)}">Editar</button>
+            <button type="button" class="text-btn danger" style="font-size:11px;" data-cal-del-prod="${escHtml(day.product.id)}">Quitar</button>
           </div>
         ` : ''}
       </div>
     `;
   }).join('');
 
+  grid.querySelectorAll('[data-expand-cal-day]').forEach((btn) => {
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      openCalendarDayPreview(Number(btn.dataset.expandCalDay || 0));
+    });
+  });
+  grid.querySelectorAll('.cal-day-cell').forEach((cell) => {
+    cell.addEventListener('click', (ev) => {
+      if (ev.target.closest('select, button, label, input, img')) return;
+      openCalendarDayPreview(Number(cell.dataset.calOffset || 0));
+    });
+  });
+
   grid.querySelectorAll('[data-zoom-prod-img]').forEach((imgEl) => {
-    imgEl.addEventListener('click', () => window.open(imgEl.dataset.zoomProdImg, '_blank', 'noopener'));
+    imgEl.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      window.open(imgEl.dataset.zoomProdImg, '_blank', 'noopener');
+    });
   });
   grid.querySelectorAll('[data-cal-upload-img]').forEach((inp) => {
     inp.addEventListener('change', async () => {
@@ -868,25 +1045,16 @@ function renderProductCalendarGrid(b) {
       }
     });
   });
-  grid.querySelectorAll('[data-cal-del-img]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const pid = btn.dataset.calDelImg;
-      if (!pid || !activeBrandId) return;
-      try {
-        await api(`/api/brands/${encodeURIComponent(activeBrandId)}/products/${encodeURIComponent(pid)}/image`, { method: 'DELETE' });
-        await refreshSessionAndBrands();
-        if (typeof scheduleLiveDesignPreviewReload === 'function') scheduleLiveDesignPreviewReload(true);
-      } catch (err) {
-        if ($('orderSaveMsg')) $('orderSaveMsg').textContent = err.message;
-      }
-    });
-  });
 
   grid.querySelectorAll('[data-cal-edit-prod]').forEach((btn) => {
-    btn.addEventListener('click', () => editProductById(btn.dataset.calEditProd));
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      editProductById(btn.dataset.calEditProd);
+    });
   });
   grid.querySelectorAll('[data-cal-del-prod]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
+    btn.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
       const pid = btn.dataset.calDelProd;
       const curBrand = getActiveBrandObj();
       if (!curBrand) return;
@@ -913,6 +1081,27 @@ function renderProductCalendarGrid(b) {
     });
   });
 }
+
+document.querySelectorAll('[data-cal-view]').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const viewMode = btn.dataset.calView || 'two_weeks';
+    activeCalendarViewMode = viewMode;
+    expandedCalendarDayOffset = null;
+    expandedCalendarDayData = null;
+    renderExpandedCalendarDayPanel();
+    const b = getActiveBrandObj();
+    if (b) {
+      b.calendarConfig = { ...(b.calendarConfig || {}), viewMode };
+      renderProductCalendarGrid(b);
+      if (activeBrandId) {
+        api(`/api/brands/${encodeURIComponent(activeBrandId)}/products/order`, {
+          method: 'PUT',
+          body: JSON.stringify({ calendarConfig: { ...(b.calendarConfig || {}), viewMode } })
+        }).catch(() => {});
+      }
+    }
+  });
+});
 
 const PLANNER_WEEKDAYS = [
   { key: 'mon', label: 'Lunes' },
@@ -1020,10 +1209,19 @@ function renderContentAndTopicTab(b) {
 
   if ($('customTopicInput')) $('customTopicInput').value = b.customTopic || '';
   if ($('contentCustomPrompt')) $('contentCustomPrompt').value = b.contentCustomPrompt || '';
+  if ($('topicProductDescInput')) $('topicProductDescInput').value = b.productPostDescription || '';
+  if ($('topicProductDescBadge')) {
+    $('topicProductDescBadge').textContent = b.productPostDescription
+      ? 'Personalizada · Expandir'
+      : 'Automática · Ver y modificar';
+  }
 
   const selected = new Set(Array.isArray(b.contentAngles) && b.contentAngles.length
     ? b.contentAngles
     : ['detallar_pedido', 'como_solicitar', 'beneficios_diferenciales']);
+  if ($('contentAnglesCountBadge')) {
+    $('contentAnglesCountBadge').textContent = `${selected.size} enfoque${selected.size === 1 ? '' : 's'} · Expandir`;
+  }
 
   if (grid && contentAngleOptions.length) {
     grid.innerHTML = contentAngleOptions.map((opt) => {
@@ -1092,6 +1290,8 @@ function renderContentAndTopicTab(b) {
         const prefTplId = String(p.preferredTemplateId || '').trim();
         const prefTplObj = prefTplId ? myTemplates.find((t) => t.id === prefTplId) : null;
 
+        // Si el producto NO tiene imagen ni plantilla específica, mostrar ultra-compacto y colapsado para optimizar espacio
+        const hasMediaUsed = Boolean(prodImgSrc || prefTplId);
         return `
           <div class="rotation-row-shell rotation-row ${isToday ? 'today' : ''} ${isPaused ? 'paused' : ''}" draggable="true" data-prod-idx="${i}">
             <div class="rotation-row-main">
@@ -1100,11 +1300,10 @@ function renderContentAndTopicTab(b) {
                 <span class="rot-order-num">${i + 1}</span>
                 ${prodImgSrc
                   ? `<img src="${escHtml(prodImgSrc)}" alt="${escHtml(p.name)}" class="rot-prod-thumb" data-zoom-prod-img="${escHtml(prodImgSrc)}" title="Vista previa · Clic para ampliar" />`
-                  : `<span class="rot-prod-thumb-empty" title="Sin foto cargada">📷</span>`}
+                  : ''}
                 <div class="rot-info">
                   <strong>${escHtml(p.name)}</strong>
                   <div class="rot-meta">
-                    <span class="badge">${escHtml(sourceLabelSpanish(p.source))}</span>
                     ${p.price ? `<span class="accent-text" style="font-weight:600;">${escHtml(p.price)}</span>` : ''}
                     ${prefTplObj ? `<span class="badge ok">Flyer: ${escHtml(prefTplObj.name)}</span>` : ''}
                     ${whenBadge}
@@ -1112,12 +1311,6 @@ function renderContentAndTopicTab(b) {
                 </div>
               </div>
               <div class="rot-controls">
-                <label class="btn-subtle btn-sm" style="cursor:pointer;" title="Subir o reemplazar foto de este producto (se guarda en tu Biblioteca)">
-                  ${prodImgSrc ? '↻ Reemplazar foto' : '+ Subir foto'}
-                  <input type="file" accept="image/png,image/jpeg,image/webp,image/heic,image/heif" data-upload-prod-img="${escHtml(p.id)}" style="display:none;" />
-                </label>
-                <button type="button" class="text-btn" data-pick-lib-prod="${escHtml(p.id)}" title="Elegir imagen desde tu Biblioteca de carpetas">📁 Biblioteca</button>
-                ${prodImgSrc ? `<button type="button" class="text-btn danger" data-del-prod-img="${escHtml(p.id)}" title="Eliminar imagen de este producto">Eliminar foto</button>` : ''}
                 <button type="button" class="mini-move-btn" data-move-up="${i}" ${i === 0 ? 'disabled' : ''} title="Subir en el orden">↑</button>
                 <button type="button" class="mini-move-btn" data-move-down="${i}" ${i === prods.length - 1 ? 'disabled' : ''} title="Bajar en el orden">↓</button>
                 <button type="button" class="text-btn" data-edit-prod="${i}">Editar</button>
@@ -1125,18 +1318,29 @@ function renderContentAndTopicTab(b) {
                 <button type="button" class="text-btn danger" data-del-prod="${i}">Eliminar</button>
               </div>
             </div>
-            <div class="rot-product-custom-row">
-              <div>
-                <label>Plantilla de flyer para este producto</label>
-                <select data-prod-tpl-id="${escHtml(p.id)}">
-                  <option value="">Usar plantilla general de la página</option>
-                  ${myTemplates.map((t) => `<option value="${escHtml(t.id)}" ${prefTplId === t.id ? 'selected' : ''}>${escHtml(t.name)}</option>`).join('')}
-                </select>
+            <details class="rot-media-collapsible" ${hasMediaUsed ? '' : ''}>
+              <summary>${prodImgSrc ? '🖼 Foto y plantilla del producto ▾' : '+ Agregar foto o plantilla específica (opcional) ▾'}</summary>
+              <div class="rot-media-collapsible-body">
+                <div class="rot-controls" style="justify-content:flex-start;">
+                  <label class="btn-subtle btn-sm" style="cursor:pointer;">
+                    ${prodImgSrc ? '↻ Reemplazar foto' : '+ Subir foto'}
+                    <input type="file" accept="image/png,image/jpeg,image/webp,image/heic,image/heif" data-upload-prod-img="${escHtml(p.id)}" style="display:none;" />
+                  </label>
+                  <button type="button" class="text-btn" data-pick-lib-prod="${escHtml(p.id)}">📁 Biblioteca</button>
+                  ${prodImgSrc ? `<button type="button" class="text-btn danger" data-del-prod-img="${escHtml(p.id)}">Eliminar foto</button>` : ''}
+                  ${prodImgSrc ? `<button type="button" class="btn-subtle btn-sm" data-goto-photo-design="${escHtml(p.id)}">✥ Posición y marco en Diseño ↗</button>` : ''}
+                </div>
+                <div class="rot-product-custom-row" style="margin-top:0;padding-top:0;border-top:none;">
+                  <div>
+                    <label>Plantilla de flyer para este producto</label>
+                    <select data-prod-tpl-id="${escHtml(p.id)}">
+                      <option value="">Usar plantilla general de la página</option>
+                      ${myTemplates.map((t) => `<option value="${escHtml(t.id)}" ${prefTplId === t.id ? 'selected' : ''}>${escHtml(t.name)}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>
               </div>
-              <div style="display:flex;align-items:flex-end;">
-                <button type="button" class="btn-subtle btn-sm" data-goto-photo-design="${escHtml(p.id)}">✥ Ajustar posición y marco en Diseño ↗</button>
-              </div>
-            </div>
+            </details>
           </div>
         `;
       }).join('');
@@ -2850,7 +3054,8 @@ $('btnSaveContentStrategy')?.addEventListener('click', async () => {
         customTopic,
         dailyCustomTopics,
         contentAngles: checked,
-        contentCustomPrompt: $('contentCustomPrompt')?.value?.trim() || ''
+        contentCustomPrompt: $('contentCustomPrompt')?.value?.trim() || '',
+        productPostDescription: $('topicProductDescInput')?.value?.trim() || ''
       })
     });
     $('contentStrategyMsg').textContent = topicMode === 'auto'
@@ -4550,6 +4755,70 @@ $('btnCopyDesignCaption')?.addEventListener('click', async () => {
   } catch {}
 });
 
+// ---- Descripción del producto (Post cuadrado y Video Reel) colapsada en Paso 3 "Tema y calendario" ----
+$('accTopicProductDesc')?.addEventListener('toggle', async () => {
+  const acc = $('accTopicProductDesc');
+  const ta = $('topicProductDescInput');
+  if (!acc?.open || !ta || ta.value.trim() || !activeBrandId) return;
+  if ($('topicProductDescMsg')) $('topicProductDescMsg').textContent = 'Cargando texto sugerido para tu Post cuadrado y Reel...';
+  try {
+    const res = await api('/api/jobs/preview-copy', {
+      method: 'POST',
+      body: JSON.stringify({ brandId: activeBrandId })
+    });
+    if (res.draft?.caption && !ta.value.trim()) {
+      ta.placeholder = res.draft.caption.slice(0, 180) + '...';
+      if ($('topicProductDescMsg')) $('topicProductDescMsg').textContent = 'Pulsa "Cargar sugerida del día" si quieres editar la redacción automática.';
+    }
+  } catch {
+    if ($('topicProductDescMsg')) $('topicProductDescMsg').textContent = '';
+  }
+});
+
+$('btnLoadTopicPostDesc')?.addEventListener('click', async () => {
+  if (!activeBrandId) return;
+  if ($('topicProductDescMsg')) $('topicProductDescMsg').textContent = 'Cargando descripción sugerida del día...';
+  try {
+    const res = await api('/api/jobs/preview-copy', {
+      method: 'POST',
+      body: JSON.stringify({ brandId: activeBrandId })
+    });
+    const cap = String(res.draft?.caption || '').trim();
+    if ($('topicProductDescInput')) $('topicProductDescInput').value = cap;
+    if ($('topicProductDescBadge')) $('topicProductDescBadge').textContent = 'Personalizada · Editando';
+    if ($('topicProductDescMsg')) $('topicProductDescMsg').textContent = 'Descripción cargada. Edítala a tu gusto y pulsa "Aplicar" o "Guardar configuración".';
+    markTabDirty('topics');
+  } catch (err) {
+    if ($('topicProductDescMsg')) $('topicProductDescMsg').textContent = err.message;
+  }
+});
+
+$('btnSuggestTopicPostDesc')?.addEventListener('click', async () => {
+  if (!activeBrandId) return;
+  const tone = $('topicPostDescTone')?.value || 'moderno';
+  if ($('topicProductDescMsg')) $('topicProductDescMsg').textContent = `Redactando descripción en tono "${tone}"...`;
+  try {
+    const res = await api('/api/jobs/suggest-copy', {
+      method: 'POST',
+      body: JSON.stringify({ brandId: activeBrandId, tone })
+    });
+    const cap = String(res.draft?.caption || '').trim();
+    if ($('topicProductDescInput')) $('topicProductDescInput').value = cap;
+    if ($('topicProductDescBadge')) $('topicProductDescBadge').textContent = `Tono ${tone} · Editando`;
+    if ($('topicProductDescMsg')) $('topicProductDescMsg').textContent = `Descripción generada en tono "${tone}". Pulsa "Aplicar" para guardar.`;
+    markTabDirty('topics');
+  } catch (err) {
+    if ($('topicProductDescMsg')) $('topicProductDescMsg').textContent = err.message;
+  }
+});
+
+$('btnClearTopicPostDesc')?.addEventListener('click', () => {
+  if ($('topicProductDescInput')) $('topicProductDescInput').value = '';
+  if ($('topicProductDescBadge')) $('topicProductDescBadge').textContent = 'Automática · Ver y modificar';
+  if ($('topicProductDescMsg')) $('topicProductDescMsg').textContent = 'Volverá a generarse automáticamente según el producto de cada día. Pulsa "Aplicar" para confirmar.';
+  markTabDirty('topics');
+});
+
 // ---- Control Aplicar / Descartar / Reestablecer por cada pestaña (Pasos 1 a 5) ----
 const TAB_VIEW_TO_KEY = {
   'paso-conectar': 'connect',
@@ -4639,7 +4908,8 @@ async function applyTabChanges(tabKey) {
           customTopic: $('customTopicInput')?.value?.trim() || '',
           dailyCustomTopics: collectPerDayPlannerFromDom(),
           contentAngles: checked.length ? checked : ['detallar_pedido'],
-          contentCustomPrompt: $('contentCustomPrompt')?.value?.trim() || ''
+          contentCustomPrompt: $('contentCustomPrompt')?.value?.trim() || '',
+          productPostDescription: $('topicProductDescInput')?.value?.trim() || ''
         })
       });
       if ($('contentStrategyMsg')) $('contentStrategyMsg').textContent = '✓ Cambios aplicados en Temas.';

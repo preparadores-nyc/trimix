@@ -2789,3 +2789,56 @@ test('v3.11.0: Diseño accordions, per-tab Aplicar/Descartar/Reestablecer factor
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('v3.12.0: Tema y calendario (7/14/30-day views), day-preview multimedia endpoint, custom productPostDescription & collapsed unused panels', async () => {
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const reg = registerUser({ name: 'V312 Tester', email: `v312_${Date.now()}@trimix.cl`, password: 'Password123!' });
+  const hdrAuth = { Authorization: `Bearer ${reg.token}` };
+  const hdrJson = { ...hdrAuth, 'Content-Type': 'application/json' };
+  try {
+    const br = await fetch(`${base}/api/brands`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({
+        name: 'Boutique Sol',
+        website: 'boutiquesol.cl',
+        productPostDescription: 'Descripción oficial personalizada para Post Cuadrado y Reel de Boutique Sol ✨',
+        calendarConfig: { viewMode: 'month' },
+        products: [
+          { id: 'p-1', name: 'Vestido Lino', price: '$29.990', description: 'Tejido fresco de temporada.' },
+          { id: 'p-2', name: 'Chaqueta Denim', price: '$44.990', description: 'Corte moderno unisex.' }
+        ]
+      })
+    }).then((r) => r.json());
+    assert.equal(br.ok, true);
+    assert.equal(br.brand.calendarConfig.viewMode, 'month');
+    assert.equal(br.brand.calendar.length, 30, 'Brand calendar must support full month (30 days)');
+    assert.equal(br.brand.productPostDescription.includes('Boutique Sol'), true);
+
+    // Day preview endpoint for dayOffset=5 returns complete multimedia plan (Stories + Feed + Reel + Caption)
+    const dayPrev = await fetch(`${base}/api/brands/${br.brand.id}/calendar/day-preview?dayOffset=5`, {
+      headers: hdrAuth
+    }).then((r) => r.json());
+    assert.equal(dayPrev.ok, true);
+    assert.equal(dayPrev.dayOffset, 5);
+    assert.ok(Array.isArray(dayPrev.draft.stories) && dayPrev.draft.stories.length >= 3);
+    assert.ok(dayPrev.draft.feed && dayPrev.draft.feed.headline);
+    assert.ok(dayPrev.draft.reel && Array.isArray(dayPrev.draft.reel.scenes));
+    assert.equal(dayPrev.draft.caption.includes('Boutique Sol'), true, 'Day preview caption must use custom productPostDescription');
+    assert.ok(dayPrev.previewUrls.story1.includes('dayOffset=5'));
+
+    // HTML checks for "Tema y calendario", 7/14/30 view switcher & collapsed product post description
+    const html = fs.readFileSync(path.join(__dirname, '..', 'docs', 'index.html'), 'utf8');
+    assert.ok(html.includes('Tema y calendario'), 'Web Paso 3 must be named Tema y calendario');
+    assert.ok(html.includes('data-cal-view="week"'), 'Calendar must offer week view');
+    assert.ok(html.includes('data-cal-view="two_weeks"'), 'Calendar must offer 2-week view');
+    assert.ok(html.includes('data-cal-view="month"'), 'Calendar must offer full month view');
+    assert.ok(html.includes('id="accTopicProductDesc"'), 'Paso 3 must have collapsed productPostDescription panel');
+    assert.ok(html.includes('id="calDayExpandedPanel"'), 'Calendar must have expandable day multimedia panel');
+  } finally {
+    deleteUserAccount(reg.user.id);
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

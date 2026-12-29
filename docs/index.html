@@ -83,7 +83,7 @@
 
         <button type="button" class="nav-item step-item" data-view="paso-tema">
           <span class="step-num" id="stepNum-tema">3</span>
-          <span class="nav-label">Tema y enfoque</span>
+          <span class="nav-label">Tema y calendario</span>
         </button>
 
         <button type="button" class="nav-item step-item" data-view="paso-estilo">
@@ -484,7 +484,7 @@
 
             <footer class="step-footer">
               <button type="button" class="btn-ghost" data-view="paso-conectar">← Anterior</button>
-              <button type="button" class="btn-primary" data-view="paso-tema">Siguiente: Tema y enfoque →</button>
+              <button type="button" class="btn-primary" data-view="paso-tema">Siguiente: Tema y calendario →</button>
             </footer>
           </div>
         </section>
@@ -499,8 +499,8 @@
                 <span class="step-kicker">Paso 3 de 5</span>
                 <button type="button" class="tab-reset-mini-btn" data-reset-tab="topics" title="Reestablecer a los valores de fábrica creados al analizar tu página o PDF">↺ Reestablecer</button>
               </div>
-              <h2>Elige de qué hablarán tus flyers</h2>
-              <p>Decide si prefieres que el sistema rote tus productos automáticamente cada día o elegir tú exactamente de qué hablar (nunca se sobreponen).</p>
+              <h2>Tema y calendario</h2>
+              <p>Organiza qué se publicará cada día (vista semanal, quincenal o mensual), expande cualquier día para ver el contenido completo de sus flyers y edita la descripción de tu Post cuadrado y Reel.</p>
             </header>
 
             <!-- SELECTOR DE MODO MUTUAMENTE EXCLUYENTE: AUTOMÁTICO VS PERSONALIZADO -->
@@ -593,13 +593,19 @@
                 </details>
 
                 <div style="margin-top:24px;">
-                  <div class="block-header" style="margin-bottom:12px;">
+                  <div class="block-header cal-dashboard-header" style="margin-bottom:12px;">
                     <div>
-                      <h4 class="sub-h4">Calendario de lanzamientos (próximos 14 días)</h4>
-                      <p class="muted-sub" id="calendarScheduleHint">Un producto distinto por día con su precio.</p>
+                      <h4 class="sub-h4" id="calendarRangeTitle">Calendario de lanzamientos</h4>
+                      <p class="muted-sub" id="calendarScheduleHint">Elige la vista (semana, 2 semanas o mes completo) y haz clic en cualquier día para expandir su contenido multimedia completo.</p>
+                    </div>
+                    <div class="cal-view-switch" id="calViewSwitch" role="tablist" aria-label="Vista del calendario">
+                      <button type="button" class="cal-view-btn" data-cal-view="week">Semana</button>
+                      <button type="button" class="cal-view-btn active" data-cal-view="two_weeks">2 semanas</button>
+                      <button type="button" class="cal-view-btn" data-cal-view="month">Mes completo</button>
                     </div>
                   </div>
                   <div id="productCalendarGrid" class="calendar-launch-grid"></div>
+                  <div id="calDayExpandedPanel" class="cal-day-expanded-panel" style="display:none;"></div>
                 </div>
               </div>
 
@@ -637,16 +643,55 @@
             <hr class="hairline" />
 
             <div class="section-block">
-              <div class="block-header">
-                <div>
-                  <h3>Enfoque del contenido</h3>
-                  <p class="muted-sub">Selecciona una o varias opciones para guiar el mensaje de las 3 Historias y el Feed.</p>
+              <!-- DESCRIPCIÓN DEL PRODUCTO (POST CUADRADO Y REEL) · COLAPSADA POR DEFECTO -->
+              <details class="trimix-accordion" id="accTopicProductDesc" style="margin-bottom:14px;">
+                <summary class="trimix-accordion-summary">
+                  <div class="trimix-acc-left">
+                    <strong>Descripción del producto (Post cuadrado y Video Reel)</strong>
+                    <span class="trimix-opt-badge" id="topicProductDescBadge">Ver y modificar · Colapsado</span>
+                  </div>
+                  <span class="trimix-acc-chevron">▾</span>
+                </summary>
+                <div class="trimix-accordion-body">
+                  <p class="muted-sub" style="margin-bottom:10px;">Revisa o personaliza el texto descriptivo que acompañará al <strong>Post Cuadrado (1:1)</strong> y al <strong>Video Reel</strong>. Si lo dejas vacío, Trimix lo redacta automáticamente según el producto de cada día.</p>
+                  <div class="copy-power-inline" style="margin-bottom:10px;">
+                    <button type="button" id="btnLoadTopicPostDesc" class="btn-subtle btn-sm">Cargar sugerida del día</button>
+                    <select id="topicPostDescTone" style="max-width:210px;">
+                      <option value="moderno">Tono: Moderno y Fresco</option>
+                      <option value="atrevido">Tono: Atrevido y Disruptivo</option>
+                      <option value="corporativo">Tono: Corporativo</option>
+                      <option value="clasico">Tono: Clásico y Confiable</option>
+                      <option value="cercano">Tono: Cercano y Humano</option>
+                      <option value="urgente">Tono: Oferta Urgente</option>
+                      <option value="elegante">Tono: Elegante / Premium</option>
+                    </select>
+                    <button type="button" id="btnSuggestTopicPostDesc" class="btn-primary btn-sm">Generar por tono</button>
+                    <button type="button" id="btnClearTopicPostDesc" class="text-btn">Usar automática</button>
+                  </div>
+                  <div class="field-clean">
+                    <label for="topicProductDescInput">Texto para descripción de Post cuadrado y Reel</label>
+                    <textarea id="topicProductDescInput" rows="5" placeholder="Déjalo vacío para redacción automática por producto, o pulsa 'Cargar sugerida del día' para ver y editar aquí..."></textarea>
+                  </div>
+                  <p id="topicProductDescMsg" class="feedback-line"></p>
                 </div>
-              </div>
+              </details>
 
-              <div id="contentAnglesGrid" class="angles-clean-grid"></div>
+              <!-- ENFOQUE DEL CONTENIDO · COLAPSADO POR DEFECTO PARA OPTIMIZAR ESPACIO -->
+              <details class="trimix-accordion" id="accContentAngles">
+                <summary class="trimix-accordion-summary">
+                  <div class="trimix-acc-left">
+                    <strong>Enfoque del contenido</strong>
+                    <span class="trimix-opt-badge" id="contentAnglesCountBadge">3 enfoques · Expandir</span>
+                  </div>
+                  <span class="trimix-acc-chevron">▾</span>
+                </summary>
+                <div class="trimix-accordion-body">
+                  <p class="muted-sub" style="margin-bottom:12px;">Selecciona una o varias opciones para guiar el mensaje de tus Historias, Post cuadrado y Reel.</p>
+                  <div id="contentAnglesGrid" class="angles-clean-grid"></div>
+                </div>
+              </details>
 
-              <details class="trimix-accordion" style="margin-top:18px;">
+              <details class="trimix-accordion" style="margin-top:14px;">
                 <summary class="trimix-accordion-summary">
                   <div class="trimix-acc-left">
                     <strong>Indicaciones adicionales para tus textos</strong>
@@ -662,16 +707,16 @@
                 </div>
               </details>
 
-              <div style="margin-top:16px;display:flex;align-items:center;gap:12px;">
+              <div style="margin-top:14px;display:flex;align-items:center;gap:12px;">
                 <button type="button" id="btnSaveContentStrategy" class="btn-primary btn-sm">Guardar configuración</button>
                 <span id="contentStrategyMsg" class="feedback-inline"></span>
               </div>
 
-              <!-- PLANTILLAS GUARDABLES DE ESTA SECCIÓN (TEMAS Y ENFOQUE · A NIVEL CUENTA) -->
-              <details class="trimix-accordion" style="margin-top:16px;">
+              <!-- PLANTILLAS GUARDABLES DE ESTA SECCIÓN (TEMA Y CALENDARIO · A NIVEL CUENTA) -->
+              <details class="trimix-accordion" style="margin-top:14px;">
                 <summary class="trimix-accordion-summary">
                   <div class="trimix-acc-left">
-                    <strong>Plantillas guardadas de Temas y Enfoque</strong>
+                    <strong>Plantillas guardadas de Tema y calendario</strong>
                     <span class="trimix-opt-badge" data-preset-count="topics">Visible en todas tus páginas · Opcional</span>
                   </div>
                   <span class="trimix-acc-chevron">▾</span>

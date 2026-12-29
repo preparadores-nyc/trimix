@@ -8,7 +8,7 @@ void main() {
 
     expect(find.text('Conectar'), findsWidgets);
     expect(find.text('Negocio'), findsOneWidget);
-    expect(find.text('Temas'), findsOneWidget);
+    expect(find.text('Tema'), findsOneWidget);
     expect(find.text('Diseño'), findsOneWidget);
     expect(find.text('Publicar'), findsOneWidget);
     expect(find.text('Conecta tus redes'), findsOneWidget);

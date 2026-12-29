@@ -326,7 +326,7 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
     final navTitle = const [
       'Conectar',
       'Negocio',
-      'Temas',
+      'Tema',
       'Diseño y Reel',
       'Publicar',
       'Planes',
@@ -456,7 +456,7 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                   children: [
                     _drawerStepTile(0, '1', 'Conectar redes', hasOAuth),
                     _drawerStepTile(1, '2', 'Analizar negocio y PDFs', hasProducts),
-                    _drawerStepTile(2, '3', 'Temas y calendario', hasProducts),
+                    _drawerStepTile(2, '3', 'Tema y calendario', hasProducts),
                     _drawerStepTile(3, '4', 'Plantillas y Video Reel', true),
                     _drawerStepTile(4, '5', 'Generar y publicar 3+1', false),
                     const Divider(height: 20, color: TrimixColors.border),
@@ -655,7 +655,7 @@ class _TrimixCompactBottomBar extends StatelessWidget {
   static const List<({IconData icon, IconData activeIcon, String label})> _items = [
     (icon: CupertinoIcons.link, activeIcon: CupertinoIcons.link, label: 'Conectar'),
     (icon: CupertinoIcons.doc_text_search, activeIcon: CupertinoIcons.doc_text_search, label: 'Negocio'),
-    (icon: CupertinoIcons.calendar, activeIcon: CupertinoIcons.calendar, label: 'Temas'),
+    (icon: CupertinoIcons.calendar, activeIcon: CupertinoIcons.calendar, label: 'Tema'),
     (icon: CupertinoIcons.square_grid_2x2, activeIcon: CupertinoIcons.square_grid_2x2_fill, label: 'Diseño'),
     (icon: CupertinoIcons.paperplane, activeIcon: CupertinoIcons.paperplane_fill, label: 'Publicar'),
   ];

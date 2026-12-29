@@ -32,6 +32,7 @@ class StepTopicsView extends StatefulWidget {
 class _StepTopicsViewState extends State<StepTopicsView> {
   final _customTopicCtrl = TextEditingController();
   final _customPromptCtrl = TextEditingController();
+  final _postDescCtrl = TextEditingController();
 
   String _topicMode = 'auto';
   String _customScope = 'all_days';
@@ -45,12 +46,36 @@ class _StepTopicsViewState extends State<StepTopicsView> {
   String _loadedBrandId = '';
   String _productsSignature = '';
 
+  // Vista de calendario (Semana 7d / 2 semanas 14d / Mes 30d) + expansión multimedia por día
+  String _calendarViewMode = 'two_weeks';
+  int? _expandedDayOffset;
+  bool _loadingDayPreview = false;
+  Map<String, dynamic>? _expandedDayData;
+  String _expandedDayTab = 'stories';
+  final Set<String> _expandedPhotoProdIds = {};
+
+  // Descripción del producto para Post cuadrado y Reel (colapsada inicialmente)
+  String _postDescTone = 'moderno';
+  bool _postDescBusy = false;
+  String _postDescMsg = '';
+
+  static const List<Map<String, String>> _toneOptions = [
+    {'id': 'moderno', 'label': 'Moderno y Fresco'},
+    {'id': 'atrevido', 'label': 'Atrevido y Disruptivo'},
+    {'id': 'corporativo', 'label': 'Corporativo'},
+    {'id': 'clasico', 'label': 'Clásico y Confiable'},
+    {'id': 'cercano', 'label': 'Cercano y Humano'},
+    {'id': 'urgente', 'label': 'Oferta Urgente'},
+    {'id': 'elegante', 'label': 'Elegante / Premium'},
+  ];
+
   @override
   void initState() {
     super.initState();
     _sync(widget.activeBrand);
     _customTopicCtrl.addListener(_markDirty);
     _customPromptCtrl.addListener(_markDirty);
+    _postDescCtrl.addListener(_markDirty);
   }
 
   void _markDirty() {
@@ -122,6 +147,11 @@ class _StepTopicsViewState extends State<StepTopicsView> {
     _dailyStoriesCount = rawCnt.clamp(1, 20);
     _customTopicCtrl.text = (b['customTopic'] ?? '').toString();
     _customPromptCtrl.text = (b['contentCustomPrompt'] ?? '').toString();
+    _postDescCtrl.text = (b['productPostDescription'] ?? '').toString();
+    final vm = (b['calendarConfig']?['viewMode'] ?? 'two_weeks').toString();
+    _calendarViewMode = const ['week', 'two_weeks', 'month'].contains(vm) ? vm : 'two_weeks';
+    _expandedDayOffset = null;
+    _expandedDayData = null;
     final ang = (b['contentAngles'] as List<dynamic>?)?.map((e) => e.toString()).toSet() ?? {};
     if (ang.isNotEmpty) _selectedAngles = ang;
     _dirty = false;
@@ -132,7 +162,109 @@ class _StepTopicsViewState extends State<StepTopicsView> {
   void dispose() {
     _customTopicCtrl.dispose();
     _customPromptCtrl.dispose();
+    _postDescCtrl.dispose();
     super.dispose();
+  }
+
+  int get _calendarDaysCount => _calendarViewMode == 'week'
+      ? 7
+      : (_calendarViewMode == 'month' ? 30 : 14);
+
+  Future<void> _setCalendarViewMode(String mode) async {
+    setState(() {
+      _calendarViewMode = mode;
+      _expandedDayOffset = null;
+      _expandedDayData = null;
+    });
+    final b = widget.activeBrand;
+    if (b == null) return;
+    try {
+      final calCfg = Map<String, dynamic>.from((b['calendarConfig'] as Map<String, dynamic>?) ?? {});
+      calCfg['viewMode'] = mode;
+      await widget.api.saveProductOrder(b['id'].toString(), products: _orderedProducts, calendarConfig: calCfg);
+    } catch (_) {}
+  }
+
+  Future<void> _toggleExpandCalendarDay(int dayOffset) async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    if (_expandedDayOffset == dayOffset && _expandedDayData != null) {
+      setState(() {
+        _expandedDayOffset = null;
+        _expandedDayData = null;
+      });
+      return;
+    }
+    setState(() {
+      _expandedDayOffset = dayOffset;
+      _expandedDayTab = 'stories';
+      _loadingDayPreview = true;
+      _expandedDayData = null;
+    });
+    try {
+      final res = await widget.api.getCalendarDayPreview(b['id'].toString(), dayOffset);
+      if (mounted && _expandedDayOffset == dayOffset) {
+        setState(() {
+          _expandedDayData = res;
+          _loadingDayPreview = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _loadingDayPreview = false;
+          _msg = e.toString();
+        });
+      }
+    }
+  }
+
+  Future<void> _loadSuggestedPostDesc() async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    setState(() {
+      _postDescBusy = true;
+      _postDescMsg = 'Cargando descripción sugerida del día...';
+    });
+    try {
+      final res = await widget.api.previewBatchCopy(brandId: b['id'].toString());
+      final cap = (res['draft']?['caption'] ?? '').toString();
+      if (mounted) {
+        setState(() {
+          _postDescCtrl.text = cap;
+          _dirty = true;
+          _postDescMsg = 'Descripción cargada. Edítala y toca "Aplicar".';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _postDescMsg = e.toString());
+    } finally {
+      if (mounted) setState(() => _postDescBusy = false);
+    }
+  }
+
+  Future<void> _suggestPostDescByTone() async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    setState(() {
+      _postDescBusy = true;
+      _postDescMsg = 'Generando descripción en tono "$_postDescTone"...';
+    });
+    try {
+      final res = await widget.api.suggestBatchCopy(brandId: b['id'].toString(), tone: _postDescTone);
+      final cap = (res['draft']?['caption'] ?? '').toString();
+      if (mounted) {
+        setState(() {
+          _postDescCtrl.text = cap;
+          _dirty = true;
+          _postDescMsg = 'Descripción generada en tono "$_postDescTone". Toca "Aplicar" para guardar.';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _postDescMsg = e.toString());
+    } finally {
+      if (mounted) setState(() => _postDescBusy = false);
+    }
   }
 
   Future<void> _autoOrganize() async {
@@ -643,6 +775,7 @@ class _StepTopicsViewState extends State<StepTopicsView> {
         'customTopic': _customTopicCtrl.text.trim(),
         'contentAngles': _selectedAngles.isNotEmpty ? _selectedAngles.toList() : ['detallar_pedido'],
         'contentCustomPrompt': _customPromptCtrl.text.trim(),
+        'productPostDescription': _postDescCtrl.text.trim(),
       });
       await widget.onRefresh();
       if (mounted) {
@@ -671,10 +804,10 @@ class _StepTopicsViewState extends State<StepTopicsView> {
       children: [
         TrimixSectionHeader(
           kicker: 'Paso 3 de 5',
-          title: 'Temas y calendario diario',
-          subtitle: 'Elige rotación automática de tus productos/PDFs o define tú exactamente de qué hablar.',
+          title: 'Tema y calendario',
+          subtitle: 'Elige vista semanal, quincenal o mensual, toca cualquier día para ver su contenido completo y edita la descripción del Post y Reel.',
           trailing: TrimixResetTabButton(
-            tabLabel: 'Temas',
+            tabLabel: 'Tema',
             busy: _busy,
             onConfirmedReset: _resetTab,
           ),
@@ -750,18 +883,22 @@ class _StepTopicsViewState extends State<StepTopicsView> {
           ),
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Text(
-                  'Calendario temático (14 días)',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+                  _calendarViewMode == 'week'
+                      ? 'Calendario (Semana · 7 días)'
+                      : _calendarViewMode == 'month'
+                          ? 'Calendario (Mes completo · 30 días)'
+                          : 'Calendario (2 semanas · 14 días)',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: TrimixColors.ink),
                 ),
               ),
               FilledButton.tonalIcon(
                 onPressed: (_busy || prods.isEmpty) ? null : _autoOrganize,
                 icon: const Icon(CupertinoIcons.calendar_badge_plus, size: 15),
-                label: const Text('Organizar PDFs', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                label: const Text('Organizar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 4),
               IconButton.filledTonal(
                 tooltip: 'Mi Biblioteca de Imágenes (carpetas)',
                 onPressed: () => showTrimixMediaLibrarySheet(
@@ -770,9 +907,30 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                   title: 'Mi Biblioteca de Imágenes',
                   selectMode: false,
                 ),
-                icon: const Icon(CupertinoIcons.folder_fill, size: 17),
+                icon: const Icon(CupertinoIcons.folder_fill, size: 16),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+          CupertinoSlidingSegmentedControl<String>(
+            groupValue: _calendarViewMode,
+            children: const {
+              'week': Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Text('Semana (7d)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+              ),
+              'two_weeks': Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Text('2 sem. (14d)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+              ),
+              'month': Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                child: Text('Mes (30d)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+              ),
+            },
+            onValueChanged: (v) {
+              if (v != null) _setCalendarViewMode(v);
+            },
           ),
           const SizedBox(height: 10),
           if (cal.isEmpty || prods.isEmpty)
@@ -780,137 +938,110 @@ class _StepTopicsViewState extends State<StepTopicsView> {
               'Sube un PDF o analiza tu página en el Paso 2 para generar el calendario automático.',
               style: TextStyle(fontSize: 13.5, color: TrimixColors.muted),
             )
-          else
-            SizedBox(
-              height: 140,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: cal.length > 14 ? 14 : cal.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 10),
-                itemBuilder: (_, i) {
-                  final day = cal[i] as Map<String, dynamic>;
-                  final isToday = day['isToday'] == true;
-                  final prod = day['product'] as Map<String, dynamic>?;
-                  final theme = (day['themeLabel'] ?? '').toString();
-                  final angle = (day['recommendedAngleLabel'] ?? '').toString();
-                  final dayImg = (prod?['imageUrl'] ?? '').toString();
-                  return Container(
-                    width: 196,
-                    padding: const EdgeInsets.all(12),
+          else ...[
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: _calendarViewMode == 'month' ? 3 : 2,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: _calendarViewMode == 'month' ? 0.92 : 1.18,
+              ),
+              itemCount: cal.length > _calendarDaysCount ? _calendarDaysCount : cal.length,
+              itemBuilder: (_, i) {
+                final day = cal[i] as Map<String, dynamic>;
+                final isToday = day['isToday'] == true;
+                final isExp = _expandedDayOffset == i;
+                final prod = day['product'] as Map<String, dynamic>?;
+                final dayImg = (prod?['imageUrl'] ?? '').toString();
+                return GestureDetector(
+                  onTap: () => _toggleExpandCalendarDay(i),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    padding: const EdgeInsets.all(9),
                     decoration: BoxDecoration(
-                      color: isToday ? TrimixColors.pink.withValues(alpha: 0.07) : TrimixColors.surface,
+                      color: isExp
+                          ? TrimixColors.pink.withValues(alpha: 0.11)
+                          : isToday
+                              ? TrimixColors.pink.withValues(alpha: 0.05)
+                              : TrimixColors.surface,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: isToday ? TrimixColors.pink : TrimixColors.border),
+                      border: Border.all(
+                        color: (isExp || isToday) ? TrimixColors.pink : TrimixColors.border,
+                        width: isExp ? 1.8 : 1,
+                      ),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
-                            Text(
-                              isToday ? 'Hoy · ${day['dayLabel']}' : '${day['weekday']} · ${day['dayLabel']}',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: isToday ? FontWeight.w600 : FontWeight.w500,
-                                color: isToday ? TrimixColors.pinkDeep : TrimixColors.muted,
+                            Expanded(
+                              child: Text(
+                                isToday ? 'Hoy · ${day['dayLabel']}' : '${day['weekday']} ${day['dayLabel']}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: _calendarViewMode == 'month' ? 10 : 11,
+                                  fontWeight: (isToday || isExp) ? FontWeight.w700 : FontWeight.w600,
+                                  color: (isToday || isExp) ? TrimixColors.pinkDeep : TrimixColors.muted,
+                                ),
                               ),
                             ),
-                            const Spacer(),
-                            Text(
-                              (day['scheduledTime'] ?? '11:00').toString(),
-                              style: const TextStyle(fontSize: 11, color: TrimixColors.muted),
+                            Icon(
+                              isExp ? Icons.keyboard_arrow_up_rounded : Icons.keyboard_arrow_down_rounded,
+                              size: 16,
+                              color: isExp ? TrimixColors.pinkDeep : TrimixColors.muted,
                             ),
                           ],
                         ),
-                        if (theme.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            theme,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: TrimixColors.pinkDeep),
-                          ),
-                        ],
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 5),
                         Expanded(
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               if (dayImg.isNotEmpty) ...[
-                                GestureDetector(
-                                  onTap: () => _previewProductImageFull(dayImg, (prod?['name'] ?? 'Producto').toString()),
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: Image.network(
-                                      widget.api.resolveUrl(dayImg),
-                                      width: 44,
-                                      height: 44,
-                                      fit: BoxFit.cover,
-                                      errorBuilder: (_, __, ___) => const SizedBox(width: 44, height: 44, child: Icon(CupertinoIcons.photo, size: 18)),
-                                    ),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: Image.network(
+                                    widget.api.resolveUrl(dayImg),
+                                    width: _calendarViewMode == 'month' ? 28 : 38,
+                                    height: _calendarViewMode == 'month' ? 28 : 38,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                                   ),
                                 ),
-                                const SizedBox(width: 8),
+                                const SizedBox(width: 6),
                               ],
                               Expanded(
                                 child: Text(
                                   formatProductWithPrice(prod),
-                                  maxLines: 2,
+                                  maxLines: _calendarViewMode == 'month' ? 3 : 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+                                  style: TextStyle(
+                                    fontSize: _calendarViewMode == 'month' ? 11 : 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: TrimixColors.ink,
+                                    height: 1.25,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                         ),
-                        if (angle.isNotEmpty)
-                          Text(
-                            angle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 10.5, color: TrimixColors.muted),
-                          ),
-                        if (prod != null)
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              InkWell(
-                                onTap: _busy ? null : () => _quickReplaceProductImage(prod),
-                                child: const Padding(
-                                  padding: EdgeInsets.all(4),
-                                  child: Icon(CupertinoIcons.photo_on_rectangle, size: 15, color: TrimixColors.pinkDeep),
-                                ),
-                              ),
-                              if (dayImg.isNotEmpty)
-                                InkWell(
-                                  onTap: _busy ? null : () => _quickDeleteProductImage(prod),
-                                  child: const Padding(
-                                    padding: EdgeInsets.all(4),
-                                    child: Icon(CupertinoIcons.xmark_circle, size: 15, color: TrimixColors.danger),
-                                  ),
-                                ),
-                              InkWell(
-                                onTap: () => _editProductDialog(prod),
-                                child: const Padding(
-                                  padding: EdgeInsets.all(4),
-                                  child: Icon(Icons.edit_outlined, size: 15, color: TrimixColors.inkSoft),
-                                ),
-                              ),
-                              InkWell(
-                                onTap: () => _deleteProductById((prod['id'] ?? '').toString()),
-                                child: const Padding(
-                                  padding: EdgeInsets.all(4),
-                                  child: Icon(CupertinoIcons.trash, size: 14, color: TrimixColors.danger),
-                                ),
-                              ),
-                            ],
-                          ),
+                        Text(
+                          isExp ? 'Viendo contenido ▲' : 'Ver contenido ▾',
+                          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: TrimixColors.pinkDeep),
+                        ),
                       ],
                     ),
-                  );
-                },
-              ),
+                  ),
+                );
+              },
             ),
+            if (_expandedDayOffset != null) _buildExpandedCalendarDayCard(),
+          ],
 
           if (prods.isNotEmpty) ...[
             const SizedBox(height: 20),
@@ -1077,105 +1208,118 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 8),
-                          // Vista previa directa de la imagen del producto + Reemplazar / Biblioteca / Eliminar
-                          Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: imgUrl.isNotEmpty ? TrimixColors.bg : TrimixColors.tint.withValues(alpha: 0.55),
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: imgUrl.isNotEmpty
-                                    ? TrimixColors.pink.withValues(alpha: 0.25)
-                                    : TrimixColors.border,
+                          // Optimización de espacio: si el producto NO tiene imagen, mostrar compacto y colapsado para expandir
+                          if (imgUrl.isNotEmpty || _expandedPhotoProdIds.contains((p['id'] ?? '$i').toString())) ...[
+                            const SizedBox(height: 8),
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: imgUrl.isNotEmpty ? TrimixColors.bg : TrimixColors.tint.withValues(alpha: 0.55),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: imgUrl.isNotEmpty
+                                      ? TrimixColors.pink.withValues(alpha: 0.25)
+                                      : TrimixColors.border,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  if (imgUrl.isNotEmpty) ...[
+                                    GestureDetector(
+                                      onTap: () => _previewProductImageFull(imgUrl, (p['name'] ?? 'Producto').toString()),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(9),
+                                        child: Image.network(
+                                          widget.api.resolveUrl(imgUrl),
+                                          width: 52,
+                                          height: 52,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) => const SizedBox(width: 52, height: 52, child: Icon(CupertinoIcons.photo, size: 20)),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                  ],
+                                  Expanded(
+                                    child: Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: [
+                                        FilledButton.tonalIcon(
+                                          style: FilledButton.styleFrom(
+                                            visualDensity: VisualDensity.compact,
+                                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                            minimumSize: const Size(0, 30),
+                                          ),
+                                          onPressed: _busy ? null : () => _quickReplaceProductImage(p),
+                                          icon: Icon(
+                                            imgUrl.isNotEmpty ? CupertinoIcons.arrow_2_circlepath : CupertinoIcons.cloud_upload,
+                                            size: 13.5,
+                                          ),
+                                          label: Text(
+                                            imgUrl.isNotEmpty ? 'Cambiar foto' : '+ Subir foto',
+                                            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                                          ),
+                                        ),
+                                        OutlinedButton.icon(
+                                          style: OutlinedButton.styleFrom(
+                                            visualDensity: VisualDensity.compact,
+                                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                                            minimumSize: const Size(0, 30),
+                                          ),
+                                          onPressed: _busy ? null : () => _quickAssignFromLibrary(p),
+                                          icon: const Icon(CupertinoIcons.folder, size: 13),
+                                          label: const Text('Biblioteca', style: TextStyle(fontSize: 11.5)),
+                                        ),
+                                        if (imgUrl.isNotEmpty)
+                                          TextButton.icon(
+                                            style: TextButton.styleFrom(
+                                              visualDensity: VisualDensity.compact,
+                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                              minimumSize: const Size(0, 30),
+                                              foregroundColor: TrimixColors.danger,
+                                            ),
+                                            onPressed: _busy ? null : () => _quickDeleteProductImage(p),
+                                            icon: const Icon(CupertinoIcons.trash, size: 13),
+                                            label: const Text('Quitar', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                                          )
+                                        else
+                                          TextButton(
+                                            style: TextButton.styleFrom(
+                                              visualDensity: VisualDensity.compact,
+                                              minimumSize: const Size(0, 30),
+                                            ),
+                                            onPressed: () => setState(() => _expandedPhotoProdIds.remove((p['id'] ?? '$i').toString())),
+                                            child: const Text('Ocultar', style: TextStyle(fontSize: 11)),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            child: Row(
-                              children: [
-                                if (imgUrl.isNotEmpty) ...[
-                                  GestureDetector(
-                                    onTap: () => _previewProductImageFull(imgUrl, (p['name'] ?? 'Producto').toString()),
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(9),
-                                      child: Image.network(
-                                        widget.api.resolveUrl(imgUrl),
-                                        width: 58,
-                                        height: 58,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) => Container(
-                                          width: 58,
-                                          height: 58,
-                                          color: TrimixColors.tint,
-                                          alignment: Alignment.center,
-                                          child: const Icon(CupertinoIcons.photo, size: 22, color: TrimixColors.muted),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                ] else ...[
-                                  Container(
-                                    width: 44,
-                                    height: 44,
-                                    decoration: BoxDecoration(
-                                      color: TrimixColors.surface,
-                                      borderRadius: BorderRadius.circular(9),
-                                      border: Border.all(color: TrimixColors.border),
-                                    ),
-                                    alignment: Alignment.center,
-                                    child: const Icon(CupertinoIcons.photo, size: 20, color: TrimixColors.muted),
-                                  ),
-                                  const SizedBox(width: 10),
-                                ],
-                                Expanded(
-                                  child: Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
+                          ] else
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4, left: 36),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: () => setState(() => _expandedPhotoProdIds.add((p['id'] ?? '$i').toString())),
+                                child: const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 2, horizontal: 4),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      FilledButton.tonalIcon(
-                                        style: FilledButton.styleFrom(
-                                          visualDensity: VisualDensity.compact,
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                          minimumSize: const Size(0, 32),
-                                        ),
-                                        onPressed: _busy ? null : () => _quickReplaceProductImage(p),
-                                        icon: Icon(
-                                          imgUrl.isNotEmpty ? CupertinoIcons.arrow_2_circlepath : CupertinoIcons.cloud_upload,
-                                          size: 14,
-                                        ),
-                                        label: Text(
-                                          imgUrl.isNotEmpty ? 'Reemplazar foto' : '+ Subir foto',
-                                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
-                                        ),
+                                      Icon(CupertinoIcons.photo, size: 12.5, color: TrimixColors.muted),
+                                      SizedBox(width: 4),
+                                      Text(
+                                        '+ Agregar foto opcional ▾',
+                                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: TrimixColors.muted),
                                       ),
-                                      OutlinedButton.icon(
-                                        style: OutlinedButton.styleFrom(
-                                          visualDensity: VisualDensity.compact,
-                                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-                                          minimumSize: const Size(0, 32),
-                                        ),
-                                        onPressed: _busy ? null : () => _quickAssignFromLibrary(p),
-                                        icon: const Icon(CupertinoIcons.folder, size: 13),
-                                        label: const Text('Biblioteca', style: TextStyle(fontSize: 11.5)),
-                                      ),
-                                      if (imgUrl.isNotEmpty)
-                                        TextButton.icon(
-                                          style: TextButton.styleFrom(
-                                            visualDensity: VisualDensity.compact,
-                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                                            minimumSize: const Size(0, 32),
-                                            foregroundColor: TrimixColors.danger,
-                                          ),
-                                          onPressed: _busy ? null : () => _quickDeleteProductImage(p),
-                                          icon: const Icon(CupertinoIcons.trash, size: 13),
-                                          label: const Text('Eliminar foto', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-                                        ),
                                     ],
                                   ),
                                 ),
-                              ],
+                              ),
                             ),
-                          ),
                         ],
                       ),
                     ),
@@ -1208,58 +1352,149 @@ class _StepTopicsViewState extends State<StepTopicsView> {
           ],
         ],
 
-        const SizedBox(height: 20),
-        const Divider(height: 1, color: TrimixColors.border),
-        const SizedBox(height: 16),
+        const SizedBox(height: 18),
 
-        const Text(
-          'Enfoque del contenido',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: TrimixColors.ink),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: widget.contentAngles.map((ang) {
-            final id = ang['id'].toString();
-            final sel = _selectedAngles.contains(id);
-            return FilterChip(
-              selected: sel,
-              selectedColor: TrimixColors.pink.withValues(alpha: 0.12),
-              checkmarkColor: TrimixColors.pinkDeep,
-              label: Text(
-                (ang['label'] ?? id).toString(),
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: sel ? FontWeight.w600 : FontWeight.w400,
+        // DESCRIPCIÓN DEL PRODUCTO (POST CUADRADO Y REEL) · COLAPSADA PRIMERAMENTE
+        TrimixCollapsibleCard(
+          title: 'Descripción del producto (Post cuadrado y Reel)',
+          badge: _postDescCtrl.text.trim().isNotEmpty ? 'Personalizada' : 'Ver y modificar · Colapsado',
+          badgeColor: _postDescCtrl.text.trim().isNotEmpty ? TrimixColors.ok : TrimixColors.muted,
+          icon: CupertinoIcons.doc_text,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 8),
+              const Text(
+                'Texto descriptivo que acompañará al Post Cuadrado (1:1) y al Video Reel. Déjalo vacío para redacción automática diaria.',
+                style: TextStyle(fontSize: 12, color: TrimixColors.muted, height: 1.4),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _postDescTone,
+                      isExpanded: true,
+                      decoration: const InputDecoration(isDense: true, labelText: 'Tono'),
+                      items: _toneOptions
+                          .map((t) => DropdownMenuItem(value: t['id']!, child: Text(t['label']!, style: const TextStyle(fontSize: 12.5))))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _postDescTone = v);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: TrimixColors.pink),
+                    onPressed: _postDescBusy ? null : _suggestPostDescByTone,
+                    child: const Text('Generar', style: TextStyle(fontSize: 12)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  FilledButton.tonal(
+                    onPressed: _postDescBusy ? null : _loadSuggestedPostDesc,
+                    child: const Text('Cargar sugerida del día', style: TextStyle(fontSize: 12)),
+                  ),
+                  if (_postDescCtrl.text.trim().isNotEmpty)
+                    TextButton(
+                      onPressed: () {
+                        setState(() {
+                          _postDescCtrl.clear();
+                          _dirty = true;
+                          _postDescMsg = 'Se usará descripción automática por producto.';
+                        });
+                      },
+                      child: const Text('Usar automática', style: TextStyle(fontSize: 12)),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _postDescCtrl,
+                maxLines: 5,
+                style: const TextStyle(fontSize: 13, height: 1.4),
+                decoration: const InputDecoration(
+                  labelText: 'Descripción de Post cuadrado y Reel',
+                  hintText: 'Toca "Cargar sugerida del día" para revisar y editar...',
                 ),
               ),
-              onSelected: (v) {
-                setState(() {
-                  if (v) {
-                    _selectedAngles.add(id);
-                  } else if (_selectedAngles.length > 1) {
-                    _selectedAngles.remove(id);
-                  }
-                  _dirty = true;
-                });
-              },
-            );
-          }).toList(),
-        ),
-
-        const SizedBox(height: 14),
-        TextField(
-          controller: _customPromptCtrl,
-          maxLines: 2,
-          decoration: const InputDecoration(
-            labelText: 'Indicaciones adicionales (opcional)',
-            hintText: 'Ej: Sin dinero por adelantado y entrega en menos de 2 minutos...',
+              if (_postDescMsg.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(_postDescMsg, style: const TextStyle(fontSize: 11.5, color: TrimixColors.pinkDeep)),
+              ],
+            ],
           ),
         ),
-        const SizedBox(height: 14),
+
+        // ENFOQUE DEL CONTENIDO · COLAPSADO POR DEFECTO PARA OPTIMIZAR ESPACIO
+        TrimixCollapsibleCard(
+          title: 'Enfoque del contenido',
+          badge: '${_selectedAngles.length} activo${_selectedAngles.length == 1 ? '' : 's'} · Expandir',
+          badgeColor: TrimixColors.pinkDeep,
+          icon: CupertinoIcons.slider_horizontal_3,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: widget.contentAngles.map((ang) {
+                final id = ang['id'].toString();
+                final sel = _selectedAngles.contains(id);
+                return FilterChip(
+                  selected: sel,
+                  selectedColor: TrimixColors.pink.withValues(alpha: 0.12),
+                  checkmarkColor: TrimixColors.pinkDeep,
+                  label: Text(
+                    (ang['label'] ?? id).toString(),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: sel ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                  onSelected: (v) {
+                    setState(() {
+                      if (v) {
+                        _selectedAngles.add(id);
+                      } else if (_selectedAngles.length > 1) {
+                        _selectedAngles.remove(id);
+                      }
+                      _dirty = true;
+                    });
+                  },
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+
+        // INDICACIONES ADICIONALES · COLAPSADA SI NO SE HA OCUPADO
+        TrimixCollapsibleCard(
+          title: 'Indicaciones adicionales',
+          badge: _customPromptCtrl.text.trim().isNotEmpty ? 'Configuradas' : 'Opcional · Colapsado',
+          icon: CupertinoIcons.text_quote,
+          initiallyExpanded: _customPromptCtrl.text.trim().isNotEmpty,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: TextField(
+              controller: _customPromptCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Indicaciones adicionales (opcional)',
+                hintText: 'Ej: Sin dinero por adelantado y entrega en menos de 2 minutos...',
+              ),
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 8),
         TrimixGradientButton(
-          label: 'Guardar temas y enfoque',
+          label: 'Guardar tema y calendario',
           icon: CupertinoIcons.checkmark_alt,
           loading: _busy,
           onPressed: _saveStrategy,
@@ -1275,7 +1510,7 @@ class _StepTopicsViewState extends State<StepTopicsView> {
           api: widget.api,
           activeBrand: widget.activeBrand,
           section: 'topics',
-          title: 'Plantillas guardadas de Temas y Enfoque',
+          title: 'Plantillas guardadas de Tema y calendario',
           subtitle: 'Guarda estos ajustes para usarlos en cualquier página de tu cuenta.',
           onBeforeSave: _saveStrategy,
           onApplied: widget.onRefresh,
@@ -1284,7 +1519,7 @@ class _StepTopicsViewState extends State<StepTopicsView> {
         TrimixTabChangesBar(
           visible: _dirty,
           busy: _busy,
-          label: 'Cambios sin aplicar en Temas',
+          label: 'Cambios sin aplicar en Tema',
           onDiscard: _discardChanges,
           onApply: _saveStrategy,
         ),
@@ -1295,6 +1530,237 @@ class _StepTopicsViewState extends State<StepTopicsView> {
           onNext: widget.onNext,
         ),
       ],
+    );
+  }
+
+  Widget _buildExpandedCalendarDayCard() {
+    if (_loadingDayPreview) {
+      return Container(
+        margin: const EdgeInsets.only(top: 10),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: TrimixColors.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: TrimixColors.pink.withValues(alpha: 0.35)),
+        ),
+        child: const Row(
+          children: [
+            SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: TrimixColors.pink)),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text('Cargando contenido multimedia completo de este día...', style: TextStyle(fontSize: 12.5, color: TrimixColors.muted)),
+            ),
+          ],
+        ),
+      );
+    }
+    final data = _expandedDayData;
+    if (data == null) return const SizedBox.shrink();
+    final day = (data['day'] as Map<String, dynamic>?) ?? {};
+    final draft = (data['draft'] as Map<String, dynamic>?) ?? {};
+    final tpl = (data['template'] as Map<String, dynamic>?) ?? {};
+    final reelMeta = (data['reel'] as Map<String, dynamic>?) ?? {};
+    final stories = (draft['stories'] as List<dynamic>?) ?? [];
+    final feed = (draft['feed'] as Map<String, dynamic>?) ?? {};
+    final reel = (draft['reel'] as Map<String, dynamic>?) ?? {};
+    final scenes = (reel['scenes'] as List<dynamic>?) ?? [];
+    final caption = (draft['caption'] ?? '').toString();
+    final prodName = formatProductWithPrice(day['product'] as Map<String, dynamic>?);
+
+    Widget buildBody() {
+      if (_expandedDayTab == 'stories') {
+        return Column(
+          children: [
+            for (var i = 0; i < stories.length; i++)
+              if (stories[i] is Map)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: TrimixColors.bg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: TrimixColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'HISTORIA ${i + 1}/${stories.length}${(stories[i]['tag'] ?? '').toString().isNotEmpty ? ' · ${stories[i]['tag']}' : ''}',
+                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: TrimixColors.pinkDeep),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${stories[i]['headline'] ?? ''}${(stories[i]['accent'] ?? '').toString().isNotEmpty ? ' — ${stories[i]['accent']}' : ''}',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+                      ),
+                      if ((stories[i]['detailDescription'] ?? '').toString().isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text((stories[i]['detailDescription'] ?? '').toString(), style: const TextStyle(fontSize: 12, color: TrimixColors.inkSoft)),
+                      ],
+                      if (stories[i]['cards'] is List)
+                        for (final c in (stories[i]['cards'] as List))
+                          if (c is Map)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: Text('• ${c['title'] ?? ''}: ${c['desc'] ?? ''}', style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted)),
+                            ),
+                    ],
+                  ),
+                ),
+          ],
+        );
+      }
+      if (_expandedDayTab == 'feed') {
+        final cards = (feed['cards'] as List<dynamic>?) ?? [];
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: TrimixColors.bg,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: TrimixColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('POST CUADRADO 1:1 · ${tpl['feedName'] ?? 'Plantilla'}', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: TrimixColors.pinkDeep)),
+              const SizedBox(height: 4),
+              Text('${feed['headline'] ?? ''}${(feed['accent'] ?? '').toString().isNotEmpty ? ' — ${feed['accent']}' : ''}',
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: TrimixColors.ink)),
+              if ((feed['detailDescription'] ?? '').toString().isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text((feed['detailDescription'] ?? '').toString(), style: const TextStyle(fontSize: 12, color: TrimixColors.inkSoft)),
+              ],
+              for (final c in cards)
+                if (c is Map)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Text('• ${c['title'] ?? ''}: ${c['desc'] ?? ''}', style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted)),
+                  ),
+            ],
+          ),
+        );
+      }
+      if (_expandedDayTab == 'reel') {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Estilo: ${reelMeta['styleName'] ?? 'Sincronizado'} · ${reelMeta['durationSec'] ?? 12}s',
+              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: TrimixColors.violet),
+            ),
+            const SizedBox(height: 6),
+            for (var i = 0; i < scenes.length; i++)
+              if (scenes[i] is Map)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
+                    color: TrimixColors.bg,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: TrimixColors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('ESCENA ${i + 1} · ${scenes[i]['kicker'] ?? ''}', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: TrimixColors.violet)),
+                      Text((scenes[i]['headline'] ?? '').toString(), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                      if ((scenes[i]['body'] ?? '').toString().isNotEmpty)
+                        Text((scenes[i]['body'] ?? '').toString(), style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted)),
+                    ],
+                  ),
+                ),
+          ],
+        );
+      }
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: TrimixColors.bg,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: TrimixColors.border),
+        ),
+        child: Text(caption.isNotEmpty ? caption : 'Sin descripción generada.', style: const TextStyle(fontSize: 12.5, height: 1.42, color: TrimixColors.inkSoft)),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: TrimixColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: TrimixColors.pink.withValues(alpha: 0.4), width: 1.4),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${day['isToday'] == true ? 'HOY' : (day['weekday'] ?? 'Día')} · ${day['dayLabel'] ?? ''}',
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: TrimixColors.pinkDeep),
+                    ),
+                    Text(prodName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: TrimixColors.ink)),
+                  ],
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                onPressed: () => setState(() {
+                  _expandedDayOffset = null;
+                  _expandedDayData = null;
+                }),
+                icon: const Icon(Icons.close_rounded, size: 18),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              TrimixStatusChip(label: 'Flyer: ${tpl['storyName'] ?? 'Plantilla'}', color: TrimixColors.pinkDeep),
+              TrimixStatusChip(label: 'Reel: ${reelMeta['styleName'] ?? 'Sync'} (${reelMeta['durationSec'] ?? 12}s)', color: TrimixColors.violet),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final t in [
+                  ('stories', 'Historias (${stories.length})'),
+                  ('feed', 'Post 1:1'),
+                  ('reel', 'Reel (${scenes.length})'),
+                  ('caption', 'Descripción'),
+                ]) ...[
+                  ChoiceChip(
+                    selected: _expandedDayTab == t.$1,
+                    showCheckmark: false,
+                    selectedColor: TrimixColors.pink,
+                    label: Text(
+                      t.$2,
+                      style: TextStyle(fontSize: 11.5, color: _expandedDayTab == t.$1 ? Colors.white : TrimixColors.inkSoft),
+                    ),
+                    onSelected: (_) => setState(() => _expandedDayTab = t.$1),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          buildBody(),
+        ],
+      ),
     );
   }
 }

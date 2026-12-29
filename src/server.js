@@ -157,7 +157,7 @@ function readMobileAppVersion() {
       if (m) return m[1].trim();
     }
   } catch {}
-  return '3.11.0';
+  return '3.12.0';
 }
 const MOBILE_APP_VERSION = readMobileAppVersion();
 
@@ -963,8 +963,10 @@ async function buildLivePreviewHtmlForRequest(req, tpl) {
 
   const logoDataUri = await resolveEffectiveBrandLogo(effectiveBrand, tpl.dark !== false);
   const allProds = Array.isArray(effectiveBrand?.products) ? effectiveBrand.products : [];
+  const rawDayOffset = Number(req.query.dayOffset || 0);
+  const dayOffset = Number.isFinite(rawDayOffset) && rawDayOffset >= 0 ? Math.min(31, Math.floor(rawDayOffset)) : 0;
   let previewBatch = null;
-  try { previewBatch = buildDailyBatchForBrand(effectiveBrand, 0); } catch {}
+  try { previewBatch = buildDailyBatchForBrand(effectiveBrand, dayOffset); } catch {}
   const reqProdId = String(req.query.productId || '').trim();
   const requestedProd = reqProdId ? allProds.find((p) => String(p?.id || '') === reqProdId) : null;
   const activeProd = (requestedProd?.imageUrl ? requestedProd : null)
@@ -992,6 +994,7 @@ async function buildLivePreviewHtmlForRequest(req, tpl) {
     {
       seedSalt,
       slideIndex,
+      dayOffset,
       productImageConfig: fsc.productImageConfig,
       ...(hasTopicOverride ? { topicOverride } : {})
     }
@@ -1167,7 +1170,7 @@ function sanitizeBrandForClient(b, includeOwnerHandles = false) {
   return {
     ...b,
     businessDocs: docs,
-    calendar: buildProductCalendar(b, 14),
+    calendar: buildProductCalendar(b, 30),
     credentials: getBrandCredentialSummary(b.id, { includeOwnerHandles })
   };
 }
@@ -1792,8 +1795,8 @@ app.post('/api/brands/:brandId/calendar/auto-organize', (req, res) => {
 app.get('/api/brands/:brandId/calendar', (req, res) => {
   const actor = resolveActor(req);
   const brand = getBrand(req.params.brandId, actor.ownerId);
-  if (!brand) return res.status(404).json({ ok: false, error: 'PÃ¡gina no encontrada.' });
-  const days = Math.max(7, Math.min(31, Number(req.query.days || 14)));
+  if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+  const days = Math.max(7, Math.min(31, Number(req.query.days || 30)));
   res.json({
     ok: true,
     brandId: brand.id,
@@ -1802,6 +1805,62 @@ app.get('/api/brands/:brandId/calendar', (req, res) => {
     products: brand.products || [],
     calendar: buildProductCalendar(brand, days)
   });
+});
+
+// Contenido multimedia completo proyectado para cualquier día del calendario (Historias + Post 1:1 + Reel + Descripción)
+app.get('/api/brands/:brandId/calendar/day-preview', async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    const rawOffset = Number(req.query.dayOffset || 0);
+    const dayOffset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.min(30, Math.floor(rawOffset)) : 0;
+    const cal = buildProductCalendar(brand, Math.max(dayOffset + 1, 7));
+    const dayInfo = cal[dayOffset] || cal[0] || null;
+    const draft = await buildBatchCopyDraft({
+      brand,
+      dayOffset,
+      dailyStoriesProductCount: brand.dailyStoriesProductCount || 1
+    });
+    const { resolveTemplateForDay } = require('./creative/templateCatalog');
+    const { resolveReelStyleForDay } = require('./creative/reelDirector');
+    const storyRot = resolveTemplateForDay(brand, { format: 'story', dayOffset });
+    const feedRot = resolveTemplateForDay(brand, { format: 'feed', dayOffset });
+    const reelRot = resolveReelStyleForDay(brand, dayOffset);
+    const prefTplId = String(dayInfo?.product?.preferredTemplateId || '').trim();
+    const prefTpl = prefTplId ? (getTemplateById(prefTplId, actor.ownerId) || getTemplateById(prefTplId, null)) : null;
+    const activeStoryTpl = prefTpl || storyRot.template;
+    const activeFeedTpl = prefTpl || feedRot.template;
+
+    return res.json({
+      ok: true,
+      dayOffset,
+      day: dayInfo,
+      template: {
+        storyId: activeStoryTpl?.id || 'glass-pink',
+        storyName: activeStoryTpl?.name || 'Glass Neon Pink',
+        feedId: activeFeedTpl?.id || 'glass-pink',
+        feedName: activeFeedTpl?.name || 'Glass Neon Pink',
+        isRotating: Boolean(storyRot.isRotating)
+      },
+      reel: {
+        styleId: reelRot.style || 'flyer_sync',
+        styleName: reelRot.styleOption?.name || 'Sincronizado con tus Flyers',
+        durationSec: reelRot.effectiveReelConfig?.durationSec || 12,
+        audioMode: reelRot.effectiveReelConfig?.audioMode || 'upbeat_pop',
+        isRotating: Boolean(reelRot.isRotating)
+      },
+      previewUrls: {
+        story1: `/api/templates/${encodeURIComponent(activeStoryTpl?.id || 'glass-pink')}/preview?format=story&slideIndex=0&dayOffset=${dayOffset}&brandId=${encodeURIComponent(brand.id)}`,
+        story1Image: `/api/templates/${encodeURIComponent(activeStoryTpl?.id || 'glass-pink')}/preview-image?format=story&slideIndex=0&dayOffset=${dayOffset}&brandId=${encodeURIComponent(brand.id)}`,
+        feed: `/api/templates/${encodeURIComponent(activeFeedTpl?.id || 'glass-pink')}/preview?format=feed&dayOffset=${dayOffset}&brandId=${encodeURIComponent(brand.id)}`,
+        feedImage: `/api/templates/${encodeURIComponent(activeFeedTpl?.id || 'glass-pink')}/preview-image?format=feed&dayOffset=${dayOffset}&brandId=${encodeURIComponent(brand.id)}`
+      },
+      draft
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
 });
 
 app.put('/api/brands/:brandId/products/order', (req, res) => {
@@ -1846,6 +1905,9 @@ app.put('/api/brands/:brandId/products/order', (req, res) => {
       startDate: req.body?.resetStartToday
         ? todayKey
         : (incomingCal.startDate !== undefined ? incomingCal.startDate : (prevCal.startDate || todayKey)),
+      viewMode: ['week', 'two_weeks', 'month'].includes(String(incomingCal.viewMode || ''))
+        ? String(incomingCal.viewMode)
+        : (['week', 'two_weeks', 'month'].includes(String(prevCal.viewMode || '')) ? String(prevCal.viewMode) : 'two_weeks'),
       disabledProductIds: Array.isArray(incomingCal.disabledProductIds)
         ? incomingCal.disabledProductIds
         : (Array.isArray(prevCal.disabledProductIds) ? prevCal.disabledProductIds : []),
@@ -1865,8 +1927,8 @@ app.put('/api/brands/:brandId/products/order', (req, res) => {
 
     res.json({
       ok: true,
-      brand: { ...updated, credentials: getBrandCredentialSummary(updated.id, { includeOwnerHandles: !actor.isGuest }) },
-      calendar: buildProductCalendar(updated, 14)
+      brand: sanitizeBrandForClient(updated, !actor.isGuest),
+      calendar: buildProductCalendar(updated, 30)
     });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });

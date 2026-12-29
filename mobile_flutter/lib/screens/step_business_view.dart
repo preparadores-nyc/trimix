@@ -443,40 +443,41 @@ class _StepBusinessViewState extends State<StepBusinessView> {
           ],
         ),
         const SizedBox(height: 12),
-        Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: Container(
-                width: 58,
-                height: 58,
-                color: const Color(0xFF0F172A),
-                child: Image.network(
-                  widget.api.resolveUrl((b?['logoDarkUrl'] ?? '').toString()),
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => const Icon(Icons.nightlight_round, color: Colors.white70),
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    b?['logoDarkCustom'] == true ? 'Logo Dark (Noche) guardado' : 'Logo Dark (Noche · opcional)',
-                    style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
+        TrimixCollapsibleCard(
+          title: 'Logo Dark (Noche · fondos oscuros)',
+          badge: b?['logoDarkCustom'] == true ? 'Guardado' : 'Opcional · Colapsado',
+          badgeColor: b?['logoDarkCustom'] == true ? TrimixColors.ok : TrimixColors.muted,
+          icon: CupertinoIcons.moon_stars,
+          initiallyExpanded: b?['logoDarkCustom'] == true,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    width: 54,
+                    height: 54,
+                    color: const Color(0xFF0F172A),
+                    child: Image.network(
+                      widget.api.resolveUrl((b?['logoDarkUrl'] ?? '').toString()),
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) => const Icon(Icons.nightlight_round, color: Colors.white70),
+                    ),
                   ),
-                  const SizedBox(height: 6),
-                  Row(
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
                     children: [
                       OutlinedButton.icon(
                         onPressed: _busy ? null : () => _uploadLogo('dark'),
                         icon: const Icon(CupertinoIcons.moon_stars, size: 15),
                         label: const Text('Subir Dark'),
                       ),
-                      if (b?['logoDarkCustom'] == true) ...[
-                        const SizedBox(width: 6),
+                      if (b?['logoDarkCustom'] == true)
                         TextButton(
                           onPressed: _busy
                               ? null
@@ -486,13 +487,12 @@ class _StepBusinessViewState extends State<StepBusinessView> {
                                 },
                           child: const Text('Quitar'),
                         ),
-                      ],
                     ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
         const SizedBox(height: 14),
         TextField(

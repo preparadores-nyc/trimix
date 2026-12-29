@@ -381,9 +381,11 @@ function buildFactoryDefaultsSnapshot(brand = {}, source = 'analysis') {
       dailyCustomTopics: {},
       contentAngles: ['detallar_pedido', 'como_solicitar', 'beneficios_diferenciales'],
       contentCustomPrompt: '',
+      productPostDescription: '',
       products: cleanProducts,
       calendarConfig: {
         startDate: brand.calendarConfig?.startDate || null,
+        viewMode: 'two_weeks',
         disabledProductIds: [],
         dateOverrides: {}
       }
@@ -452,9 +454,13 @@ function buildResetPatchForTab(brand = {}, rawTab = '') {
         ? tDef.contentAngles
         : ['detallar_pedido', 'como_solicitar', 'beneficios_diferenciales'],
       contentCustomPrompt: String(tDef.contentCustomPrompt || ''),
+      productPostDescription: String(tDef.productPostDescription || ''),
       ...(Array.isArray(tDef.products) && tDef.products.length ? { products: deepCloneSafe(tDef.products) } : {}),
       calendarConfig: {
         startDate: tDef.calendarConfig?.startDate || null,
+        viewMode: ['week', 'two_weeks', 'month'].includes(String(tDef.calendarConfig?.viewMode || ''))
+          ? String(tDef.calendarConfig.viewMode)
+          : 'two_weeks',
         disabledProductIds: [],
         dateOverrides: {}
       }
@@ -544,8 +550,12 @@ function normalizeBrandRecord(b) {
     analysisSourceUrl: String(b.analysisSourceUrl || '').trim(),
     products: Array.isArray(b.products) ? b.products : [],
     businessDocs: Array.isArray(b.businessDocs) ? b.businessDocs : [],
+    productPostDescription: String(b.productPostDescription || '').trim(),
     calendarConfig: {
       startDate: b.calendarConfig?.startDate || null,
+      viewMode: ['week', 'two_weeks', 'month'].includes(String(b.calendarConfig?.viewMode || ''))
+        ? String(b.calendarConfig.viewMode)
+        : 'two_weeks',
       disabledProductIds: Array.isArray(b.calendarConfig?.disabledProductIds) ? b.calendarConfig.disabledProductIds : [],
       dateOverrides: (b.calendarConfig?.dateOverrides && typeof b.calendarConfig.dateOverrides === 'object') ? b.calendarConfig.dateOverrides : {}
     }

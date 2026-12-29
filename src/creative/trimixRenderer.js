@@ -128,6 +128,8 @@ async function resolveLogoDataUri(logoUrlOrData) {
 }
 
 function buildCaption(brand, topic, productOfTheDay = null, angles = []) {
+  const customPostDesc = String(productOfTheDay?.postDescription || brand?.productPostDescription || '').trim();
+  if (customPostDesc) return customPostDesc;
   const domain = cleanBrandDomain(topic.ctaUrl || productOfTheDay?.ctaUrl || brand.website || brand.deepProfile?.discoveredWebsite || '');
   const wa = cleanBrandWhatsapp(brand.whatsapp || '');
   const prodName = String(productOfTheDay?.name || topic.productName || `${topic.headline || ''} ${topic.accent || ''}`).trim();
@@ -375,9 +377,11 @@ function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story', resolvedLogo
   const safeBrand = brand || { name: 'Tu Marca', website: '', whatsapp: '' };
   const rawSlideIdx = Number(previewOpts?.slideIndex || 0);
   const slideIndex = Number.isFinite(rawSlideIdx) && rawSlideIdx >= 0 ? Math.floor(rawSlideIdx) : 0;
+  const rawDayOffset = Number(previewOpts?.dayOffset || 0);
+  const dayOffset = Number.isFinite(rawDayOffset) && rawDayOffset >= 0 ? Math.min(31, Math.floor(rawDayOffset)) : 0;
   let batch = null;
   try {
-    batch = selectBatchTopics(safeBrand, 0);
+    batch = selectBatchTopics(safeBrand, dayOffset);
   } catch {}
   const baseTopic = (format === 'feed'
     ? batch?.feedTopic
@@ -406,7 +410,7 @@ function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story', resolvedLogo
   const seedSalt = Number(previewOpts?.seedSalt || 0);
   const previewColorVar = resolveColorPaletteForSlot({
     brand: safeBrand,
-    dayOffset: 0,
+    dayOffset,
     slotIndex: format === 'feed' ? 0 : slideIndex,
     slotKind: format === 'feed' ? 'feed' : 'story',
     seedSalt: Number.isFinite(seedSalt) ? seedSalt : 0
