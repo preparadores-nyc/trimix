@@ -3790,3 +3790,35 @@ input:focus, select:focus, textarea:focus {
   font-size: 11px;
   cursor: pointer;
 }
+
+/* === Pie legal corporativo TSUNAMI SpA (verificación Meta / Google) === */
+.trimix-legal-footer {
+  margin-top: 28px;
+  padding: 16px 24px 22px;
+  border-top: 1px solid var(--hairline);
+  background: #ffffff;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.trimix-legal-footer-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 18px;
+}
+.trimix-legal-footer a {
+  color: var(--pink-deep);
+  text-decoration: none;
+  font-weight: 500;
+}
+.trimix-legal-footer a:hover { text-decoration: underline; }
+.trimix-legal-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
