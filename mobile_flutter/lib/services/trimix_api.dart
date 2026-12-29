@@ -235,10 +235,15 @@ class TrimixApiClient {
     String colorMode = 'original',
     String colorFreq = 'per_piece',
     String colorFill = 'gradient',
+    List<String> gradientColors = const [],
     int seedSalt = 0,
-    String prodImgSize = 'medium',
-    String prodImgPos = 'auto',
-    String prodImgFrame = 'card_glass',
+    int prodImgX = 50,
+    int prodImgY = 24,
+    int prodImgSizePct = 36,
+    String prodImgFrameMode = 'framed',
+    int prodImgBorderWidth = 6,
+    int prodImgBorderRadius = 20,
+    String prodImgBorderColor = '#ffffff',
     int revision = 0,
   }) {
     final qp = <String, String>{
@@ -251,10 +256,15 @@ class TrimixApiClient {
       'colorMode': colorMode,
       'colorFreq': colorFreq,
       'colorFill': colorFill,
+      if (gradientColors.length >= 2) 'gradColors': gradientColors.join(','),
       'seedSalt': '$seedSalt',
-      'prodImgSize': prodImgSize,
-      'prodImgPos': prodImgPos,
-      'prodImgFrame': prodImgFrame,
+      'prodImgX': '$prodImgX',
+      'prodImgY': '$prodImgY',
+      'prodImgSizePct': '$prodImgSizePct',
+      'prodImgFrameMode': prodImgFrameMode,
+      'prodImgBorderWidth': '$prodImgBorderWidth',
+      'prodImgBorderRadius': '$prodImgBorderRadius',
+      'prodImgBorderColor': prodImgBorderColor,
       'rev': '$revision',
       if (_token.isNotEmpty) 'token': _token,
     };
@@ -371,9 +381,7 @@ class TrimixApiClient {
     required String productId,
     required Uint8List bytes,
     required String fileName,
-    String? size,
-    String? position,
-    String? frame,
+    String folderId = '',
   }) =>
       _uploadMultipart(
         '/api/brands/${Uri.encodeComponent(brandId)}/products/${Uri.encodeComponent(productId)}/image',
@@ -381,14 +389,57 @@ class TrimixApiClient {
         bytes: bytes,
         fileName: fileName,
         fields: {
-          if (size != null && size.isNotEmpty) 'size': size,
-          if (position != null && position.isNotEmpty) 'position': position,
-          if (frame != null && frame.isNotEmpty) 'frame': frame,
+          if (folderId.isNotEmpty) 'folderId': folderId,
         },
+      );
+
+  Future<Map<String, dynamic>> assignLibraryImageToProduct(
+    String brandId,
+    String productId,
+    String imageUrl,
+  ) =>
+      _request(
+        'PUT',
+        '/api/brands/${Uri.encodeComponent(brandId)}/products/${Uri.encodeComponent(productId)}/image',
+        body: {'imageUrl': imageUrl},
       );
 
   Future<Map<String, dynamic>> deleteProductImage(String brandId, String productId) =>
       _request('DELETE', '/api/brands/${Uri.encodeComponent(brandId)}/products/${Uri.encodeComponent(productId)}/image');
+
+  // ---- Biblioteca de Imágenes por Carpetas (Nivel Cuenta) ----
+  Future<Map<String, dynamic>> getMediaLibrary({String folderId = 'all'}) =>
+      _request('GET', '/api/media-library?folderId=${Uri.encodeComponent(folderId)}');
+
+  Future<Map<String, dynamic>> createMediaFolder(String name) =>
+      _request('POST', '/api/media-library/folders', body: {'name': name});
+
+  Future<Map<String, dynamic>> renameMediaFolder(String folderId, String name) =>
+      _request('PATCH', '/api/media-library/folders/${Uri.encodeComponent(folderId)}', body: {'name': name});
+
+  Future<Map<String, dynamic>> deleteMediaFolder(String folderId) =>
+      _request('DELETE', '/api/media-library/folders/${Uri.encodeComponent(folderId)}');
+
+  Future<Map<String, dynamic>> uploadMediaLibraryImage({
+    required Uint8List bytes,
+    required String fileName,
+    String folderId = '',
+  }) =>
+      _uploadMultipart(
+        '/api/media-library/upload',
+        fieldName: 'image',
+        bytes: bytes,
+        fileName: fileName,
+        fields: {
+          if (folderId.isNotEmpty) 'folderId': folderId,
+        },
+      );
+
+  Future<Map<String, dynamic>> moveMediaLibraryImage(String imageId, String folderId) =>
+      _request('PATCH', '/api/media-library/images/${Uri.encodeComponent(imageId)}', body: {'folderId': folderId});
+
+  Future<Map<String, dynamic>> deleteMediaLibraryImage(String imageId) =>
+      _request('DELETE', '/api/media-library/images/${Uri.encodeComponent(imageId)}');
 
   Future<Map<String, dynamic>> updateProductSettings(
     String brandId,

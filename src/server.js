@@ -95,17 +95,30 @@ const {
   COLOR_VARIATION_MODES,
   COLOR_VARIATION_FREQUENCIES,
   COLOR_FILL_MODES,
-  CURATED_RANDOM_PALETTES
+  CURATED_RANDOM_PALETTES,
+  ensureAtLeastTwoGradientColors
 } = require('./creative/colorPaletteEngine');
 const {
   ALL_TEXT_SLOT_DEFS,
   inspectTemplateTextSlots
 } = require('./creative/templateTextSlots');
 const {
+  PRODUCT_IMAGE_FRAME_MODES,
   PRODUCT_IMAGE_SIZE_OPTIONS,
   PRODUCT_IMAGE_POSITION_OPTIONS,
-  PRODUCT_IMAGE_FRAME_OPTIONS
+  PRODUCT_IMAGE_FRAME_OPTIONS,
+  normalizeProductImageConfig
 } = require('./creative/templateUtils');
+const {
+  getMediaLibrary,
+  createMediaFolder,
+  renameMediaFolder,
+  deleteMediaFolder,
+  addMediaImage,
+  updateMediaImage,
+  deleteMediaImage,
+  isMediaFileReferenced
+} = require('./creative/mediaLibraryStore');
 const { submitTwoFactorCode } = require('./rpa/socialPublisher');
 const connectSessions = require('./rpa/connectSessions');
 
@@ -141,7 +154,7 @@ function readMobileAppVersion() {
       if (m) return m[1].trim();
     }
   } catch {}
-  return '3.8.0';
+  return '3.9.0';
 }
 const MOBILE_APP_VERSION = readMobileAppVersion();
 
@@ -914,9 +927,20 @@ async function buildLivePreviewHtmlForRequest(req, tpl) {
   if (req.query.colorMode) fsc.colorVariation.mode = String(req.query.colorMode);
   if (req.query.colorFreq) fsc.colorVariation.frequency = String(req.query.colorFreq);
   if (req.query.colorFill) fsc.colorVariation.fillMode = String(req.query.colorFill);
+  if (req.query.gradColors) {
+    const rawCols = String(req.query.gradColors).split(',').map((s) => s.trim()).filter(Boolean);
+    if (rawCols.length) fsc.colorVariation.gradientColors = ensureAtLeastTwoGradientColors(rawCols);
+  }
+  if (req.query.prodImgX !== undefined && Number.isFinite(Number(req.query.prodImgX))) fsc.productImageConfig.posX = Number(req.query.prodImgX);
+  if (req.query.prodImgY !== undefined && Number.isFinite(Number(req.query.prodImgY))) fsc.productImageConfig.posY = Number(req.query.prodImgY);
+  if (req.query.prodImgSizePct !== undefined && Number.isFinite(Number(req.query.prodImgSizePct))) fsc.productImageConfig.sizePct = Number(req.query.prodImgSizePct);
+  if (req.query.prodImgFrameMode) fsc.productImageConfig.frameMode = String(req.query.prodImgFrameMode);
+  if (req.query.prodImgBorderWidth !== undefined && Number.isFinite(Number(req.query.prodImgBorderWidth))) fsc.productImageConfig.borderWidth = Number(req.query.prodImgBorderWidth);
+  if (req.query.prodImgBorderRadius !== undefined && Number.isFinite(Number(req.query.prodImgBorderRadius))) fsc.productImageConfig.borderRadius = Number(req.query.prodImgBorderRadius);
+  if (req.query.prodImgBorderColor) fsc.productImageConfig.borderColor = String(req.query.prodImgBorderColor);
   if (req.query.prodImgSize) fsc.productImageConfig.size = String(req.query.prodImgSize);
-  if (req.query.prodImgPos) fsc.productImageConfig.position = String(req.query.prodImgPos);
   if (req.query.prodImgFrame) fsc.productImageConfig.frame = String(req.query.prodImgFrame);
+  fsc.productImageConfig = normalizeProductImageConfig(fsc.productImageConfig, {}, format !== 'feed');
 
   const effectiveBrand = { ...brand, flyerStyleConfig: fsc };
 
@@ -937,7 +961,10 @@ async function buildLivePreviewHtmlForRequest(req, tpl) {
   const allProds = Array.isArray(effectiveBrand?.products) ? effectiveBrand.products : [];
   let previewBatch = null;
   try { previewBatch = buildDailyBatchForBrand(effectiveBrand, 0); } catch {}
-  const activeProd = (previewBatch?.product?.imageUrl ? previewBatch.product : null)
+  const reqProdId = String(req.query.productId || '').trim();
+  const requestedProd = reqProdId ? allProds.find((p) => String(p?.id || '') === reqProdId) : null;
+  const activeProd = (requestedProd?.imageUrl ? requestedProd : null)
+    || (previewBatch?.product?.imageUrl ? previewBatch.product : null)
     || allProds.find((p) => p?.imageUrl)
     || allProds[0]
     || null;
@@ -1814,7 +1841,8 @@ app.get('/api/flyer-customization-options', (_req, res) => {
     ok: true,
     productImageSizes: PRODUCT_IMAGE_SIZE_OPTIONS,
     productImagePositions: PRODUCT_IMAGE_POSITION_OPTIONS,
-    productImageFrames: PRODUCT_IMAGE_FRAME_OPTIONS,
+    productImageFrames: PRODUCT_IMAGE_FRAME_MODES,
+    productImageFrameModes: PRODUCT_IMAGE_FRAME_MODES,
     colorVariationModes: COLOR_VARIATION_MODES,
     colorVariationFrequencies: COLOR_VARIATION_FREQUENCIES,
     colorFillModes: COLOR_FILL_MODES,
@@ -1824,13 +1852,145 @@ app.get('/api/flyer-customization-options', (_req, res) => {
   });
 });
 
-// Foto personalizada por producto (ej. prendas de ropa o catálogo 1..20 productos diarios)
+async function convertUploadedImageIfHeic(filePath, originalName = '') {
+  let finalPath = filePath;
+  try {
+    const head = fs.readFileSync(finalPath).subarray(0, 32).toString('latin1');
+    const isHeic = /ftyp(?:heic|heix|hevc|hevx|mif1|msf1)/i.test(head) || /\.heic$|\.heif$/i.test(String(originalName || ''));
+    if (isHeic) {
+      const { execFile } = require('node:child_process');
+      const { detectFfmpegPath } = require('./creative/trimixRenderer');
+      const jpgOut = finalPath.replace(/\.[^.]+$/, '') + '-conv.jpg';
+      await new Promise((resolve, reject) => {
+        execFile(detectFfmpegPath(), ['-y', '-i', finalPath, '-frames:v', '1', '-q:v', '3', jpgOut], { windowsHide: true, timeout: 20000 }, (err) => {
+          if (err) reject(err); else resolve();
+        });
+      });
+      if (fs.existsSync(jpgOut) && fs.statSync(jpgOut).size > 200) {
+        try { fs.unlinkSync(finalPath); } catch {}
+        finalPath = jpgOut;
+      }
+    }
+  } catch {}
+  return finalPath;
+}
+
+// ===== BIBLIOTECA DE IMÁGENES POR CARPETAS (NIVEL CUENTA) =====
+app.get('/api/media-library', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    if (actor.isGuest) return res.json({ ok: true, folders: [], images: [], totalImages: 0, unfiledCount: 0 });
+    const folderId = req.query.folderId !== undefined ? String(req.query.folderId) : 'all';
+    const lib = getMediaLibrary(actor.ownerId, folderId);
+    return res.json({ ok: true, ...lib });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/media-library/folders', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    if (actor.isGuest) return res.status(401).json({ ok: false, error: 'Inicia sesión para crear carpetas de imágenes.' });
+    const folder = createMediaFolder(actor.ownerId, req.body?.name);
+    const lib = getMediaLibrary(actor.ownerId, 'all');
+    return res.json({ ok: true, folder, ...lib });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.patch('/api/media-library/folders/:folderId', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    if (actor.isGuest) return res.status(401).json({ ok: false, error: 'Inicia sesión para renombrar carpetas.' });
+    const folder = renameMediaFolder(actor.ownerId, req.params.folderId, req.body?.name);
+    const lib = getMediaLibrary(actor.ownerId, 'all');
+    return res.json({ ok: true, folder, ...lib });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete('/api/media-library/folders/:folderId', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    if (actor.isGuest) return res.status(401).json({ ok: false, error: 'Inicia sesión para eliminar carpetas.' });
+    deleteMediaFolder(actor.ownerId, req.params.folderId);
+    const lib = getMediaLibrary(actor.ownerId, 'all');
+    return res.json({ ok: true, ...lib });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/media-library/upload', uploadProductImage.single('image'), async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    if (actor.isGuest) {
+      if (req.file?.path) try { fs.unlinkSync(req.file.path); } catch {}
+      return res.status(401).json({ ok: false, error: 'Inicia sesión para guardar imágenes en tu cuenta.' });
+    }
+    if (!req.file) return res.status(400).json({ ok: false, error: 'Selecciona una imagen (PNG, JPG, WEBP o HEIC).' });
+    const finalPath = await convertUploadedImageIfHeic(req.file.path, req.file.originalname);
+    const filename = path.basename(finalPath);
+    const url = `/api/product-images/${encodeURIComponent(filename)}`;
+    const sizeBytes = fs.existsSync(finalPath) ? fs.statSync(finalPath).size : (req.file.size || 0);
+    const item = addMediaImage(actor.ownerId, {
+      url,
+      filename,
+      originalName: String(req.body?.originalName || req.file.originalname || filename),
+      folderId: String(req.body?.folderId || ''),
+      mimeType: finalPath.endsWith('.jpg') ? 'image/jpeg' : (req.file.mimetype || 'image/jpeg'),
+      sizeBytes
+    });
+    const lib = getMediaLibrary(actor.ownerId, 'all');
+    return res.json({ ok: true, image: item, ...lib });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.patch('/api/media-library/images/:imageId', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    if (actor.isGuest) return res.status(401).json({ ok: false, error: 'Inicia sesión para editar imágenes.' });
+    const image = updateMediaImage(actor.ownerId, req.params.imageId, {
+      folderId: req.body?.folderId,
+      originalName: req.body?.originalName
+    });
+    const lib = getMediaLibrary(actor.ownerId, 'all');
+    return res.json({ ok: true, image, ...lib });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete('/api/media-library/images/:imageId', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    if (actor.isGuest) return res.status(401).json({ ok: false, error: 'Inicia sesión para eliminar imágenes.' });
+    const removed = deleteMediaImage(actor.ownerId, req.params.imageId);
+    let fname = String(removed?.filename || '');
+    try { fname = decodeURIComponent(fname); } catch {}
+    if (fname && !isMediaFileReferenced(fname)) {
+      const full = path.join(PRODUCT_IMAGES_DIR, path.basename(fname));
+      if (fs.existsSync(full)) try { fs.unlinkSync(full); } catch {}
+    }
+    const lib = getMediaLibrary(actor.ownerId, 'all');
+    return res.json({ ok: true, removed, ...lib });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+// Foto personalizada por producto (se guarda automáticamente en la Biblioteca de Imágenes de la cuenta)
 app.post('/api/brands/:brandId/products/:productId/image', uploadProductImage.single('image'), async (req, res) => {
   try {
     const actor = resolveActor(req);
     const brand = getBrand(req.params.brandId, actor.ownerId);
     if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
-    if (!req.file) return res.status(400).json({ ok: false, error: 'Selecciona una imagen del producto (PNG, JPG o WEBP).' });
+    if (!req.file) return res.status(400).json({ ok: false, error: 'Selecciona una imagen del producto (PNG, JPG, WEBP o HEIC).' });
 
     const pid = String(req.params.productId || '').trim();
     const prods = Array.isArray(brand.products) ? [...brand.products] : [];
@@ -1840,42 +2000,54 @@ app.post('/api/brands/:brandId/products/:productId/image', uploadProductImage.si
       return res.status(404).json({ ok: false, error: 'Producto no encontrado en esta página.' });
     }
 
-    // Si viene foto HEIC/HEIF desde carrete de iPhone, convertir automáticamente a JPG compatible con Chromium
-    let finalPath = req.file.path;
-    try {
-      const head = fs.readFileSync(finalPath).subarray(0, 32).toString('latin1');
-      const isHeic = /ftyp(?:heic|heix|hevc|hevx|mif1|msf1)/i.test(head) || /\.heic$|\.heif$/i.test(String(req.file.originalname || ''));
-      if (isHeic) {
-        const { execFile } = require('node:child_process');
-        const { detectFfmpegPath } = require('./creative/trimixRenderer');
-        const jpgOut = finalPath.replace(/\.[^.]+$/, '') + '-conv.jpg';
-        await new Promise((resolve, reject) => {
-          execFile(detectFfmpegPath(), ['-y', '-i', finalPath, '-frames:v', '1', '-q:v', '3', jpgOut], { windowsHide: true, timeout: 20000 }, (err) => {
-            if (err) reject(err); else resolve();
-          });
-        });
-        if (fs.existsSync(jpgOut) && fs.statSync(jpgOut).size > 200) {
-          try { fs.unlinkSync(finalPath); } catch {}
-          finalPath = jpgOut;
-        }
-      }
-    } catch {}
+    const finalPath = await convertUploadedImageIfHeic(req.file.path, req.file.originalname);
+    const filename = path.basename(finalPath);
+    const imageUrl = `/api/product-images/${encodeURIComponent(filename)}`;
+    const sizeBytes = fs.existsSync(finalPath) ? fs.statSync(finalPath).size : (req.file.size || 0);
 
-    const prevImg = String(prods[idx]?.imageUrl || '');
-    if (prevImg.startsWith('/api/product-images/')) {
-      let oldName = path.basename(prevImg.split('?')[0]);
-      try { oldName = decodeURIComponent(oldName); } catch {}
-      const oldFile = path.join(PRODUCT_IMAGES_DIR, oldName);
-      if (fs.existsSync(oldFile)) try { fs.unlinkSync(oldFile); } catch {}
+    // Guardar automáticamente en la biblioteca de imágenes de la cuenta
+    let mediaItem = null;
+    if (!actor.isGuest) {
+      mediaItem = addMediaImage(actor.ownerId, {
+        url: imageUrl,
+        filename,
+        originalName: String(req.body?.originalName || prods[idx]?.name || req.file.originalname || filename),
+        folderId: String(req.body?.folderId || ''),
+        mimeType: finalPath.endsWith('.jpg') ? 'image/jpeg' : (req.file.mimetype || 'image/jpeg'),
+        sizeBytes
+      });
     }
 
-    const imageUrl = `/api/product-images/${encodeURIComponent(path.basename(finalPath))}`;
     const prevCfg = (prods[idx].imageConfig && typeof prods[idx].imageConfig === 'object') ? prods[idx].imageConfig : {};
-    const nextCfg = {
-      size: String(req.body?.size || prevCfg.size || brand.flyerStyleConfig?.productImageConfig?.size || 'medium'),
-      position: String(req.body?.position || prevCfg.position || brand.flyerStyleConfig?.productImageConfig?.position || 'auto'),
-      frame: String(req.body?.frame || prevCfg.frame || brand.flyerStyleConfig?.productImageConfig?.frame || 'card_glass')
-    };
+    const nextCfg = normalizeProductImageConfig(req.body || {}, { ...(brand.flyerStyleConfig?.productImageConfig || {}), ...prevCfg }, true);
+    prods[idx] = { ...prods[idx], imageUrl, imageConfig: nextCfg };
+    const updated = upsertBrand({ id: brand.id, products: prods }, actor.ownerId);
+    return res.json({
+      ok: true,
+      imageUrl,
+      mediaItem,
+      product: prods[idx],
+      brand: sanitizeBrandForClient(updated, !actor.isGuest)
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+// Asignar una imagen ya guardada en la biblioteca de la cuenta a un producto
+app.put('/api/brands/:brandId/products/:productId/image', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    const pid = String(req.params.productId || '').trim();
+    const prods = Array.isArray(brand.products) ? [...brand.products] : [];
+    const idx = prods.findIndex((p) => String(p?.id || '') === pid);
+    if (idx < 0) return res.status(404).json({ ok: false, error: 'Producto no encontrado.' });
+    const imageUrl = String(req.body?.imageUrl || '').trim();
+    if (!imageUrl) return res.status(400).json({ ok: false, error: 'Indica la imagen a asignar.' });
+    const prevCfg = (prods[idx].imageConfig && typeof prods[idx].imageConfig === 'object') ? prods[idx].imageConfig : {};
+    const nextCfg = normalizeProductImageConfig(req.body?.imageConfig || {}, { ...(brand.flyerStyleConfig?.productImageConfig || {}), ...prevCfg }, true);
     prods[idx] = { ...prods[idx], imageUrl, imageConfig: nextCfg };
     const updated = upsertBrand({ id: brand.id, products: prods }, actor.ownerId);
     return res.json({
@@ -1889,6 +2061,7 @@ app.post('/api/brands/:brandId/products/:productId/image', uploadProductImage.si
   }
 });
 
+// Quitar la imagen de un producto (mantiene el archivo a salvo en la Biblioteca de la cuenta)
 app.delete('/api/brands/:brandId/products/:productId/image', (req, res) => {
   try {
     const actor = resolveActor(req);
@@ -1900,18 +2073,23 @@ app.delete('/api/brands/:brandId/products/:productId/image', (req, res) => {
     if (idx < 0) return res.status(404).json({ ok: false, error: 'Producto no encontrado.' });
     const prevImg = String(prods[idx]?.imageUrl || '');
     if (prevImg.startsWith('/api/product-images/')) {
-      const oldFile = path.join(PRODUCT_IMAGES_DIR, path.basename(prevImg.split('?')[0]));
-      if (fs.existsSync(oldFile)) try { fs.unlinkSync(oldFile); } catch {}
+      let fname = path.basename(prevImg.split('?')[0]);
+      try { fname = decodeURIComponent(fname); } catch {}
+      // Solo borrar físicamente si no está guardada en la Biblioteca de Imágenes de ninguna cuenta
+      if (fname && !isMediaFileReferenced(fname)) {
+        const oldFile = path.join(PRODUCT_IMAGES_DIR, fname);
+        if (fs.existsSync(oldFile)) try { fs.unlinkSync(oldFile); } catch {}
+      }
     }
     prods[idx] = { ...prods[idx], imageUrl: '' };
     const updated = upsertBrand({ id: brand.id, products: prods }, actor.ownerId);
-    return res.json({ ok: true, brand: sanitizeBrandForClient(updated, !actor.isGuest) });
+    return res.json({ ok: true, product: prods[idx], brand: sanitizeBrandForClient(updated, !actor.isGuest) });
   } catch (err) {
     return res.status(400).json({ ok: false, error: err.message });
   }
 });
 
-// Actualizar plantilla preferida, tamaño/posición de foto o datos de un producto específico
+// Actualizar plantilla preferida, ajustes manuales de foto o datos de un producto específico
 app.patch('/api/brands/:brandId/products/:productId', (req, res) => {
   try {
     const actor = resolveActor(req);
@@ -1924,11 +2102,7 @@ app.patch('/api/brands/:brandId/products/:productId', (req, res) => {
     const patch = req.body || {};
     const cur = prods[idx];
     const nextImgCfg = patch.imageConfig && typeof patch.imageConfig === 'object'
-      ? {
-          size: ['compact', 'medium', 'large', 'hero'].includes(String(patch.imageConfig.size || '')) ? String(patch.imageConfig.size) : (cur.imageConfig?.size || 'medium'),
-          position: ['auto', 'top_center', 'center_float', 'right_showcase', 'left_showcase', 'bottom_feature'].includes(String(patch.imageConfig.position || '')) ? String(patch.imageConfig.position) : (cur.imageConfig?.position || 'auto'),
-          frame: ['card_glass', 'polaroid', 'clean_cutout', 'circle_badge'].includes(String(patch.imageConfig.frame || '')) ? String(patch.imageConfig.frame) : (cur.imageConfig?.frame || 'card_glass')
-        }
+      ? normalizeProductImageConfig(patch.imageConfig, cur.imageConfig || {}, true)
       : cur.imageConfig;
 
     prods[idx] = {
@@ -1937,6 +2111,7 @@ app.patch('/api/brands/:brandId/products/:productId', (req, res) => {
       ...(typeof patch.price === 'string' ? { price: patch.price.trim() } : {}),
       ...(typeof patch.description === 'string' ? { description: patch.description.trim(), summary: patch.description.trim() } : {}),
       ...(typeof patch.preferredTemplateId === 'string' ? { preferredTemplateId: patch.preferredTemplateId.trim() } : {}),
+      ...(typeof patch.imageUrl === 'string' ? { imageUrl: patch.imageUrl.trim() } : {}),
       ...(nextImgCfg ? { imageConfig: nextImgCfg } : {})
     };
     const updated = upsertBrand({ id: brand.id, products: prods }, actor.ownerId);

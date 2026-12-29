@@ -26,9 +26,82 @@ const COLOR_VARIATION_FREQUENCIES = [
 ];
 
 const COLOR_FILL_MODES = [
-  { id: 'gradient', label: 'Degradado profesional (1 o más colores según la plantilla)' },
+  { id: 'gradient', label: 'Degradado profesional (mínimo 2 colores)' },
   { id: 'solid', label: 'Color fijo uniforme (fondo sólido limpio)' }
 ];
+
+function sanitizeHexColor(raw) {
+  const s = String(raw || '').trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toLowerCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+    return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`.toLowerCase();
+  }
+  return '';
+}
+
+function hexToHsl(hex) {
+  const c = sanitizeHexColor(hex);
+  if (!c) return [268, 0.78, 0.45];
+  const r = parseInt(c.slice(1, 3), 16) / 255;
+  const g = parseInt(c.slice(3, 5), 16) / 255;
+  const b = parseInt(c.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+  }
+  return [((h % 360) + 360) % 360, s, l];
+}
+
+function hslToHex(h, s, l) {
+  h = ((h % 360) + 360) % 360;
+  s = Math.max(0, Math.min(1, s));
+  l = Math.max(0, Math.min(1, l));
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  let r = 0, g = 0, b = 0;
+  if (h < 60) { r = c; g = x; }
+  else if (h < 120) { r = x; g = c; }
+  else if (h < 180) { g = c; b = x; }
+  else if (h < 240) { g = x; b = c; }
+  else if (h < 300) { r = x; b = c; }
+  else { r = c; b = x; }
+  const toHex = (v) => Math.round((v + m) * 255).toString(16).padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+/**
+ * Garantiza que un degradado tenga SIEMPRE al menos 2 colores distintos.
+ * Si el usuario envía 0 o 1 color (o colores repetidos), calcula un 2do tono armónico complementario.
+ */
+function ensureAtLeastTwoGradientColors(rawColors = [], fallbackA = '#1e1b4b', fallbackB = '#ec4899') {
+  const list = Array.isArray(rawColors)
+    ? rawColors.map(sanitizeHexColor).filter(Boolean)
+    : [];
+  const unique = [];
+  for (const hex of list) {
+    if (!unique.includes(hex)) unique.push(hex);
+    if (unique.length >= 3) break;
+  }
+  if (unique.length >= 2) return unique;
+  if (unique.length === 1) {
+    const [h, s, l] = hexToHsl(unique[0]);
+    const shifted = hslToHex((h + 44) % 360, Math.max(0.55, s), l < 0.35 ? Math.min(0.62, l + 0.24) : Math.max(0.18, l - 0.18));
+    return [unique[0], shifted !== unique[0] ? shifted : sanitizeHexColor(fallbackB) || '#ec4899'];
+  }
+  const a = sanitizeHexColor(fallbackA) || '#1e1b4b';
+  const b = sanitizeHexColor(fallbackB) || '#ec4899';
+  return a === b ? [a, '#06b6d4'] : [a, b];
+}
 
 /**
  * 48 paletas curadas por diseñadores (tonos análogos, complementarios divididos, triádicos,
@@ -91,7 +164,12 @@ function sanitizeColorVariationConfig(raw = {}) {
   const frequency = String(src.frequency || '').toLowerCase() === 'daily' ? 'daily' : 'per_piece';
   const fillMode = String(src.fillMode || '').toLowerCase() === 'solid' ? 'solid' : 'gradient';
   const applyToReel = src.applyToReel !== false;
-  return { mode, frequency, fillMode, applyToReel };
+  const rawGrad = Array.isArray(src.gradientColors)
+    ? src.gradientColors.map(sanitizeHexColor).filter(Boolean)
+    : [];
+  const hasCustomGradient = fillMode === 'gradient' && rawGrad.length > 0;
+  const gradientColors = hasCustomGradient ? ensureAtLeastTwoGradientColors(rawGrad) : [];
+  return { mode, frequency, fillMode, applyToReel, gradientColors };
 }
 
 function hashStringInt(str) {
@@ -159,7 +237,26 @@ function resolveColorPaletteForSlot({
         fillMode: 'solid'
       };
     }
-    return null;
+    const gradCols = cfg.gradientColors && cfg.gradientColors.length
+      ? ensureAtLeastTwoGradientColors(cfg.gradientColors)
+      : [];
+    const [h1, s1] = gradCols.length ? hexToHsl(gradCols[0]) : [268, 0.84];
+    const [h2, s2] = gradCols.length >= 2 ? hexToHsl(gradCols[1]) : [322, 0.88];
+    const [h3, s3] = gradCols.length >= 3 ? hexToHsl(gradCols[2]) : [h2, s2];
+    return {
+      id: gradCols.length ? 'custom-gradient' : 'original-gradient',
+      name: gradCols.length ? 'Degradado personalizado (2+ colores)' : 'Degradado de la plantilla (2+ colores)',
+      mode: gradCols.length ? 'custom_gradient' : 'original',
+      frequency: cfg.frequency,
+      fillMode: 'gradient',
+      enforceMinTwoColors: true,
+      gradientColors: gradCols,
+      h1, s1, h2, s2, h3, s3,
+      bgDarkA: gradCols[0] || undefined,
+      bgDarkB: gradCols[1] || undefined,
+      accent: gradCols[1] || undefined,
+      accent2: gradCols[2] || gradCols[0] || undefined
+    };
   }
 
   const tz = brand?.schedule?.timezone || 'America/Santiago';
@@ -171,7 +268,10 @@ function resolveColorPaletteForSlot({
 
   if (cfg.frequency === 'daily') {
     const chosen = CURATED_RANDOM_PALETTES[((dayBase % total) + total) % total];
-    return { ...chosen, frequency: 'daily', mode: 'random', fillMode: cfg.fillMode };
+    const gradCols = cfg.fillMode === 'gradient'
+      ? ensureAtLeastTwoGradientColors(cfg.gradientColors.length ? cfg.gradientColors : [chosen.bgDarkA, chosen.bgDarkB, chosen.accent])
+      : [];
+    return { ...chosen, frequency: 'daily', mode: 'random', fillMode: cfg.fillMode, enforceMinTwoColors: cfg.fillMode === 'gradient', gradientColors: gradCols };
   }
 
   // `per_piece`: cada Historia, el Post y el Reel tienen desplazamiento único coprimo (7, coprimo con 48)
@@ -180,47 +280,71 @@ function resolveColorPaletteForSlot({
   else if (slotKind === 'reel') pieceOffset = 31;
   const idx = (((dayBase + pieceOffset * 7) % total) + total) % total;
   const chosen = CURATED_RANDOM_PALETTES[idx];
-  return { ...chosen, frequency: 'per_piece', mode: 'random', fillMode: cfg.fillMode };
+  const gradCols = cfg.fillMode === 'gradient'
+    ? ensureAtLeastTwoGradientColors(cfg.gradientColors.length ? cfg.gradientColors : [chosen.bgDarkA, chosen.bgDarkB, chosen.accent])
+    : [];
+  return { ...chosen, frequency: 'per_piece', mode: 'random', fillMode: cfg.fillMode, enforceMinTwoColors: cfg.fillMode === 'gradient', gradientColors: gradCols };
 }
 
 /**
  * Adapta una paleta curada para `reelDirector.js` y `reelStudioEngine.js`, respetando:
  * - Estilos claros (`paper_cut`, `stick_story`, `organic_lifestyle`) vs oscuros.
- * - Estilo de relleno `gradient` (degradado multi-color) vs `solid` (color fijo uniforme).
+ * - Estilo de relleno `gradient` (degradado multi-color de mínimo 2 colores) vs `solid` (color fijo uniforme).
  */
 function buildReelPaletteFromVariation(variation, reelStyle = 'flyer_sync') {
   if (!variation) return null;
   const fillMode = variation.fillMode === 'solid' ? 'solid' : 'gradient';
+  if (variation.mode === 'custom_gradient' && Array.isArray(variation.gradientColors) && variation.gradientColors.length >= 2) {
+    const cols = ensureAtLeastTwoGradientColors(variation.gradientColors);
+    return {
+      bgA: cols[0],
+      bgB: cols[1],
+      accent: cols[1],
+      accent2: cols[2] || cols[0],
+      ink: '#ffffff',
+      soft: 'rgba(241,245,249,0.94)',
+      fillMode: 'gradient',
+      gradientColors: cols,
+      paletteId: 'custom-gradient',
+      paletteName: 'Degradado personalizado (2+ colores)'
+    };
+  }
   if (variation.mode !== 'random') {
-    // Mantener colores por defecto del estilo, pero señalizar fillMode 'solid'
-    return { fillMode, preserveBaseColors: true };
+    // Mantener colores por defecto del estilo, señalizando fillMode ('solid' o 'gradient' de 2+ colores)
+    return { fillMode, preserveBaseColors: true, enforceMinTwoColors: fillMode === 'gradient' };
   }
   const isLightReel = ['paper_cut', 'stick_story', 'organic_lifestyle'].includes(String(reelStyle || ''));
   if (isLightReel) {
     const bgA = fillMode === 'solid' ? (variation.solidLight || variation.bgLightA || '#faf5ef') : (variation.bgLightA || '#faf5ef');
-    const bgB = fillMode === 'solid' ? bgA : (variation.bgLightB || '#efe3d2');
+    const [gA, gB] = fillMode === 'gradient'
+      ? ensureAtLeastTwoGradientColors([bgA, variation.bgLightB || '#efe3d2'])
+      : [bgA, bgA];
     return {
-      bgA,
-      bgB,
+      bgA: gA,
+      bgB: gB,
       accent: variation.accent,
-      accent2: fillMode === 'solid' ? variation.accent : variation.accent2,
+      accent2: fillMode === 'solid' ? variation.accent : (variation.accent2 !== variation.accent ? variation.accent2 : gB),
       ink: '#18181b',
       soft: '#3f3f46',
       fillMode,
+      gradientColors: fillMode === 'gradient' ? [gA, gB] : [],
       paletteId: variation.id,
       paletteName: variation.name
     };
   }
   const bgA = fillMode === 'solid' ? (variation.solidDark || variation.bgDarkA) : variation.bgDarkA;
-  const bgB = fillMode === 'solid' ? bgA : variation.bgDarkB;
+  const [gA, gB] = fillMode === 'gradient'
+    ? ensureAtLeastTwoGradientColors([bgA, variation.bgDarkB])
+    : [bgA, bgA];
   return {
-    bgA,
-    bgB,
+    bgA: gA,
+    bgB: gB,
     accent: variation.accent,
-    accent2: fillMode === 'solid' ? variation.accent : variation.accent2,
+    accent2: fillMode === 'solid' ? variation.accent : (variation.accent2 !== variation.accent ? variation.accent2 : gB),
     ink: '#ffffff',
     soft: 'rgba(241,245,249,0.94)',
     fillMode,
+    gradientColors: fillMode === 'gradient' ? [gA, gB] : [],
     paletteId: variation.id,
     paletteName: variation.name
   };
@@ -231,6 +355,8 @@ module.exports = {
   COLOR_VARIATION_FREQUENCIES,
   COLOR_FILL_MODES,
   CURATED_RANDOM_PALETTES,
+  sanitizeHexColor,
+  ensureAtLeastTwoGradientColors,
   sanitizeColorVariationConfig,
   resolveColorPaletteForSlot,
   buildReelPaletteFromVariation

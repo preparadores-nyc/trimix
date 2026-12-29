@@ -2066,7 +2066,10 @@ test('v3.6.0: per-product flyer template & photo upload (sizes/positions) + prof
 
   // 1) Color palette modes: original vs random (per_piece vs daily)
   const brandOrig = { id: 'ropa-test', flyerStyleConfig: { colorVariation: { mode: 'original', frequency: 'per_piece', applyToReel: true } } };
-  assert.equal(resolveColorPaletteForSlot({ brand: brandOrig, dayOffset: 0, slotIndex: 0, slotKind: 'story' }), null);
+  const origPal = resolveColorPaletteForSlot({ brand: brandOrig, dayOffset: 0, slotIndex: 0, slotKind: 'story' });
+  assert.equal(origPal.mode, 'original');
+  assert.equal(origPal.fillMode, 'gradient');
+  assert.equal(origPal.enforceMinTwoColors, true);
 
   const brandPerPiece = { id: 'ropa-test', flyerStyleConfig: { colorVariation: { mode: 'random', frequency: 'per_piece', applyToReel: true } } };
   const pS1 = resolveColorPaletteForSlot({ brand: brandPerPiece, dayOffset: 0, slotIndex: 0, slotKind: 'story' });
@@ -2120,7 +2123,8 @@ test('v3.6.0: per-product flyer template & photo upload (sizes/positions) + prof
     const opts = await fetch(`${base}/api/flyer-customization-options`).then((r) => r.json());
     assert.equal(opts.ok, true);
     assert.equal(opts.productImageSizes.length, 4);
-    assert.equal(opts.productImagePositions.length, 6);
+    assert.equal(opts.productImagePositions.length, 0);
+    assert.equal(opts.productImageFrameModes.length, 3);
     assert.equal(opts.colorVariationModes.length, 2);
 
     const br = await fetch(`${base}/api/brands`, {
@@ -2493,6 +2497,154 @@ test('v3.8.0: product images render in previews (incl. custom topic & reorder pr
     assert.equal(applied.brand.reelConfig.style, 'cyber_futuristic');
     assert.equal(applied.brand.reelConfig.colorVariation.fillMode, 'solid');
     assert.equal(applied.brand.schedule.time, '07:00');
+  } finally {
+    deleteUserAccount(reg.user.id);
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('v3.9.0: manual product photo positioning + auto reflow + framed/feathered/none modes, account media library with named folders, 2+ color gradients & dual unlimited admins', async () => {
+  const { getPlan } = require('../src/plans/planCatalog');
+  const { ensureAtLeastTwoGradientColors, resolveColorPaletteForSlot } = require('../src/creative/colorPaletteEngine');
+  const { buildHtmlFlyer } = require('../src/creative/htmlTemplates');
+
+  // 1) Both admin emails MUST be unlimited and free
+  const admin1 = getPlan('trial', { email: 'msepulvedavargass@gmail.com' });
+  const admin2 = getPlan('trial', { email: 'josselinesepulveda947@gmail.com' });
+  const regular = getPlan('trial', { email: 'cliente@negocio.cl' });
+  assert.equal(admin1.isUnlimited, true);
+  assert.equal(admin1.priceClp, 0);
+  assert.equal(admin2.isUnlimited, true);
+  assert.equal(admin2.priceClp, 0);
+  assert.equal(Boolean(regular.isUnlimited), false);
+
+  // 2) Gradient MUST always guarantee >= 2 distinct colors
+  const gFromOne = ensureAtLeastTwoGradientColors(['#ec4899']);
+  assert.equal(gFromOne.length, 2);
+  assert.notEqual(gFromOne[0], gFromOne[1]);
+  const gFromDup = ensureAtLeastTwoGradientColors(['#1e1b4b', '#1e1b4b']);
+  assert.equal(gFromDup.length, 2);
+  assert.notEqual(gFromDup[0], gFromDup[1]);
+  const customGradVar = resolveColorPaletteForSlot({
+    brand: { id: 'grad-test', flyerStyleConfig: { colorVariation: { mode: 'original', fillMode: 'gradient', gradientColors: ['#1e1b4b'] } } },
+    slotKind: 'story'
+  });
+  assert.equal(customGradVar.gradientColors.length, 2);
+  assert.notEqual(customGradVar.gradientColors[0], customGradVar.gradientColors[1]);
+
+  // 3) Flyer HTML supports manual posX/posY/sizePct, framed(borderWidth)/feathered/none + adaptLayoutToProductPhoto reflow
+  const sampleImg = 'data:image/png;base64,PRODUCT_V39';
+  const htmlFramed = buildHtmlFlyer({
+    brand: { id: 'b39', name: 'Tienda v39' },
+    topic: { headline: 'Oferta Especial', accent: '$19.990' },
+    template: TEMPLATES[0],
+    format: 'story',
+    productImageDataUri: sampleImg,
+    productImageConfig: { posX: 72, posY: 34, sizePct: 44, frameMode: 'framed', borderWidth: 14, borderRadius: 24, borderColor: '#ec4899' }
+  });
+  assert.ok(htmlFramed.includes('left:72%;top:34%'));
+  assert.ok(htmlFramed.includes('border:14px solid #ec4899'));
+  assert.ok(htmlFramed.includes('adaptLayoutToProductPhoto'));
+
+  const htmlFeathered = buildHtmlFlyer({
+    brand: { id: 'b39', name: 'Tienda v39' },
+    topic: { headline: 'Oferta Especial', accent: '$19.990' },
+    template: TEMPLATES[0],
+    format: 'story',
+    productImageDataUri: sampleImg,
+    productImageConfig: { posX: 50, posY: 25, sizePct: 38, frameMode: 'feathered' }
+  });
+  assert.ok(htmlFeathered.includes('mask-image:radial-gradient'));
+
+  const htmlNone = buildHtmlFlyer({
+    brand: { id: 'b39', name: 'Tienda v39' },
+    topic: { headline: 'Oferta Especial', accent: '$19.990' },
+    template: TEMPLATES[0],
+    format: 'story',
+    productImageDataUri: sampleImg,
+    productImageConfig: { posX: 25, posY: 60, sizePct: 32, frameMode: 'none' }
+  });
+  assert.ok(htmlNone.includes('border:none;padding:0;background:transparent;box-shadow:none'));
+
+  // 4) Full HTTP flow: upload product photo -> auto-saved in account Media Library -> create folder -> move image -> remove from product (stays in library!) -> re-assign from library -> delete folder & image
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const reg = registerUser({ name: 'Cliente v39', email: `v39_${Date.now()}@trimixtest.cl`, password: 'Password123!' });
+  const hdrAuth = { Authorization: `Bearer ${reg.token}` };
+  const hdrJson = { ...hdrAuth, 'Content-Type': 'application/json' };
+  try {
+    const br = await fetch(`${base}/api/brands`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({
+        name: 'Catálogo v39',
+        products: [
+          { id: 'prod-a', name: 'Zapatilla Pro', price: '$39.990' },
+          { id: 'prod-b', name: 'Mochila Urbana', price: '$24.990' }
+        ]
+      })
+    }).then((r) => r.json());
+
+    const tinyPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    const fd = new FormData();
+    fd.append('image', new Blob([tinyPng], { type: 'image/png' }), 'zapatilla.png');
+    const up = await fetch(`${base}/api/brands/${br.brand.id}/products/prod-a/image`, {
+      method: 'POST',
+      headers: hdrAuth,
+      body: fd
+    }).then((r) => r.json());
+    assert.equal(up.ok, true);
+    assert.ok(up.mediaItem?.id, 'Product upload must auto-save image in account Media Library');
+
+    const fld = await fetch(`${base}/api/media-library/folders`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({ name: 'Calzado Verano' })
+    }).then((r) => r.json());
+    assert.equal(fld.ok, true);
+    assert.equal(fld.folder.name, 'Calzado Verano');
+
+    const moved = await fetch(`${base}/api/media-library/images/${up.mediaItem.id}`, {
+      method: 'PATCH',
+      headers: hdrJson,
+      body: JSON.stringify({ folderId: fld.folder.id })
+    }).then((r) => r.json());
+    assert.equal(moved.ok, true);
+    assert.equal(moved.image.folderId, fld.folder.id);
+
+    // Removing image from prod-a must clear prod-a.imageUrl while keeping file alive in Media Library!
+    const remProd = await fetch(`${base}/api/brands/${br.brand.id}/products/prod-a/image`, {
+      method: 'DELETE',
+      headers: hdrAuth
+    }).then((r) => r.json());
+    assert.equal(remProd.ok, true);
+    assert.equal(remProd.product.imageUrl, '');
+
+    // Assign same saved library image to prod-b!
+    const assignB = await fetch(`${base}/api/brands/${br.brand.id}/products/prod-b/image`, {
+      method: 'PUT',
+      headers: hdrJson,
+      body: JSON.stringify({ imageUrl: up.imageUrl })
+    }).then((r) => r.json());
+    assert.equal(assignB.ok, true);
+    assert.equal(assignB.product.imageUrl, up.imageUrl);
+
+    // Deleting folder keeps image in unfiled
+    const delFld = await fetch(`${base}/api/media-library/folders/${fld.folder.id}`, {
+      method: 'DELETE',
+      headers: hdrAuth
+    }).then((r) => r.json());
+    assert.equal(delFld.ok, true);
+    assert.equal(delFld.unfiledCount, 1);
+
+    // Deleting image from library cleans it up
+    const delImg = await fetch(`${base}/api/media-library/images/${up.mediaItem.id}`, {
+      method: 'DELETE',
+      headers: hdrAuth
+    }).then((r) => r.json());
+    assert.equal(delImg.ok, true);
+    assert.equal(delImg.totalImages, 0);
   } finally {
     deleteUserAccount(reg.user.id);
     await new Promise((resolve) => server.close(resolve));

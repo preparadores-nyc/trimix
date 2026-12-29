@@ -13,28 +13,79 @@ function esc(v) {
     .replace(/"/g, '&quot;');
 }
 
+const PRODUCT_IMAGE_FRAME_MODES = [
+  { id: 'framed', label: 'Con marco (grosor ajustable)' },
+  { id: 'feathered', label: 'Sin marco (borde difuminado)' },
+  { id: 'none', label: 'Sin marco (eliminación completa)' }
+];
+
 const PRODUCT_IMAGE_SIZE_OPTIONS = [
-  { id: 'compact', label: 'Compacta (acompaña textos largos)', storyPx: 270, feedPx: 220 },
-  { id: 'medium', label: 'Mediana equilibrada (recomendada)', storyPx: 360, feedPx: 290 },
-  { id: 'large', label: 'Grande protagonista (ideal ropa / catálogo)', storyPx: 450, feedPx: 360 },
-  { id: 'hero', label: 'Escaparate XL (máximo foco visual)', storyPx: 540, feedPx: 430 }
+  { id: 'compact', label: 'Compacta (26%)', storyPx: 280, feedPx: 240, pct: 26 },
+  { id: 'medium', label: 'Mediana equilibrada (36%)', storyPx: 388, feedPx: 345, pct: 36 },
+  { id: 'large', label: 'Grande protagonista (48%)', storyPx: 518, feedPx: 454, pct: 48 },
+  { id: 'hero', label: 'Escaparate XL (60%)', storyPx: 648, feedPx: 540, pct: 60 }
 ];
 
-const PRODUCT_IMAGE_POSITION_OPTIONS = [
-  { id: 'auto', label: 'Automática (adaptada a la plantilla)' },
-  { id: 'top_center', label: 'Arriba centrada (escaparate superior)' },
-  { id: 'center_float', label: 'Centro flotante con sombra 3D' },
-  { id: 'right_showcase', label: 'Derecha destacada (editorial)' },
-  { id: 'left_showcase', label: 'Izquierda destacada' },
-  { id: 'bottom_feature', label: 'Inferior sobre el botón CTA' }
-];
+// Mantener alias por compatibilidad con versiones anteriores, sin opciones de posición fijas
+const PRODUCT_IMAGE_POSITION_OPTIONS = [];
+const PRODUCT_IMAGE_FRAME_OPTIONS = PRODUCT_IMAGE_FRAME_MODES;
 
-const PRODUCT_IMAGE_FRAME_OPTIONS = [
-  { id: 'card_glass', label: 'Tarjeta flotante con sombra pro' },
-  { id: 'polaroid', label: 'Marco editorial limpio' },
-  { id: 'clean_cutout', label: 'Sin marco (ideal PNG sin fondo)' },
-  { id: 'circle_badge', label: 'Medallón circular con aro' }
-];
+function normalizeProductImageConfig(raw = {}, base = {}, isStory = true) {
+  const b = (base && typeof base === 'object') ? base : {};
+  const r = (raw && typeof raw === 'object') ? raw : {};
+  const merged = { ...b, ...r };
+
+  // Migrar posición legada solo si todavía no existen posX/posY manuales
+  let defaultPosX = 50;
+  let defaultPosY = isStory ? 24 : 50;
+  const legacyPos = String(merged.position || '');
+  if (merged.posX === undefined && merged.posY === undefined && legacyPos) {
+    if (legacyPos === 'top_center') { defaultPosX = 50; defaultPosY = isStory ? 22 : 24; }
+    else if (legacyPos === 'bottom_feature') { defaultPosX = 50; defaultPosY = isStory ? 76 : 74; }
+    else if (legacyPos === 'right_showcase') { defaultPosX = 74; defaultPosY = 50; }
+    else if (legacyPos === 'left_showcase') { defaultPosX = 26; defaultPosY = 50; }
+    else if (legacyPos === 'center_float') { defaultPosX = 50; defaultPosY = 48; }
+  }
+
+  let defaultSizePct = isStory ? 36 : 34;
+  if (merged.sizePct === undefined && merged.size) {
+    const foundSz = PRODUCT_IMAGE_SIZE_OPTIONS.find((o) => o.id === String(merged.size));
+    if (foundSz) defaultSizePct = foundSz.pct;
+  }
+
+  let frameMode = String(merged.frameMode || '').toLowerCase();
+  if (!['framed', 'feathered', 'none'].includes(frameMode)) {
+    const legacyFrame = String(merged.frame || '').toLowerCase();
+    if (legacyFrame === 'clean_cutout' || legacyFrame === 'none') frameMode = 'none';
+    else if (legacyFrame === 'feathered') frameMode = 'feathered';
+    else frameMode = 'framed';
+  }
+
+  const posXRaw = Number(merged.posX);
+  const posYRaw = Number(merged.posY);
+  const sizePctRaw = Number(merged.sizePct);
+  const bwRaw = Number(merged.borderWidth);
+  const brRaw = Number(merged.borderRadius);
+
+  const posX = Number.isFinite(posXRaw) ? Math.max(8, Math.min(92, Math.round(posXRaw))) : defaultPosX;
+  const posY = Number.isFinite(posYRaw) ? Math.max(10, Math.min(88, Math.round(posYRaw))) : defaultPosY;
+  const sizePct = Number.isFinite(sizePctRaw) ? Math.max(16, Math.min(72, Math.round(sizePctRaw))) : defaultSizePct;
+  const borderWidth = Number.isFinite(bwRaw) ? Math.max(0, Math.min(24, Math.round(bwRaw))) : 6;
+  const borderRadius = Number.isFinite(brRaw) ? Math.max(0, Math.min(50, Math.round(brRaw))) : 20;
+  const borderColor = /^#[0-9a-fA-F]{3,6}$/.test(String(merged.borderColor || '').trim())
+    ? String(merged.borderColor).trim()
+    : '#ffffff';
+
+  return {
+    posX,
+    posY,
+    sizePct,
+    frameMode,
+    borderWidth,
+    borderRadius,
+    borderColor
+  };
+}
 
 function stripEmojis(str) {
   return String(str || '')
@@ -237,17 +288,7 @@ function extractFlyerData({
     : ((topic?.productImageConfig && typeof topic.productImageConfig === 'object')
       ? topic.productImageConfig
       : ((productOfTheDay?.imageConfig && typeof productOfTheDay.imageConfig === 'object') ? productOfTheDay.imageConfig : {}));
-  const resolvedProductImageConfig = {
-    size: ['compact', 'medium', 'large', 'hero'].includes(String(overrideProdImgCfg.size || baseProdImgCfg.size || ''))
-      ? String(overrideProdImgCfg.size || baseProdImgCfg.size)
-      : 'medium',
-    position: ['auto', 'top_center', 'center_float', 'right_showcase', 'left_showcase', 'bottom_feature'].includes(String(overrideProdImgCfg.position || baseProdImgCfg.position || ''))
-      ? String(overrideProdImgCfg.position || baseProdImgCfg.position)
-      : 'auto',
-    frame: ['card_glass', 'polaroid', 'clean_cutout', 'circle_badge'].includes(String(overrideProdImgCfg.frame || baseProdImgCfg.frame || ''))
-      ? String(overrideProdImgCfg.frame || baseProdImgCfg.frame)
-      : 'card_glass'
-  };
+  const resolvedProductImageConfig = normalizeProductImageConfig(overrideProdImgCfg, baseProdImgCfg, isStory);
 
   const brandName = clampText(brand?.name || 'Tu Marca', 52);
   const igHandle = clampText(brand?.deepProfile?.instagramUsername || brand?.credentials?.instagram?.oauthUsername || '', 36);
@@ -602,35 +643,241 @@ function buildAutoFitRuntimeScript(fontScale = 1.0, textSizes = null) {
       }
     }
   }
-  function reserveSpaceForProductPhoto() {
+  function resetPhotoLayoutAdaptations() {
+    var adapted = document.querySelectorAll('[data-trimix-photo-adapted="1"]');
+    for (var i = 0; i < adapted.length; i++) {
+      var el = adapted[i];
+      el.style.paddingTop = el.dataset.origPadTop || '';
+      el.style.paddingBottom = el.dataset.origPadBottom || '';
+      el.style.paddingLeft = el.dataset.origPadLeft || '';
+      el.style.paddingRight = el.dataset.origPadRight || '';
+      el.style.marginTop = el.dataset.origMarTop || '';
+      el.style.marginLeft = el.dataset.origMarLeft || '';
+      el.style.maxWidth = el.dataset.origMaxWidth || '';
+      el.style.transform = el.dataset.origTransform || '';
+      el.style.justifyContent = el.dataset.origJustify || '';
+      el.removeAttribute('data-trimix-photo-adapted');
+    }
+  }
+  function saveOrigLayout(el) {
+    if (el.getAttribute('data-trimix-photo-adapted') === '1') return;
+    el.dataset.origPadTop = el.style.paddingTop || '';
+    el.dataset.origPadBottom = el.style.paddingBottom || '';
+    el.dataset.origPadLeft = el.style.paddingLeft || '';
+    el.dataset.origPadRight = el.style.paddingRight || '';
+    el.dataset.origMarTop = el.style.marginTop || '';
+    el.dataset.origMarLeft = el.style.marginLeft || '';
+    el.dataset.origMaxWidth = el.style.maxWidth || '';
+    el.dataset.origTransform = el.style.transform || '';
+    el.dataset.origJustify = el.style.justifyContent || '';
+    el.setAttribute('data-trimix-photo-adapted', '1');
+  }
+  function rectsOverlap(a, b, margin) {
+    var m = margin || 0;
+    return !(a.right + m <= b.left || a.left - m >= b.right || a.bottom + m <= b.top || a.top - m >= b.bottom);
+  }
+  function adaptLayoutToProductPhoto() {
+    resetPhotoLayoutAdaptations();
+    var canvas = document.querySelector('.canvas');
     var photoWrap = document.querySelector('.trimix-product-photo-wrap');
-    if (!photoWrap) return;
-    var pos = photoWrap.getAttribute('data-photo-pos') || 'top_center';
+    if (!canvas || !photoWrap) return;
+    var cr = canvas.getBoundingClientRect();
+    var W = cr.width || 1080;
+    var H = cr.height || 1920;
     var pr = photoWrap.getBoundingClientRect();
-    var fitNodes = document.querySelectorAll('[data-autofit]');
-    for (var i = 0; i < fitNodes.length; i++) {
-      var fn = fitNodes[i];
+    if (pr.width < 10 || pr.height < 10) return;
+
+    var pLeft = pr.left - cr.left;
+    var pTop = pr.top - cr.top;
+    var pRight = pr.right - cr.left;
+    var pBottom = pr.bottom - cr.top;
+    var pCx = (pLeft + pRight) / 2;
+    var pCy = (pTop + pBottom) / 2;
+    var relX = pCx / W;
+    var relY = pCy / H;
+    var GAP = 24;
+
+    // 1. Adaptar contenedores de flujo principales ([data-autofit], main, .content, .body, .wrap, .inner, .card-wrap)
+    var primaryContainers = canvas.querySelectorAll('[data-autofit], main, .content, .body, .wrap, .inner, .stack, .hero-wrap, .center-col, .main-col');
+    var adaptedPrimary = false;
+    for (var i = 0; i < primaryContainers.length; i++) {
+      var fn = primaryContainers[i];
+      if (fn.closest && fn.closest('.trimix-product-photo-wrap')) continue;
+      if (fn.contains(photoWrap)) continue;
       var fr = fn.getBoundingClientRect();
-      var overlaps = !(pr.right < fr.left + 8 || pr.left > fr.right - 8 || pr.bottom < fr.top + 8 || pr.top > fr.bottom - 8);
-      if (!overlaps) continue;
-      if (pos === 'top_center') {
-        var pushDown = Math.max(0, Math.round(pr.bottom - fr.top + 24));
-        if (pushDown > 0) {
-          fn.style.paddingTop = pushDown + 'px';
-          fn.style.justifyContent = 'flex-start';
-        }
-      } else if (pos === 'bottom_feature') {
-        var pushUp = Math.max(0, Math.round(fr.bottom - pr.top + 24));
-        if (pushUp > 0) {
-          fn.style.paddingBottom = pushUp + 'px';
-          fn.style.justifyContent = 'flex-start';
-        }
+      var fBox = { left: fr.left - cr.left, top: fr.top - cr.top, right: fr.right - cr.left, bottom: fr.bottom - cr.top };
+      var pBox = { left: pLeft, top: pTop, right: pRight, bottom: pBottom };
+      if (!rectsOverlap(pBox, fBox, 12)) continue;
+      saveOrigLayout(fn);
+      adaptedPrimary = true;
+
+      var freeLeft = pLeft;
+      var freeRight = W - pRight;
+      var freeTop = pTop;
+      var freeBottom = H - pBottom;
+      var cs = window.getComputedStyle(fn);
+      var curPT = parseFloat(cs.paddingTop) || 0;
+      var curPB = parseFloat(cs.paddingBottom) || 0;
+      var curPL = parseFloat(cs.paddingLeft) || 0;
+      var curPR = parseFloat(cs.paddingRight) || 0;
+
+      if (relY <= 0.42 && (pRight - pLeft) >= W * 0.34) {
+        // Foto en zona superior: empujar contenido debajo de la foto
+        var neededTop = Math.max(curPT, Math.round(pBottom - fBox.top + GAP));
+        fn.style.paddingTop = neededTop + 'px';
+        fn.style.justifyContent = 'flex-start';
+      } else if (relY >= 0.62 && (pRight - pLeft) >= W * 0.34) {
+        // Foto en zona inferior: elevar contenido encima de la foto
+        var neededBottom = Math.max(curPB, Math.round(fBox.bottom - pTop + GAP));
+        fn.style.paddingBottom = neededBottom + 'px';
+        fn.style.justifyContent = 'flex-start';
+      } else if (relX < 0.45 && freeRight >= 280) {
+        // Foto a la izquierda: adaptar texto y gráficas hacia la columna derecha
+        var neededLeft = Math.max(curPL, Math.round(pRight - fBox.left + GAP));
+        fn.style.paddingLeft = neededLeft + 'px';
+      } else if (relX > 0.55 && freeLeft >= 280) {
+        // Foto a la derecha: adaptar texto y gráficas hacia la columna izquierda
+        var neededRight = Math.max(curPR, Math.round(fBox.right - pLeft + GAP));
+        fn.style.paddingRight = neededRight + 'px';
+      } else if (freeBottom >= freeTop) {
+        var pushD = Math.max(curPT, Math.round(pBottom - fBox.top + GAP));
+        fn.style.paddingTop = pushD + 'px';
+        fn.style.justifyContent = 'flex-start';
+      } else {
+        var pushU = Math.max(curPB, Math.round(fBox.bottom - pTop + GAP));
+        fn.style.paddingBottom = pushU + 'px';
+        fn.style.justifyContent = 'flex-start';
       }
     }
+
+    // 2. Segunda pasada de protección sobre bloques directos de texto/tarjetas/CTA que aún toquen la foto
+    var directBlocks = Array.prototype.slice.call(canvas.children).filter(function(ch) {
+      if (ch === photoWrap) return false;
+      var tag = (ch.tagName || '').toUpperCase();
+      if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'CANVAS' || tag === 'SVG') return false;
+      if (ch.classList && (ch.classList.contains('layer-3d') || ch.classList.contains('bg') || ch.classList.contains('bg-glow') || ch.classList.contains('orb'))) return false;
+      return (ch.textContent || '').trim().length > 0;
+    });
+    var pBox2 = { left: pLeft, top: pTop, right: pRight, bottom: pBottom };
+
+    for (var j = 0; j < directBlocks.length; j++) {
+      var blk = directBlocks[j];
+      if (blk.getAttribute('data-trimix-photo-adapted') === '1') continue;
+      var br = blk.getBoundingClientRect();
+      // Si es un wrapper de pantalla completa, inspeccionar sus hijos directos con texto
+      if (br.width > W * 0.85 && br.height > H * 0.72) {
+        var innerKids = Array.prototype.slice.call(blk.children);
+        for (var m = 0; m < innerKids.length; m++) {
+          var kid = innerKids[m];
+          if (kid === photoWrap || kid.contains(photoWrap)) continue;
+          if ((kid.textContent || '').trim().length === 0) continue;
+          var kr = kid.getBoundingClientRect();
+          var kBox = { left: kr.left - cr.left, top: kr.top - cr.top, right: kr.right - cr.left, bottom: kr.bottom - cr.top };
+          if (!rectsOverlap(pBox2, kBox, 10)) continue;
+          saveOrigLayout(kid);
+          var kCy = (kBox.top + kBox.bottom) / 2;
+          if (relX < 0.44 && (W - pRight) >= 260) {
+            kid.style.marginLeft = Math.max(0, Math.round(pRight - kBox.left + GAP)) + 'px';
+            kid.style.maxWidth = Math.max(220, Math.round(W - pRight - GAP * 2)) + 'px';
+          } else if (relX > 0.56 && pLeft >= 260) {
+            kid.style.maxWidth = Math.max(220, Math.round(pLeft - kBox.left - GAP)) + 'px';
+          } else if (kCy < pCy && pTop >= 120) {
+            var dyUp = Math.round(kBox.bottom - pTop + GAP);
+            if (dyUp > 0) kid.style.transform = 'translateY(-' + Math.min(dyUp, Math.max(0, Math.round(kBox.top - 24))) + 'px)';
+          } else {
+            var dyDown = Math.round(pBottom - kBox.top + GAP);
+            if (dyDown > 0) kid.style.marginTop = dyDown + 'px';
+          }
+        }
+        continue;
+      }
+      var bBox = { left: br.left - cr.left, top: br.top - cr.top, right: br.right - cr.left, bottom: br.bottom - cr.top };
+      if (!rectsOverlap(pBox2, bBox, 10)) continue;
+      saveOrigLayout(blk);
+      var bCy = (bBox.top + bBox.bottom) / 2;
+      if (relX < 0.44 && (W - pRight) >= 260) {
+        blk.style.marginLeft = Math.max(0, Math.round(pRight - bBox.left + GAP)) + 'px';
+        blk.style.maxWidth = Math.max(220, Math.round(W - pRight - GAP * 2)) + 'px';
+      } else if (relX > 0.56 && pLeft >= 260) {
+        blk.style.maxWidth = Math.max(220, Math.round(pLeft - bBox.left - GAP)) + 'px';
+      } else if (bCy < pCy) {
+        var shiftUp = Math.min(Math.round(bBox.bottom - pTop + GAP), Math.max(0, Math.round(bBox.top - 24)));
+        if (shiftUp > 0) blk.style.transform = 'translateY(-' + shiftUp + 'px)';
+      } else {
+        var shiftDown = Math.min(Math.round(pBottom - bBox.top + GAP), Math.max(0, Math.round(H - bBox.bottom - 24)));
+        if (shiftDown > 0) blk.style.transform = 'translateY(' + shiftDown + 'px)';
+      }
+    }
+    if (!adaptedPrimary) {
+      // Garantizar z-index adecuado para que texto crítico nunca quede sepultado
+      photoWrap.style.zIndex = '18';
+    }
+  }
+  function applyLiveProductImageConfig(pic) {
+    var wrap = document.querySelector('.trimix-product-photo-wrap');
+    if (!wrap || !pic || typeof pic !== 'object') return;
+    var canvas = document.querySelector('.canvas');
+    var W = (canvas && canvas.clientWidth) || 1080;
+    var H = (canvas && canvas.clientHeight) || 1920;
+    var posX = Math.max(8, Math.min(92, Number(pic.posX != null ? pic.posX : 50)));
+    var posY = Math.max(10, Math.min(88, Number(pic.posY != null ? pic.posY : 24)));
+    var sizePct = Math.max(16, Math.min(72, Number(pic.sizePct != null ? pic.sizePct : 36)));
+    var frameMode = ['framed', 'feathered', 'none'].indexOf(String(pic.frameMode || '')) >= 0 ? String(pic.frameMode) : 'framed';
+    var borderWidth = Math.max(0, Math.min(24, Number(pic.borderWidth != null ? pic.borderWidth : 6)));
+    var borderRadius = Math.max(0, Math.min(50, Number(pic.borderRadius != null ? pic.borderRadius : 20)));
+    var borderColor = String(pic.borderColor || '#ffffff');
+    var boxW = Math.round((W * sizePct) / 100);
+    var boxH = Math.min(Math.round(H * 0.48), boxW);
+    wrap.style.left = posX + '%';
+    wrap.style.top = posY + '%';
+    wrap.style.transform = 'translate(-50%, -50%)';
+    wrap.style.width = boxW + 'px';
+    wrap.style.height = boxH + 'px';
+    var frameBox = wrap.querySelector('.trimix-photo-frame-box');
+    var img = wrap.querySelector('img.trimix-product-photo');
+    if (frameBox && img) {
+      var radPx = borderRadius >= 50 ? '50%' : Math.round((Math.min(boxW, boxH) * borderRadius) / 100) + 'px';
+      if (frameMode === 'none') {
+        frameBox.style.border = 'none';
+        frameBox.style.padding = '0';
+        frameBox.style.background = 'transparent';
+        frameBox.style.boxShadow = 'none';
+        frameBox.style.borderRadius = radPx;
+        img.style.webkitMaskImage = 'none';
+        img.style.maskImage = 'none';
+        img.style.borderRadius = radPx;
+        img.style.objectFit = 'contain';
+        img.style.background = 'transparent';
+      } else if (frameMode === 'feathered') {
+        frameBox.style.border = 'none';
+        frameBox.style.padding = '0';
+        frameBox.style.background = 'transparent';
+        frameBox.style.boxShadow = 'none';
+        frameBox.style.borderRadius = '0';
+        var featherMask = 'radial-gradient(ellipse 68% 68% at 50% 50%, #000 52%, rgba(0,0,0,0.72) 72%, rgba(0,0,0,0.22) 88%, transparent 100%)';
+        img.style.webkitMaskImage = featherMask;
+        img.style.maskImage = featherMask;
+        img.style.borderRadius = '0';
+        img.style.objectFit = 'cover';
+        img.style.background = 'transparent';
+      } else {
+        frameBox.style.border = borderWidth + 'px solid ' + borderColor;
+        frameBox.style.padding = '0';
+        frameBox.style.background = 'rgba(255,255,255,0.08)';
+        frameBox.style.boxShadow = '0 22px 48px rgba(0,0,0,0.34)';
+        frameBox.style.borderRadius = radPx;
+        img.style.webkitMaskImage = 'none';
+        img.style.maskImage = 'none';
+        img.style.borderRadius = 'inherit';
+        img.style.objectFit = 'cover';
+        img.style.background = 'rgba(255,255,255,0.92)';
+      }
+    }
+    adaptLayoutToProductPhoto();
   }
   function runAutoFit(skipShrinkForUser) {
     applyUserFontScale();
-    reserveSpaceForProductPhoto();
+    adaptLayoutToProductPhoto();
     var userTouched = skipShrinkForUser || hasExplicitUserScaling();
     var nodes = document.querySelectorAll('[data-autofit]');
     for (var i = 0; i < nodes.length; i++) {
@@ -672,6 +919,9 @@ function buildAutoFitRuntimeScript(fontScale = 1.0, textSizes = null) {
       USER_LOGO_SCALE = Math.max(0.6, Math.min(1.8, msg.logoScale));
     }
     applyUserFontScale();
+    if (msg.productImageConfig && typeof msg.productImageConfig === 'object') {
+      applyLiveProductImageConfig(msg.productImageConfig);
+    }
   });
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(function(){ requestAnimationFrame(function(){ runAutoFit(false); }); }).catch(function(){ runAutoFit(false); });
@@ -684,67 +934,38 @@ function buildAutoFitRuntimeScript(fontScale = 1.0, textSizes = null) {
 
 function renderProductPhotoShowcaseHtml(d) {
   if (!d?.productImageDataUri) return '';
-  const cfg = d.productImageConfig || { size: 'medium', position: 'auto', frame: 'card_glass' };
   const isStory = Boolean(d.isStory);
-  const sizeObj = PRODUCT_IMAGE_SIZE_OPTIONS.find((o) => o.id === cfg.size) || PRODUCT_IMAGE_SIZE_OPTIONS[1];
-  const dim = isStory ? sizeObj.storyPx : sizeObj.feedPx;
-  const maxW = Math.min(isStory ? 860 : 540, Math.round(dim * (cfg.frame === 'circle_badge' ? 1.0 : 1.04)));
-  const maxH = Math.min(isStory ? 860 : 520, dim);
+  const cfg = normalizeProductImageConfig(d.productImageConfig, {}, isStory);
+  const W = d.W || 1080;
+  const H = d.H || (isStory ? 1920 : 1080);
 
-  // Posición inteligente por defecto (`auto`) adaptada a Historia 9:16 vs Post 1:1
-  const effPos = cfg.position === 'auto'
-    ? (isStory ? 'top_center' : 'right_showcase')
-    : cfg.position;
+  const boxW = Math.round((W * cfg.sizePct) / 100);
+  const boxH = Math.min(Math.round(H * 0.48), boxW);
+  const radCss = cfg.borderRadius >= 50
+    ? '50%'
+    : `${Math.round((Math.min(boxW, boxH) * cfg.borderRadius) / 100)}px`;
 
-  let posStyle = '';
-  if (effPos === 'top_center') {
-    posStyle = isStory
-      ? 'top:165px;left:50%;transform:translateX(-50%);'
-      : 'top:72px;left:50%;transform:translateX(-50%);';
-  } else if (effPos === 'center_float') {
-    posStyle = 'top:50%;left:50%;transform:translate(-50%,-50%);';
-  } else if (effPos === 'right_showcase') {
-    posStyle = isStory
-      ? 'top:50%;right:44px;transform:translateY(-50%);'
-      : 'top:50%;right:40px;transform:translateY(-50%);';
-  } else if (effPos === 'left_showcase') {
-    posStyle = isStory
-      ? 'top:50%;left:44px;transform:translateY(-50%);'
-      : 'top:50%;left:40px;transform:translateY(-50%);';
+  let frameBoxStyle = '';
+  let imgStyle = '';
+
+  if (cfg.frameMode === 'none') {
+    // Eliminación completa del marco: sin borde, sin fondo, sin sombra
+    frameBoxStyle = `width:100%;height:100%;border:none;padding:0;background:transparent;box-shadow:none;border-radius:${radCss};overflow:hidden;`;
+    imgStyle = `width:100%;height:100%;object-fit:contain;border-radius:${radCss};background:transparent;display:block;`;
+  } else if (cfg.frameMode === 'feathered') {
+    // Sin marco con borde difuminado suave hacia el fondo del flyer
+    const mask = 'radial-gradient(ellipse 68% 68% at 50% 50%, #000 52%, rgba(0,0,0,0.72) 72%, rgba(0,0,0,0.22) 88%, transparent 100%)';
+    frameBoxStyle = 'width:100%;height:100%;border:none;padding:0;background:transparent;box-shadow:none;border-radius:0;overflow:visible;';
+    imgStyle = `width:100%;height:100%;object-fit:cover;background:transparent;display:block;-webkit-mask-image:${mask};mask-image:${mask};`;
   } else {
-    // bottom_feature (encima del pie / botón CTA, sin tapar el dominio)
-    posStyle = isStory
-      ? 'bottom:265px;left:50%;transform:translateX(-50%);'
-      : 'bottom:165px;right:44px;';
+    // Con marco y grosor de borde personalizable (0..24px)
+    frameBoxStyle = `width:100%;height:100%;border:${cfg.borderWidth}px solid ${esc(cfg.borderColor)};padding:0;background:rgba(255,255,255,0.08);box-shadow:0 22px 48px rgba(0,0,0,0.34);border-radius:${radCss};overflow:hidden;`;
+    imgStyle = 'width:100%;height:100%;object-fit:cover;border-radius:inherit;background:rgba(255,255,255,0.92);display:block;';
   }
 
-  const accent = d.colorPaletteVariation?.accent || '#ec4899';
-  const accent2 = d.colorPaletteVariation?.accent2 || '#8b5cf6';
-  let frameStyle = '';
-  let imgStyle = `width:100%;height:100%;object-fit:contain;display:block;`;
-
-  if (cfg.frame === 'clean_cutout') {
-    frameStyle = `width:${maxW}px;height:${maxH}px;background:transparent;filter:drop-shadow(0 28px 46px rgba(0,0,0,0.48));`;
-  } else if (cfg.frame === 'polaroid') {
-    frameStyle = `width:${maxW}px;height:${maxH}px;background:#ffffff;padding:16px 16px 38px;border-radius:18px;box-shadow:0 28px 64px rgba(0,0,0,0.44);`;
-    imgStyle = 'width:100%;height:100%;object-fit:cover;border-radius:10px;display:block;';
-  } else if (cfg.frame === 'circle_badge') {
-    frameStyle = `width:${maxH}px;height:${maxH}px;border-radius:50%;padding:10px;background:linear-gradient(135deg,${accent},${accent2});box-shadow:0 24px 56px rgba(0,0,0,0.45);overflow:hidden;`;
-    imgStyle = 'width:100%;height:100%;object-fit:cover;border-radius:50%;background:#ffffff;display:block;';
-  } else {
-    // card_glass (default editorial showcase)
-    frameStyle = `width:${maxW}px;height:${maxH}px;border-radius:30px;padding:14px;background:rgba(255,255,255,0.14);backdrop-filter:blur(16px);border:2px solid rgba(255,255,255,0.34);box-shadow:0 30px 68px rgba(0,0,0,0.45),0 0 0 1px rgba(0,0,0,0.12);overflow:hidden;`;
-    imgStyle = 'width:100%;height:100%;object-fit:contain;border-radius:20px;background:rgba(255,255,255,0.92);display:block;';
-  }
-
-  const priceChip = d.priceShort
-    ? `<div data-preserve-color="1" data-text-role="price" style="position:absolute;top:-14px;right:-10px;padding:10px 20px;border-radius:999px;background:linear-gradient(135deg,${accent},${accent2});color:#ffffff;font-weight:900;font-size:${isStory ? 26 : 22}px;letter-spacing:0.02em;box-shadow:0 12px 28px rgba(0,0,0,0.36);border:2px solid rgba(255,255,255,0.75);">${esc(d.priceShort)}</div>`
-    : '';
-
-  return `<div class="trimix-product-photo-wrap" data-preserve-color="1" data-photo-pos="${esc(effPos)}" style="position:absolute;${posStyle}z-index:48;opacity:1;visibility:visible;pointer-events:none;">
-    <div style="position:relative;${frameStyle}">
+  return `<div class="trimix-product-photo-wrap" data-preserve-color="1" data-frame-mode="${esc(cfg.frameMode)}" style="position:absolute;left:${cfg.posX}%;top:${cfg.posY}%;transform:translate(-50%,-50%);width:${boxW}px;height:${boxH}px;z-index:22;opacity:1;visibility:visible;pointer-events:none;">
+    <div class="trimix-photo-frame-box" style="position:relative;${frameBoxStyle}">
       <img class="trimix-product-photo" data-preserve-color="1" src="${esc(d.productImageDataUri)}" alt="${esc(d.productName || 'Producto')}" style="${imgStyle}" />
-      ${cfg.frame !== 'clean_cutout' ? priceChip : ''}
     </div>
   </div>`;
 }
@@ -752,13 +973,18 @@ function renderProductPhotoShowcaseHtml(d) {
 function buildColorPaletteRemapRuntimeScript(variation) {
   if (!variation) return '';
   const isRandom = variation.mode === 'random';
+  const isCustomGradient = variation.mode === 'custom_gradient';
   const fillMode = variation.fillMode === 'solid' ? 'solid' : 'gradient';
-  if (!isRandom && fillMode !== 'solid') return '';
+  const enforceMinTwo = fillMode === 'gradient' && (variation.enforceMinTwoColors !== false);
+  const gradColors = Array.isArray(variation.gradientColors) ? variation.gradientColors.filter(Boolean) : [];
+  if (!isRandom && !isCustomGradient && fillMode !== 'solid' && !enforceMinTwo) return '';
   const payload = {
-    id: variation.id || 'original-solid',
-    name: variation.name || 'Color fijo',
-    mode: isRandom ? 'random' : 'original',
+    id: variation.id || (fillMode === 'solid' ? 'original-solid' : 'original-gradient'),
+    name: variation.name || (fillMode === 'solid' ? 'Color fijo' : 'Degradado 2+ colores'),
+    mode: isRandom ? 'random' : (isCustomGradient ? 'custom_gradient' : 'original'),
     fillMode,
+    enforceMinTwo,
+    gradientColors: gradColors,
     h1: Number(variation.h1 || 218),
     s1: Number(variation.s1 || 0.84),
     h2: Number(variation.h2 || 188),
@@ -803,7 +1029,7 @@ function buildColorPaletteRemapRuntimeScript(variation) {
     return ((b - a + 540) % 360) - 180;
   }
   function remapRgb(r, g, b, a, dominantHue) {
-    if (PAL_VAR.mode !== 'random') return null;
+    if (PAL_VAR.mode !== 'random' && PAL_VAR.mode !== 'custom_gradient') return null;
     var hsl = rgbToHsl(r, g, b);
     var h = hsl[0], s = hsl[1], l = hsl[2];
     if (s < 0.12 || l > 0.96 || l < 0.04) return null;
@@ -829,7 +1055,7 @@ function buildColorPaletteRemapRuntimeScript(variation) {
   }
   function remapColorString(str, dominantHue) {
     if (!str || str === 'none' || str === 'transparent') return null;
-    if (PAL_VAR.mode !== 'random') return null;
+    if (PAL_VAR.mode !== 'random' && PAL_VAR.mode !== 'custom_gradient') return null;
     var changed = false;
     var out = String(str).replace(/rgba?\\(\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)(?:\\s*,\\s*(\\d+(?:\\.\\d+)?))?\\s*\\)/g, function(m, r, g, b, a) {
       var mapped = remapRgb(Number(r), Number(g), Number(b), a !== undefined ? Number(a) : null, dominantHue);
@@ -888,7 +1114,7 @@ function buildColorPaletteRemapRuntimeScript(variation) {
       var tag = (el.tagName || '').toUpperCase();
       if (tag === 'IMG' || tag === 'SCRIPT' || tag === 'STYLE') continue;
       if (tag === 'CANVAS' && el.classList.contains('layer-3d')) {
-        if (PAL_VAR.mode === 'random') {
+        if (PAL_VAR.mode === 'random' || PAL_VAR.mode === 'custom_gradient') {
           el.style.filter = 'hue-rotate(' + hueDelta + 'deg) saturate(1.06)';
         }
         if (PAL_VAR.fillMode === 'solid') {
@@ -934,6 +1160,28 @@ function buildColorPaletteRemapRuntimeScript(variation) {
         if (fl) el.style.fill = fl;
         var st = remapColorString(cs.stroke, domHue);
         if (st) el.style.stroke = st;
+      }
+    }
+    // Garantizar que en modo degradado el fondo principal tenga SIEMPRE al menos 2 colores distintos
+    if (PAL_VAR.fillMode === 'gradient' && PAL_VAR.enforceMinTwo) {
+      var cCs = window.getComputedStyle(canvas);
+      var hasCustomCols = Array.isArray(PAL_VAR.gradientColors) && PAL_VAR.gradientColors.length >= 2;
+      if (PAL_VAR.mode === 'custom_gradient' && hasCustomCols) {
+        canvas.style.backgroundImage = 'linear-gradient(135deg, ' + PAL_VAR.gradientColors.join(', ') + ')';
+      } else if (!cCs.backgroundImage || cCs.backgroundImage === 'none' || !/gradient\\(/i.test(cCs.backgroundImage)) {
+        if (hasCustomCols) {
+          canvas.style.backgroundImage = 'linear-gradient(135deg, ' + PAL_VAR.gradientColors.join(', ') + ')';
+        } else {
+          var baseRgb = extractFirstOpaqueColor('', cCs.backgroundColor);
+          if (baseRgb) {
+            var baseHsl = rgbToHsl(baseRgb[0], baseRgb[1], baseRgb[2]);
+            var secondHue = (baseHsl[0] + 42) % 360;
+            var secondLight = baseHsl[2] < 0.5 ? Math.min(0.45, baseHsl[2] + 0.16) : Math.max(0.74, baseHsl[2] - 0.12);
+            var secondSat = Math.max(0.32, Math.min(0.88, baseHsl[1] + 0.18));
+            var secRgb = hslToRgb(secondHue, secondSat, secondLight);
+            canvas.style.backgroundImage = 'linear-gradient(135deg, rgb(' + baseRgb[0] + ',' + baseRgb[1] + ',' + baseRgb[2] + ') 0%, rgb(' + secRgb[0] + ',' + secRgb[1] + ',' + secRgb[2] + ') 100%)';
+          }
+        }
       }
     }
     window.__TRIMIX_PALETTE_APPLIED__ = PAL_VAR.id + ':' + PAL_VAR.fillMode;
@@ -1005,9 +1253,11 @@ function wrapHtml(d, extraFonts, styles, bodyHtml, extraScripts = '') {
 }
 
 module.exports = {
+  PRODUCT_IMAGE_FRAME_MODES,
   PRODUCT_IMAGE_SIZE_OPTIONS,
   PRODUCT_IMAGE_POSITION_OPTIONS,
   PRODUCT_IMAGE_FRAME_OPTIONS,
+  normalizeProductImageConfig,
   esc,
   stripEmojis,
   clampText,

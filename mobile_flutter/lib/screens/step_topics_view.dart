@@ -190,9 +190,15 @@ class _StepTopicsViewState extends State<StepTopicsView> {
     final defaultImgCfg = (b['flyerStyleConfig']?['productImageConfig'] as Map<String, dynamic>?) ?? {};
     final curImgCfg = (prod['imageConfig'] as Map<String, dynamic>?) ?? {};
     String prefTpl = (prod['preferredTemplateId'] ?? '').toString();
-    String size = (curImgCfg['size'] ?? defaultImgCfg['size'] ?? 'medium').toString();
-    String pos = (curImgCfg['position'] ?? defaultImgCfg['position'] ?? 'auto').toString();
-    String frame = (curImgCfg['frame'] ?? defaultImgCfg['frame'] ?? 'card_glass').toString();
+    int sizePct = ((curImgCfg['sizePct'] ?? defaultImgCfg['sizePct'] ?? 36) is num)
+        ? ((curImgCfg['sizePct'] ?? defaultImgCfg['sizePct'] ?? 36) as num).round().clamp(16, 72)
+        : 36;
+    String frameMode = const ['framed', 'feathered', 'none'].contains((curImgCfg['frameMode'] ?? defaultImgCfg['frameMode'] ?? '').toString())
+        ? (curImgCfg['frameMode'] ?? defaultImgCfg['frameMode']).toString()
+        : 'framed';
+    int borderWidth = ((curImgCfg['borderWidth'] ?? defaultImgCfg['borderWidth'] ?? 6) is num)
+        ? ((curImgCfg['borderWidth'] ?? defaultImgCfg['borderWidth'] ?? 6) as num).round().clamp(0, 24)
+        : 6;
     String imgUrl = (prod['imageUrl'] ?? '').toString();
     bool sheetBusy = false;
 
@@ -267,9 +273,6 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                                           productId: pid,
                                           bytes: f.bytes!,
                                           fileName: f.name,
-                                          size: size,
-                                          position: pos,
-                                          frame: frame,
                                         );
                                         await widget.onRefresh();
                                         setSheetState(() {
@@ -281,6 +284,29 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                                     },
                               icon: const Icon(CupertinoIcons.cloud_upload, size: 16),
                               label: Text(imgUrl.isNotEmpty ? 'Cambiar foto' : 'Subir foto', style: const TextStyle(fontSize: 12.5)),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: sheetBusy
+                                  ? null
+                                  : () async {
+                                      final chosenUrl = await showTrimixMediaLibrarySheet(
+                                        ctx,
+                                        api: widget.api,
+                                        title: 'Elegir foto de tu cuenta',
+                                        selectMode: true,
+                                      );
+                                      if (chosenUrl == null || chosenUrl.isEmpty) return;
+                                      setSheetState(() => sheetBusy = true);
+                                      try {
+                                        await widget.api.assignLibraryImageToProduct(b['id'].toString(), pid, chosenUrl);
+                                        await widget.onRefresh();
+                                        setSheetState(() => imgUrl = chosenUrl);
+                                      } finally {
+                                        setSheetState(() => sheetBusy = false);
+                                      }
+                                    },
+                              icon: const Icon(CupertinoIcons.folder, size: 15),
+                              label: const Text('Biblioteca', style: TextStyle(fontSize: 12.5)),
                             ),
                             if (imgUrl.isNotEmpty)
                               TextButton(
@@ -296,7 +322,7 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                                           setSheetState(() => sheetBusy = false);
                                         }
                                       },
-                                child: const Text('Quitar', style: TextStyle(color: TrimixColors.danger, fontSize: 12.5)),
+                                child: const Text('Quitar foto', style: TextStyle(color: TrimixColors.danger, fontSize: 12.5)),
                               ),
                           ],
                         ),
@@ -318,54 +344,47 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                     ],
                     onChanged: (v) => setSheetState(() => prefTpl = v ?? ''),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
+                  Text('Tamaño de la foto: $sizePct%', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                  Slider(
+                    value: sizePct.toDouble(),
+                    min: 16,
+                    max: 72,
+                    divisions: 28,
+                    activeColor: TrimixColors.pink,
+                    onChanged: (v) => setSheetState(() => sizePct = v.round()),
+                  ),
                   DropdownButtonFormField<String>(
-                    initialValue: const ['compact', 'medium', 'large', 'hero'].contains(size) ? size : 'medium',
+                    initialValue: frameMode,
                     isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Tamaño de la foto en el flyer'),
+                    decoration: const InputDecoration(labelText: 'Marco de la imagen'),
                     items: const [
-                      DropdownMenuItem(value: 'compact', child: Text('Compacta (acompaña textos largos)')),
-                      DropdownMenuItem(value: 'medium', child: Text('Mediana equilibrada (recomendada)')),
-                      DropdownMenuItem(value: 'large', child: Text('Grande protagonista (ropa / catálogo)')),
-                      DropdownMenuItem(value: 'hero', child: Text('Escaparate XL (máximo foco visual)')),
+                      DropdownMenuItem(value: 'framed', child: Text('Con marco (grosor ajustable)')),
+                      DropdownMenuItem(value: 'feathered', child: Text('Sin marco (borde difuminado)')),
+                      DropdownMenuItem(value: 'none', child: Text('Sin marco (eliminación completa)')),
                     ],
                     onChanged: (v) {
-                      if (v != null) setSheetState(() => size = v);
+                      if (v != null) setSheetState(() => frameMode = v);
                     },
                   ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: const ['auto', 'top_center', 'center_float', 'right_showcase', 'left_showcase', 'bottom_feature'].contains(pos) ? pos : 'auto',
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Posición de la foto'),
-                    items: const [
-                      DropdownMenuItem(value: 'auto', child: Text('Automática (adaptada a la plantilla)')),
-                      DropdownMenuItem(value: 'top_center', child: Text('Arriba centrada')),
-                      DropdownMenuItem(value: 'center_float', child: Text('Centro flotante 3D')),
-                      DropdownMenuItem(value: 'right_showcase', child: Text('Derecha destacada')),
-                      DropdownMenuItem(value: 'left_showcase', child: Text('Izquierda destacada')),
-                      DropdownMenuItem(value: 'bottom_feature', child: Text('Inferior sobre el CTA')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setSheetState(() => pos = v);
-                    },
+                  if (frameMode == 'framed') ...[
+                    const SizedBox(height: 8),
+                    Text('Grosor del borde del marco: ${borderWidth}px', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                    Slider(
+                      value: borderWidth.toDouble(),
+                      min: 0,
+                      max: 24,
+                      divisions: 24,
+                      activeColor: TrimixColors.violet,
+                      onChanged: (v) => setSheetState(() => borderWidth = v.round()),
+                    ),
+                  ],
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Puedes mover la foto arrastrándola manualmente en el Paso 4 (Diseño). Todo el contenido de la plantilla se adapta automáticamente.',
+                    style: TextStyle(fontSize: 11.5, color: TrimixColors.muted),
                   ),
-                  const SizedBox(height: 10),
-                  DropdownButtonFormField<String>(
-                    initialValue: const ['card_glass', 'polaroid', 'clean_cutout', 'circle_badge'].contains(frame) ? frame : 'card_glass',
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Estilo de marco'),
-                    items: const [
-                      DropdownMenuItem(value: 'card_glass', child: Text('Tarjeta flotante con sombra pro')),
-                      DropdownMenuItem(value: 'polaroid', child: Text('Marco editorial limpio')),
-                      DropdownMenuItem(value: 'clean_cutout', child: Text('Sin marco (ideal PNG sin fondo)')),
-                      DropdownMenuItem(value: 'circle_badge', child: Text('Medallón circular con aro')),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setSheetState(() => frame = v);
-                    },
-                  ),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 14),
                   TrimixGradientButton(
                     label: 'Guardar ajustes del producto',
                     loading: sheetBusy,
@@ -376,7 +395,12 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                           b['id'].toString(),
                           pid,
                           preferredTemplateId: prefTpl,
-                          imageConfig: {'size': size, 'position': pos, 'frame': frame},
+                          imageConfig: {
+                            ...curImgCfg,
+                            'sizePct': sizePct,
+                            'frameMode': frameMode,
+                            'borderWidth': borderWidth,
+                          },
                         );
                         await widget.onRefresh();
                         if (ctx.mounted) Navigator.pop(ctx);
@@ -570,6 +594,17 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                 onPressed: (_busy || prods.isEmpty) ? null : _autoOrganize,
                 icon: const Icon(CupertinoIcons.calendar_badge_plus, size: 15),
                 label: const Text('Organizar PDFs', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+              ),
+              const SizedBox(width: 6),
+              IconButton.filledTonal(
+                tooltip: 'Mi Biblioteca de Imágenes (carpetas)',
+                onPressed: () => showTrimixMediaLibrarySheet(
+                  context,
+                  api: widget.api,
+                  title: 'Mi Biblioteca de Imágenes',
+                  selectMode: false,
+                ),
+                icon: const Icon(CupertinoIcons.folder_fill, size: 17),
               ),
             ],
           ),

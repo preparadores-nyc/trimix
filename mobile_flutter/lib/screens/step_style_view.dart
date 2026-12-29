@@ -71,9 +71,18 @@ class _StepStyleViewState extends State<StepStyleView> {
   String _colorVarFreq = 'per_piece';
   String _colorVarFill = 'gradient';
   bool _colorApplyReel = true;
-  String _prodImgSize = 'medium';
-  String _prodImgPos = 'auto';
-  String _prodImgFrame = 'card_glass';
+  bool _flyerUseCustomGrad = false;
+  String _flyerGrad1 = '#1e1b4b';
+  String _flyerGrad2 = '#ec4899';
+
+  int _prodImgX = 50;
+  int _prodImgY = 24;
+  int _prodImgSizePct = 36;
+  String _prodImgFrameMode = 'framed';
+  int _prodImgBorderWidth = 6;
+  int _prodImgBorderRadius = 20;
+  String _prodImgBorderColor = '#ffffff';
+  bool _dragPhotoMode = false;
 
   String _reelStyle = 'flyer_sync';
   bool _reelRotEnabled = false;
@@ -85,6 +94,30 @@ class _StepStyleViewState extends State<StepStyleView> {
   String _reelColorMode = 'original';
   String _reelColorFreq = 'per_piece';
   String _reelColorFill = 'gradient';
+  bool _reelUseCustomGrad = false;
+  String _reelGrad1 = '#130829';
+  String _reelGrad2 = '#ec4899';
+
+  static const List<Map<String, dynamic>> _gradColorChoices = [
+    {'hex': '#1e1b4b', 'color': Color(0xFF1E1B4B)},
+    {'hex': '#0f172a', 'color': Color(0xFF0F172A)},
+    {'hex': '#ec4899', 'color': Color(0xFFEC4899)},
+    {'hex': '#8b5cf6', 'color': Color(0xFF8B5CF6)},
+    {'hex': '#2563eb', 'color': Color(0xFF2563EB)},
+    {'hex': '#06b6d4', 'color': Color(0xFF06B6D4)},
+    {'hex': '#10b981', 'color': Color(0xFF10B981)},
+    {'hex': '#f59e0b', 'color': Color(0xFFF59E0B)},
+    {'hex': '#e11d48', 'color': Color(0xFFE11D48)},
+    {'hex': '#f97316', 'color': Color(0xFFF97316)},
+  ];
+
+  static const List<Map<String, dynamic>> _borderColorChoices = [
+    {'hex': '#ffffff', 'label': 'Blanco', 'color': Color(0xFFFFFFFF)},
+    {'hex': '#0f172a', 'label': 'Negro', 'color': Color(0xFF0F172A)},
+    {'hex': '#ec4899', 'label': 'Rosa', 'color': Color(0xFFEC4899)},
+    {'hex': '#f59e0b', 'label': 'Dorado', 'color': Color(0xFFF59E0B)},
+    {'hex': '#8b5cf6', 'label': 'Violeta', 'color': Color(0xFF8B5CF6)},
+  ];
 
   // Vista previa en tiempo real dentro de la pestaña de Diseño
   String _liveFormat = 'story';
@@ -147,10 +180,21 @@ class _StepStyleViewState extends State<StepStyleView> {
     _colorVarFreq = (cv['frequency'] == 'daily') ? 'daily' : 'per_piece';
     _colorVarFill = (cv['fillMode'] == 'solid') ? 'solid' : 'gradient';
     _colorApplyReel = cv['applyToReel'] != false;
+    final fg = ((cv['gradientColors'] as List<dynamic>?) ?? []).map((e) => e.toString()).where((s) => s.startsWith('#')).toList();
+    _flyerUseCustomGrad = fg.length >= 2;
+    if (fg.isNotEmpty) _flyerGrad1 = fg[0];
+    if (fg.length >= 2) _flyerGrad2 = fg[1];
+
     final pic = (fsc['productImageConfig'] as Map<String, dynamic>?) ?? {};
-    _prodImgSize = const ['compact', 'medium', 'large', 'hero'].contains((pic['size'] ?? '').toString()) ? pic['size'].toString() : 'medium';
-    _prodImgPos = const ['auto', 'top_center', 'center_float', 'right_showcase', 'left_showcase', 'bottom_feature'].contains((pic['position'] ?? '').toString()) ? pic['position'].toString() : 'auto';
-    _prodImgFrame = const ['card_glass', 'polaroid', 'clean_cutout', 'circle_badge'].contains((pic['frame'] ?? '').toString()) ? pic['frame'].toString() : 'card_glass';
+    _prodImgX = ((pic['posX'] is num) ? (pic['posX'] as num).round() : 50).clamp(8, 92);
+    _prodImgY = ((pic['posY'] is num) ? (pic['posY'] as num).round() : 24).clamp(10, 88);
+    _prodImgSizePct = ((pic['sizePct'] is num) ? (pic['sizePct'] as num).round() : 36).clamp(16, 72);
+    final rawFm = (pic['frameMode'] ?? '').toString();
+    _prodImgFrameMode = const ['framed', 'feathered', 'none'].contains(rawFm) ? rawFm : 'framed';
+    _prodImgBorderWidth = ((pic['borderWidth'] is num) ? (pic['borderWidth'] as num).round() : 6).clamp(0, 24);
+    _prodImgBorderRadius = ((pic['borderRadius'] is num) ? (pic['borderRadius'] as num).round() : 20).clamp(0, 50);
+    final rawBc = (pic['borderColor'] ?? '#ffffff').toString();
+    _prodImgBorderColor = rawBc.startsWith('#') ? rawBc : '#ffffff';
 
     final rc = (b['reelConfig'] as Map<String, dynamic>?) ?? {};
     _reelStyle = (rc['style'] ?? 'flyer_sync').toString();
@@ -170,6 +214,10 @@ class _StepStyleViewState extends State<StepStyleView> {
     _reelColorMode = (rcv['mode'] == 'random') ? 'random' : 'original';
     _reelColorFreq = (rcv['frequency'] == 'daily') ? 'daily' : 'per_piece';
     _reelColorFill = (rcv['fillMode'] == 'solid') ? 'solid' : 'gradient';
+    final rg = ((rcv['gradientColors'] as List<dynamic>?) ?? []).map((e) => e.toString()).where((s) => s.startsWith('#')).toList();
+    _reelUseCustomGrad = rg.length >= 2;
+    if (rg.isNotEmpty) _reelGrad1 = rg[0];
+    if (rg.length >= 2) _reelGrad2 = rg[1];
 
     _scheduleLivePreviewUpdate(immediate: true);
   }
@@ -213,6 +261,28 @@ class _StepStyleViewState extends State<StepStyleView> {
     return _allTextSlotsFallback;
   }
 
+  List<String> get _resolvedFlyerGradColors {
+    if (_colorVarFill != 'gradient' || !_flyerUseCustomGrad) return const [];
+    final c2 = _flyerGrad1.toLowerCase() == _flyerGrad2.toLowerCase() ? '#06b6d4' : _flyerGrad2;
+    return [_flyerGrad1, c2];
+  }
+
+  List<String> get _resolvedReelGradColors {
+    if (_reelColorFill != 'gradient' || !_reelUseCustomGrad) return const [];
+    final c2 = _reelGrad1.toLowerCase() == _reelGrad2.toLowerCase() ? '#06b6d4' : _reelGrad2;
+    return [_reelGrad1, c2];
+  }
+
+  Map<String, dynamic>? get _activePhotoProduct {
+    final prods = (widget.activeBrand?['products'] as List<dynamic>?) ?? [];
+    for (final item in prods) {
+      if (item is Map && (item['imageUrl'] ?? '').toString().isNotEmpty) {
+        return Map<String, dynamic>.from(item);
+      }
+    }
+    return null;
+  }
+
   void _scheduleLivePreviewUpdate({bool immediate = false, String? overrideTplId}) {
     _livePreviewDebounce?.cancel();
     final b = widget.activeBrand;
@@ -236,10 +306,15 @@ class _StepStyleViewState extends State<StepStyleView> {
         colorMode: _colorVarMode,
         colorFreq: _colorVarFreq,
         colorFill: _colorVarFill,
+        gradientColors: _resolvedFlyerGradColors,
         seedSalt: _liveSeedSalt,
-        prodImgSize: _prodImgSize,
-        prodImgPos: _prodImgPos,
-        prodImgFrame: _prodImgFrame,
+        prodImgX: _prodImgX,
+        prodImgY: _prodImgY,
+        prodImgSizePct: _prodImgSizePct,
+        prodImgFrameMode: _prodImgFrameMode,
+        prodImgBorderWidth: _prodImgBorderWidth,
+        prodImgBorderRadius: _prodImgBorderRadius,
+        prodImgBorderColor: _prodImgBorderColor,
         revision: _livePreviewRev,
       );
       setState(() {
@@ -276,11 +351,16 @@ class _StepStyleViewState extends State<StepStyleView> {
             'frequency': _colorVarFreq,
             'fillMode': _colorVarFill,
             'applyToReel': _colorApplyReel,
+            'gradientColors': _resolvedFlyerGradColors,
           },
           'productImageConfig': {
-            'size': _prodImgSize,
-            'position': _prodImgPos,
-            'frame': _prodImgFrame,
+            'posX': _prodImgX,
+            'posY': _prodImgY,
+            'sizePct': _prodImgSizePct,
+            'frameMode': _prodImgFrameMode,
+            'borderWidth': _prodImgBorderWidth,
+            'borderRadius': _prodImgBorderRadius,
+            'borderColor': _prodImgBorderColor,
           },
         },
       });
@@ -462,6 +542,7 @@ class _StepStyleViewState extends State<StepStyleView> {
             'frequency': _reelColorFreq,
             'fillMode': _reelColorFill,
             'applyToReel': true,
+            'gradientColors': _resolvedReelGradColors,
           },
         },
       });
@@ -583,102 +664,170 @@ class _StepStyleViewState extends State<StepStyleView> {
           ),
           const SizedBox(height: 12),
           Center(
-            child: GestureDetector(
-              onTap: _openFullLivePreview,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 240),
-                curve: Curves.easeOutCubic,
-                width: isStory ? 226 : 264,
-                height: isStory ? 402 : 264,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0F172A),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: TrimixColors.border),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.14),
-                      blurRadius: 16,
-                      offset: const Offset(0, 8),
+            child: Builder(
+              builder: (_) {
+                final boxW = isStory ? 226.0 : 264.0;
+                final boxH = isStory ? 402.0 : 264.0;
+                final hasPhoto = _activePhotoProduct != null;
+                final overlayW = (boxW * _prodImgSizePct / 100.0).clamp(36.0, boxW * 0.78);
+                final overlayH = (isStory ? (overlayW).clamp(36.0, boxH * 0.48) : overlayW);
+                final overlayLeft = (boxW * _prodImgX / 100.0) - (overlayW / 2);
+                final overlayTop = (boxH * _prodImgY / 100.0) - (overlayH / 2);
+                return GestureDetector(
+                  onTap: _dragPhotoMode ? null : _openFullLivePreview,
+                  onPanUpdate: (_dragPhotoMode && hasPhoto)
+                      ? (details) {
+                          final nx = ((details.localPosition.dx / boxW) * 100).round().clamp(8, 92);
+                          final ny = ((details.localPosition.dy / boxH) * 100).round().clamp(10, 88);
+                          setState(() {
+                            _prodImgX = nx;
+                            _prodImgY = ny;
+                          });
+                        }
+                      : null,
+                  onPanEnd: (_dragPhotoMode && hasPhoto) ? (_) => _saveFlyerStyleConfig() : null,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 240),
+                    curve: Curves.easeOutCubic,
+                    width: boxW,
+                    height: boxH,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0F172A),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: (_dragPhotoMode && hasPhoto) ? TrimixColors.pink : TrimixColors.border,
+                        width: (_dragPhotoMode && hasPhoto) ? 2 : 1,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.14),
+                          blurRadius: 16,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    if (_livePreviewUrl.isNotEmpty)
-                      Image.network(
-                        _livePreviewUrl,
-                        fit: BoxFit.cover,
-                        gaplessPlayback: true,
-                        frameBuilder: (_, child, frame, wasSync) {
-                          if (frame != null && _livePreviewLoading) {
-                            WidgetsBinding.instance.addPostFrameCallback((_) {
-                              if (mounted && _livePreviewLoading) {
-                                setState(() => _livePreviewLoading = false);
+                    clipBehavior: Clip.antiAlias,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (_livePreviewUrl.isNotEmpty)
+                          Image.network(
+                            _livePreviewUrl,
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                            frameBuilder: (_, child, frame, wasSync) {
+                              if (frame != null && _livePreviewLoading) {
+                                WidgetsBinding.instance.addPostFrameCallback((_) {
+                                  if (mounted && _livePreviewLoading) {
+                                    setState(() => _livePreviewLoading = false);
+                                  }
+                                });
                               }
-                            });
-                          }
-                          return child;
-                        },
-                        errorBuilder: (_, __, ___) {
-                          if (_livePreviewLoading) {
-                            WidgetsBinding.instance.addPostFrameCallback((_) {
-                              if (mounted && _livePreviewLoading) {
-                                setState(() => _livePreviewLoading = false);
+                              return child;
+                            },
+                            errorBuilder: (_, __, ___) {
+                              if (_livePreviewLoading) {
+                                WidgetsBinding.instance.addPostFrameCallback((_) {
+                                  if (mounted && _livePreviewLoading) {
+                                    setState(() => _livePreviewLoading = false);
+                                  }
+                                });
                               }
-                            });
-                          }
-                          return Container(
-                            color: const Color(0xFF141626),
+                              return Container(
+                                color: const Color(0xFF141626),
+                                alignment: Alignment.center,
+                                child: const Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    TrimixBrandEmblem(size: 46),
+                                    SizedBox(height: 8),
+                                    Text(
+                                      'Vista previa en vivo',
+                                      style: TextStyle(color: Colors.white70, fontSize: 12),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        if (_dragPhotoMode && hasPhoto)
+                          Positioned(
+                            left: overlayLeft,
+                            top: overlayTop,
+                            width: overlayW,
+                            height: overlayH,
+                            child: IgnorePointer(
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(color: TrimixColors.pink, width: 2),
+                                  color: TrimixColors.pink.withValues(alpha: 0.14),
+                                ),
+                                alignment: Alignment.topCenter,
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: TrimixColors.pink,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    'X:$_prodImgX% Y:$_prodImgY%',
+                                    style: const TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (_livePreviewLoading)
+                          Container(
+                            color: Colors.black.withValues(alpha: 0.36),
                             alignment: Alignment.center,
-                            child: const Column(
+                            child: const TrimixPulseLoader(label: '', size: 42),
+                          ),
+                        Positioned(
+                          bottom: 8,
+                          right: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.68),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                TrimixBrandEmblem(size: 46),
-                                SizedBox(height: 8),
-                                Text(
-                                  'Vista previa en vivo',
-                                  style: TextStyle(color: Colors.white70, fontSize: 12),
-                                ),
+                                Icon(_dragPhotoMode ? CupertinoIcons.move : CupertinoIcons.zoom_in, size: 12, color: Colors.white),
+                                const SizedBox(width: 4),
+                                Text(_dragPhotoMode ? 'Arrastra' : 'Ampliar', style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w500)),
                               ],
                             ),
-                          );
-                        },
-                      ),
-                    if (_livePreviewLoading)
-                      Container(
-                        color: Colors.black.withValues(alpha: 0.36),
-                        alignment: Alignment.center,
-                        child: const TrimixPulseLoader(label: '', size: 42),
-                      ),
-                    Positioned(
-                      bottom: 8,
-                      right: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.68),
-                          borderRadius: BorderRadius.circular(999),
+                          ),
                         ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(CupertinoIcons.zoom_in, size: 12, color: Colors.white),
-                            SizedBox(width: 4),
-                            Text('Ampliar', style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w500)),
-                          ],
-                        ),
-                      ),
+                      ],
                     ),
-                  ],
-                ),
-              ),
+                  ),
+                );
+              },
             ),
           ),
           const SizedBox(height: 10),
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (_activePhotoProduct != null)
+                FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _dragPhotoMode ? TrimixColors.pink : null,
+                    foregroundColor: _dragPhotoMode ? Colors.white : null,
+                  ),
+                  onPressed: () => setState(() => _dragPhotoMode = !_dragPhotoMode),
+                  icon: const Icon(CupertinoIcons.move, size: 14),
+                  label: Text(_dragPhotoMode ? 'Listo mover' : 'Mover foto', style: const TextStyle(fontSize: 11.5)),
+                ),
               if (_colorVarMode == 'random')
                 FilledButton.tonalIcon(
                   onPressed: () {
@@ -686,16 +835,8 @@ class _StepStyleViewState extends State<StepStyleView> {
                     _scheduleLivePreviewUpdate(immediate: true);
                   },
                   icon: const Icon(CupertinoIcons.sparkles, size: 15),
-                  label: const Text('Otra paleta', style: TextStyle(fontSize: 12)),
-                )
-              else
-                const Expanded(
-                  child: Text(
-                    'Despliega abajo cualquier opción para ver cambios al instante.',
-                    style: TextStyle(fontSize: 11.5, color: TrimixColors.muted),
-                  ),
+                  label: const Text('Otra paleta', style: TextStyle(fontSize: 11.5)),
                 ),
-              const Spacer(),
               TextButton.icon(
                 onPressed: () {
                   final b = widget.activeBrand;
@@ -703,7 +844,7 @@ class _StepStyleViewState extends State<StepStyleView> {
                   launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
                 },
                 icon: const Icon(CupertinoIcons.arrow_up_right_square, size: 14),
-                label: const Text('Web', style: TextStyle(fontSize: 12)),
+                label: const Text('Web', style: TextStyle(fontSize: 11.5)),
               ),
             ],
           ),
@@ -1046,7 +1187,7 @@ class _StepStyleViewState extends State<StepStyleView> {
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Acabado de color'),
                 items: const [
-                  DropdownMenuItem(value: 'gradient', child: Text('Degradado profesional (1 o más colores)')),
+                  DropdownMenuItem(value: 'gradient', child: Text('Degradado profesional (mínimo 2 colores)')),
                   DropdownMenuItem(value: 'solid', child: Text('Color fijo uniforme (fondo sólido)')),
                 ],
                 onChanged: (v) {
@@ -1056,6 +1197,78 @@ class _StepStyleViewState extends State<StepStyleView> {
                   }
                 },
               ),
+              if (_colorVarFill == 'gradient') ...[
+                const SizedBox(height: 8),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  activeTrackColor: TrimixColors.pink,
+                  title: const Text('Elegir mis 2 colores de degradado', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                  subtitle: const Text('Garantiza degradado de al menos 2 colores distintos.', style: TextStyle(fontSize: 11, color: TrimixColors.muted)),
+                  value: _flyerUseCustomGrad,
+                  onChanged: (v) {
+                    setState(() => _flyerUseCustomGrad = v);
+                    _saveFlyerStyleConfig();
+                  },
+                ),
+                if (_flyerUseCustomGrad) ...[
+                  const Text('Color 1 del degradado:', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final c in _gradColorChoices)
+                        GestureDetector(
+                          onTap: () {
+                            setState(() => _flyerGrad1 = c['hex'] as String);
+                            _saveFlyerStyleConfig();
+                          },
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: c['color'] as Color,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: _flyerGrad1 == c['hex'] ? TrimixColors.ink : Colors.white,
+                                width: _flyerGrad1 == c['hex'] ? 2.5 : 1.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  const Text('Color 2 del degradado (distinto al Color 1):', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final c in _gradColorChoices)
+                        if (c['hex'] != _flyerGrad1)
+                          GestureDetector(
+                            onTap: () {
+                              setState(() => _flyerGrad2 = c['hex'] as String);
+                              _saveFlyerStyleConfig();
+                            },
+                            child: Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: c['color'] as Color,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: _flyerGrad2 == c['hex'] ? TrimixColors.ink : Colors.white,
+                                  width: _flyerGrad2 == c['hex'] ? 2.5 : 1.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                    ],
+                  ),
+                ],
+              ],
               if (_colorVarMode == 'random') ...[
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
@@ -1089,70 +1302,164 @@ class _StepStyleViewState extends State<StepStyleView> {
           ),
         ),
 
-        // OPCIONAL 3 (COLAPSADO): FOTO DE PRODUCTO PREDETERMINADA
+        // OPCIONAL 3 (COLAPSADO): FOTO DE PRODUCTO (POSICIÓN MANUAL + REFLOW AUTOMÁTICO + MARCO / DIFUMINADO / QUITAR)
         TrimixCollapsibleCard(
-          title: 'Foto de producto en el flyer',
-          badge: 'Tamaño, posición y marco · Opcional',
+          title: 'Foto de producto en el flyer (ajuste manual)',
+          badge: _activePhotoProduct != null
+              ? 'X:$_prodImgX% Y:$_prodImgY% · ${_prodImgFrameMode == 'feathered' ? 'Difuminado' : (_prodImgFrameMode == 'none' ? 'Sin marco' : 'Marco ${_prodImgBorderWidth}px')}'
+              : 'Mover, marco y biblioteca · Opcional',
           icon: CupertinoIcons.photo_on_rectangle,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const SizedBox(height: 8),
+              const Text(
+                'Ajusta la posición y tamaño manualmente o toca "Mover foto" arriba para arrastrarla con tu dedo. Los textos y gráficas de la plantilla se adaptan automáticamente para nunca quedar tapados.',
+                style: TextStyle(fontSize: 12, color: TrimixColors.muted, height: 1.38),
+              ),
               const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: () async {
+                      final b = widget.activeBrand;
+                      if (b == null) return;
+                      final prods = (b['products'] as List<dynamic>?) ?? [];
+                      final target = _activePhotoProduct ?? (prods.isNotEmpty ? Map<String, dynamic>.from(prods.first as Map) : null);
+                      final chosen = await showTrimixMediaLibrarySheet(
+                        context,
+                        api: widget.api,
+                        title: 'Biblioteca de Imágenes',
+                        selectMode: target != null,
+                      );
+                      if (chosen != null && chosen.isNotEmpty && target != null) {
+                        await widget.api.assignLibraryImageToProduct(b['id'].toString(), target['id'].toString(), chosen);
+                        await widget.onRefresh();
+                        _scheduleLivePreviewUpdate(immediate: true);
+                      }
+                    },
+                    icon: const Icon(CupertinoIcons.folder_fill, size: 15),
+                    label: const Text('Elegir de Biblioteca', style: TextStyle(fontSize: 12)),
+                  ),
+                  if (_activePhotoProduct != null)
+                    TextButton.icon(
+                      onPressed: _busy
+                          ? null
+                          : () async {
+                              final b = widget.activeBrand;
+                              final prod = _activePhotoProduct;
+                              if (b == null || prod == null) return;
+                              setState(() => _busy = true);
+                              try {
+                                await widget.api.deleteProductImage(b['id'].toString(), prod['id'].toString());
+                                await widget.onRefresh();
+                                setState(() {
+                                  _dragPhotoMode = false;
+                                  _msg = 'Imagen quitada del producto (sigue guardada en tu Biblioteca).';
+                                });
+                                _scheduleLivePreviewUpdate(immediate: true);
+                              } finally {
+                                if (mounted) setState(() => _busy = false);
+                              }
+                            },
+                      icon: const Icon(CupertinoIcons.trash, size: 15, color: TrimixColors.danger),
+                      label: const Text('Quitar foto del producto', style: TextStyle(fontSize: 12, color: TrimixColors.danger)),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text('Posición horizontal (X): $_prodImgX%', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+              Slider(
+                value: _prodImgX.toDouble(),
+                min: 8,
+                max: 92,
+                divisions: 42,
+                activeColor: TrimixColors.pink,
+                onChanged: (v) => setState(() => _prodImgX = v.round()),
+                onChangeEnd: (_) => _saveFlyerStyleConfig(),
+              ),
+              Text('Posición vertical (Y): $_prodImgY%', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+              Slider(
+                value: _prodImgY.toDouble(),
+                min: 10,
+                max: 88,
+                divisions: 39,
+                activeColor: TrimixColors.pink,
+                onChanged: (v) => setState(() => _prodImgY = v.round()),
+                onChangeEnd: (_) => _saveFlyerStyleConfig(),
+              ),
+              Text('Tamaño de la imagen: $_prodImgSizePct%', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+              Slider(
+                value: _prodImgSizePct.toDouble(),
+                min: 16,
+                max: 72,
+                divisions: 28,
+                activeColor: TrimixColors.violet,
+                onChanged: (v) => setState(() => _prodImgSizePct = v.round()),
+                onChangeEnd: (_) => _saveFlyerStyleConfig(),
+              ),
+              const SizedBox(height: 6),
               DropdownButtonFormField<String>(
-                initialValue: _prodImgSize,
+                initialValue: _prodImgFrameMode,
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Tamaño predeterminado de foto'),
+                decoration: const InputDecoration(labelText: 'Marco de la imagen'),
                 items: const [
-                  DropdownMenuItem(value: 'compact', child: Text('Compacta (acompaña textos largos)')),
-                  DropdownMenuItem(value: 'medium', child: Text('Mediana equilibrada (recomendada)')),
-                  DropdownMenuItem(value: 'large', child: Text('Grande protagonista (ropa / catálogo)')),
-                  DropdownMenuItem(value: 'hero', child: Text('Escaparate XL (máximo foco visual)')),
+                  DropdownMenuItem(value: 'framed', child: Text('Con marco (grosor ajustable)')),
+                  DropdownMenuItem(value: 'feathered', child: Text('Sin marco (borde difuminado)')),
+                  DropdownMenuItem(value: 'none', child: Text('Sin marco (eliminación completa)')),
                 ],
                 onChanged: (v) {
                   if (v != null) {
-                    setState(() => _prodImgSize = v);
+                    setState(() => _prodImgFrameMode = v);
                     _saveFlyerStyleConfig();
                   }
                 },
               ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: _prodImgPos,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Posición en la plantilla'),
-                items: const [
-                  DropdownMenuItem(value: 'auto', child: Text('Automática (adaptada a la plantilla)')),
-                  DropdownMenuItem(value: 'top_center', child: Text('Arriba centrada')),
-                  DropdownMenuItem(value: 'center_float', child: Text('Centro flotante 3D')),
-                  DropdownMenuItem(value: 'right_showcase', child: Text('Derecha destacada')),
-                  DropdownMenuItem(value: 'left_showcase', child: Text('Izquierda destacada')),
-                  DropdownMenuItem(value: 'bottom_feature', child: Text('Inferior sobre el CTA')),
-                ],
-                onChanged: (v) {
-                  if (v != null) {
-                    setState(() => _prodImgPos = v);
-                    _saveFlyerStyleConfig();
-                  }
-                },
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                initialValue: _prodImgFrame,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Marco de presentación'),
-                items: const [
-                  DropdownMenuItem(value: 'card_glass', child: Text('Tarjeta flotante con sombra pro')),
-                  DropdownMenuItem(value: 'polaroid', child: Text('Marco editorial limpio')),
-                  DropdownMenuItem(value: 'clean_cutout', child: Text('Sin marco (PNG sin fondo)')),
-                  DropdownMenuItem(value: 'circle_badge', child: Text('Medallón circular con aro')),
-                ],
-                onChanged: (v) {
-                  if (v != null) {
-                    setState(() => _prodImgFrame = v);
-                    _saveFlyerStyleConfig();
-                  }
-                },
-              ),
+              if (_prodImgFrameMode == 'framed') ...[
+                const SizedBox(height: 10),
+                Text('Grosor del borde del marco: ${_prodImgBorderWidth}px', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                Slider(
+                  value: _prodImgBorderWidth.toDouble(),
+                  min: 0,
+                  max: 24,
+                  divisions: 24,
+                  activeColor: TrimixColors.pink,
+                  onChanged: (v) => setState(() => _prodImgBorderWidth = v.round()),
+                  onChangeEnd: (_) => _saveFlyerStyleConfig(),
+                ),
+                const Text('Color del borde:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final bc in _borderColorChoices)
+                      ChoiceChip(
+                        selected: _prodImgBorderColor == bc['hex'],
+                        showCheckmark: false,
+                        label: Text(bc['label'] as String, style: const TextStyle(fontSize: 11.5)),
+                        onSelected: (_) {
+                          setState(() => _prodImgBorderColor = bc['hex'] as String);
+                          _saveFlyerStyleConfig();
+                        },
+                      ),
+                  ],
+                ),
+              ],
+              if (_prodImgFrameMode != 'feathered') ...[
+                const SizedBox(height: 8),
+                Text('Esquinas redondeadas: $_prodImgBorderRadius%', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                Slider(
+                  value: _prodImgBorderRadius.toDouble(),
+                  min: 0,
+                  max: 50,
+                  divisions: 25,
+                  activeColor: TrimixColors.violet,
+                  onChanged: (v) => setState(() => _prodImgBorderRadius = v.round()),
+                  onChangeEnd: (_) => _saveFlyerStyleConfig(),
+                ),
+              ],
             ],
           ),
         ),
@@ -1400,7 +1707,7 @@ class _StepStyleViewState extends State<StepStyleView> {
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Acabado de fondo del Reel'),
                 items: const [
-                  DropdownMenuItem(value: 'gradient', child: Text('Degradado profesional (1 o más colores)')),
+                  DropdownMenuItem(value: 'gradient', child: Text('Degradado profesional (mínimo 2 colores)')),
                   DropdownMenuItem(value: 'solid', child: Text('Color fijo uniforme (fondo sólido)')),
                 ],
                 onChanged: (v) {
@@ -1410,6 +1717,77 @@ class _StepStyleViewState extends State<StepStyleView> {
                   }
                 },
               ),
+              if (_reelColorFill == 'gradient') ...[
+                const SizedBox(height: 8),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  activeTrackColor: TrimixColors.pink,
+                  title: const Text('Elegir mis 2 colores de degradado del Reel', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                  value: _reelUseCustomGrad,
+                  onChanged: (v) {
+                    setState(() => _reelUseCustomGrad = v);
+                    _saveReelConfig();
+                  },
+                ),
+                if (_reelUseCustomGrad) ...[
+                  const Text('Color 1 del Reel:', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final c in _gradColorChoices)
+                        GestureDetector(
+                          onTap: () {
+                            setState(() => _reelGrad1 = c['hex'] as String);
+                            _saveReelConfig();
+                          },
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              color: c['color'] as Color,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: _reelGrad1 == c['hex'] ? TrimixColors.ink : Colors.white,
+                                width: _reelGrad1 == c['hex'] ? 2.5 : 1.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  const Text('Color 2 del Reel (distinto al Color 1):', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final c in _gradColorChoices)
+                        if (c['hex'] != _reelGrad1)
+                          GestureDetector(
+                            onTap: () {
+                              setState(() => _reelGrad2 = c['hex'] as String);
+                              _saveReelConfig();
+                            },
+                            child: Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: c['color'] as Color,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: _reelGrad2 == c['hex'] ? TrimixColors.ink : Colors.white,
+                                  width: _reelGrad2 == c['hex'] ? 2.5 : 1.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                    ],
+                  ),
+                ],
+              ],
               if (_reelColorMode == 'random') ...[
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(

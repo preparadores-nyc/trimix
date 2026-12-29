@@ -11,6 +11,7 @@ const { getUserById, incrementUserUsage } = require('../auth/userStore');
 const { sanitizeReelConfig, resolveReelStyleForDay } = require('../creative/reelDirector');
 const { sanitizeTemplateRotation } = require('../creative/templateCatalog');
 const { sanitizeColorVariationConfig } = require('../creative/colorPaletteEngine');
+const { normalizeProductImageConfig } = require('../creative/templateUtils');
 
 const STATE_FILE = path.join(DATA_DIR, 'trimix-state.json');
 const BATCHES_DIR = path.join(DATA_DIR, 'batches');
@@ -70,12 +71,17 @@ function defaultBrands(ownerId = 'guest') {
           mode: 'original',
           frequency: 'per_piece',
           fillMode: 'gradient',
-          applyToReel: true
+          applyToReel: true,
+          gradientColors: []
         },
         productImageConfig: {
-          size: 'medium',
-          position: 'auto',
-          frame: 'card_glass'
+          posX: 50,
+          posY: 24,
+          sizePct: 36,
+          frameMode: 'framed',
+          borderWidth: 6,
+          borderRadius: 20,
+          borderColor: '#ffffff'
         }
       },
       palette: 'nycCoral',
@@ -109,7 +115,8 @@ function defaultBrands(ownerId = 'guest') {
           mode: 'original',
           frequency: 'per_piece',
           fillMode: 'gradient',
-          applyToReel: true
+          applyToReel: true,
+          gradientColors: []
         }
       },
       products: [],
@@ -237,17 +244,7 @@ function writeState(state) {
 }
 
 function sanitizeProductImageConfig(raw = {}) {
-  const src = (raw && typeof raw === 'object') ? raw : {};
-  const size = ['compact', 'medium', 'large', 'hero'].includes(String(src.size || '').toLowerCase())
-    ? String(src.size).toLowerCase()
-    : 'medium';
-  const position = ['auto', 'top_center', 'center_float', 'right_showcase', 'left_showcase', 'bottom_feature'].includes(String(src.position || '').toLowerCase())
-    ? String(src.position).toLowerCase()
-    : 'auto';
-  const frame = ['card_glass', 'polaroid', 'clean_cutout', 'circle_badge'].includes(String(src.frame || '').toLowerCase())
-    ? String(src.frame).toLowerCase()
-    : 'card_glass';
-  return { size, position, frame };
+  return normalizeProductImageConfig(raw, {}, true);
 }
 
 function sanitizeFlyerStyleConfig(raw = {}) {

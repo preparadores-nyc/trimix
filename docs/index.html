@@ -537,6 +537,33 @@
                 <div id="dailyRotationBox" class="rotation-list"></div>
                 <p id="orderSaveMsg" class="feedback-line"></p>
 
+                <!-- BIBLIOTECA DE IMÁGENES POR CARPETAS (NIVEL CUENTA) -->
+                <details class="trimix-accordion" id="accMediaLibrary" style="margin-top:18px;">
+                  <summary class="trimix-accordion-summary">
+                    <div class="trimix-acc-left">
+                      <strong>Mi Biblioteca de Imágenes (carpetas de tu cuenta)</strong>
+                      <span class="trimix-opt-badge" id="mediaLibCountBadge">0 imágenes · Opcional</span>
+                    </div>
+                    <span class="trimix-acc-chevron">▾</span>
+                  </summary>
+                  <div class="trimix-accordion-body">
+                    <p class="muted-sub" style="margin-bottom:10px;">Todas las fotos que subas quedan guardadas en tu cuenta y puedes organizarlas por carpetas con nombre para reutilizarlas en cualquier producto o página.</p>
+                    <div class="media-lib-toolbar">
+                      <div class="media-lib-folder-create">
+                        <input id="mediaFolderNameInput" type="text" placeholder="Nombre de nueva carpeta (ej: Ofertas, Temporada)..." />
+                        <button type="button" id="btnCreateMediaFolder" class="btn-subtle btn-sm">+ Carpeta</button>
+                      </div>
+                      <label class="btn-dark btn-sm" style="cursor:pointer;">
+                        + Subir imagen a esta carpeta
+                        <input type="file" id="mediaLibUploadInput" accept="image/png,image/jpeg,image/webp,image/heic,image/heif" style="display:none;" />
+                      </label>
+                    </div>
+                    <div id="mediaLibFoldersBar" class="media-lib-folders-bar"></div>
+                    <div id="mediaLibGrid" class="media-lib-grid"></div>
+                    <p id="mediaLibMsg" class="feedback-line"></p>
+                  </div>
+                </details>
+
                 <div style="margin-top:24px;">
                   <div class="block-header" style="margin-bottom:12px;">
                     <div>
@@ -709,6 +736,11 @@
                       <span>Actualizando diseño en vivo...</span>
                     </div>
                     <iframe id="liveDesignIframe" class="live-preview-iframe" title="Vista previa en vivo de tu plantilla"></iframe>
+                    <div id="livePhotoDragOverlay" class="live-photo-drag-overlay" style="display:none;" title="Arrastra para mover la imagen del producto en el flyer">
+                      <div id="livePhotoDragBox" class="live-photo-drag-box">
+                        <span class="live-photo-drag-pill">✥ Arrastra la foto</span>
+                      </div>
+                    </div>
                   </div>
                   <div class="live-preview-foot">
                     <button type="button" id="btnShuffleLivePalette" class="btn-subtle btn-sm" style="display:none;">✦ Probar otra paleta</button>
@@ -759,7 +791,7 @@
                   </div>
                 </details>
 
-                <!-- OPCIONAL 2: PALETAS DE COLOR PROFESIONALES FLYERS (48 PALETAS · DEGRADADO O FIJO · COLAPSADO) -->
+                <!-- OPCIONAL 2: PALETAS DE COLOR PROFESIONALES FLYERS (48 PALETAS · DEGRADADO 2+ COLORES O FIJO · COLAPSADO) -->
                 <details class="trimix-accordion" id="accFlyerColors">
                   <summary class="trimix-accordion-summary">
                     <div class="trimix-acc-left">
@@ -769,7 +801,7 @@
                     <span class="trimix-acc-chevron">▾</span>
                   </summary>
                   <div class="trimix-accordion-body">
-                    <p class="muted-sub" style="margin-bottom:12px;">Elige entre colores originales o 48 paletas profesionales aleatorias, en <strong>degradado</strong> (1 o más tonos según la plantilla) o en <strong>color fijo</strong> uniforme.</p>
+                    <p class="muted-sub" style="margin-bottom:12px;">Elige entre colores originales o 48 paletas profesionales aleatorias, en <strong>degradado de mínimo 2 colores</strong> o en <strong>color fijo</strong> uniforme.</p>
                     <div class="form-row-2">
                       <div class="field-clean">
                         <label for="colorVariationModeSelect">Modo de color</label>
@@ -781,9 +813,20 @@
                       <div class="field-clean">
                         <label for="colorVariationFillSelect">Acabado de color</label>
                         <select id="colorVariationFillSelect">
-                          <option value="gradient" selected>Degradado profesional (1 o más colores)</option>
+                          <option value="gradient" selected>Degradado profesional (mínimo 2 colores)</option>
                           <option value="solid">Color fijo uniforme (fondo sólido)</option>
                         </select>
+                      </div>
+                    </div>
+                    <div id="flyerGradientColorsWrap" class="grad-custom-box" style="margin-top:12px;">
+                      <label class="reel-toggle-inline" style="margin-bottom:8px;">
+                        <input type="checkbox" id="chkFlyerCustomGrad" />
+                        <span>Elegir mis propios colores de degradado (mínimo 2 colores distintos)</span>
+                      </label>
+                      <div id="flyerGradPickersRow" class="grad-color-row" style="display:none;">
+                        <label class="grad-swatch"><span>Color 1</span><input type="color" id="flyerGradColor1" value="#1e1b4b" /></label>
+                        <label class="grad-swatch"><span>Color 2</span><input type="color" id="flyerGradColor2" value="#ec4899" /></label>
+                        <label class="grad-swatch"><span>Color 3 (opc.)</span><input type="checkbox" id="chkFlyerGrad3" style="width:auto;" /><input type="color" id="flyerGradColor3" value="#06b6d4" disabled /></label>
                       </div>
                     </div>
                     <div class="form-row-2" id="colorVariationFreqWrap" style="display:none;margin-top:12px;">
@@ -807,46 +850,56 @@
                   </div>
                 </details>
 
-                <!-- OPCIONAL 3: FOTO DE PRODUCTO EN EL FLYER (COLAPSADO POR DEFECTO) -->
+                <!-- OPCIONAL 3: FOTO DE PRODUCTO EN EL FLYER (POSICIÓN MANUAL + REFLOW AUTOMÁTICO + MARCO/DIFUMINADO) -->
                 <details class="trimix-accordion" id="accProdPhoto">
                   <summary class="trimix-accordion-summary">
                     <div class="trimix-acc-left">
-                      <strong>Foto de producto en el flyer</strong>
-                      <span class="trimix-opt-badge">Tamaño, posición y marco · Opcional</span>
+                      <strong>Foto de producto en el flyer (ajuste manual)</strong>
+                      <span class="trimix-opt-badge" id="prodPhotoSummaryBadge">Mover, marco y difuminado · Opcional</span>
                     </div>
                     <span class="trimix-acc-chevron">▾</span>
                   </summary>
                   <div class="trimix-accordion-body">
-                    <p class="muted-sub" style="margin-bottom:12px;">Ajusta el tamaño, ubicación y marco cuando montes fotos de tus productos o prendas. Verás el cambio en la vista previa al instante.</p>
-                    <div class="flyer-customizer-bar" style="margin:0;padding:0;background:transparent;border:none;">
+                    <p class="muted-sub" style="margin-bottom:10px;">Arrastra la foto directamente sobre la vista previa o ajusta su posición y tamaño abajo. <strong>Todo el texto y gráficas de la plantilla se adaptan automáticamente</strong> para que la imagen nunca tape el texto.</p>
+                    <div class="prod-photo-actions-row" style="margin-bottom:12px;">
+                      <button type="button" id="btnToggleDragPhoto" class="btn-subtle btn-sm">✥ Mover arrastrando en la vista previa</button>
+                      <button type="button" id="btnOpenMediaLibFromDesign" class="btn-subtle btn-sm">📁 Biblioteca de imágenes</button>
+                      <button type="button" id="btnRemoveActiveProdImg" class="text-btn danger" style="display:none;">Quitar foto del producto</button>
+                    </div>
+                    <div class="flyer-text-sizes-grid" style="margin-bottom:12px;">
                       <div class="field-clean">
-                        <label for="prodImgSizeSelect">Tamaño de imagen</label>
-                        <select id="prodImgSizeSelect">
-                          <option value="compact">Compacta (acompaña textos largos)</option>
-                          <option value="medium" selected>Mediana equilibrada (recomendada)</option>
-                          <option value="large">Grande protagonista (ropa / catálogo)</option>
-                          <option value="hero">Escaparate XL (máximo foco visual)</option>
-                        </select>
+                        <label for="prodImgPosX">Posición horizontal (X): <strong id="prodImgPosXVal">50%</strong></label>
+                        <input id="prodImgPosX" type="range" min="8" max="92" step="1" value="50" />
                       </div>
                       <div class="field-clean">
-                        <label for="prodImgPosSelect">Posición en la plantilla</label>
-                        <select id="prodImgPosSelect">
-                          <option value="auto" selected>Automática (adaptada a la plantilla)</option>
-                          <option value="top_center">Arriba centrada (escaparate superior)</option>
-                          <option value="center_float">Centro flotante con sombra 3D</option>
-                          <option value="right_showcase">Derecha destacada (editorial)</option>
-                          <option value="left_showcase">Izquierda destacada</option>
-                          <option value="bottom_feature">Inferior sobre el botón CTA</option>
-                        </select>
+                        <label for="prodImgPosY">Posición vertical (Y): <strong id="prodImgPosYVal">24%</strong></label>
+                        <input id="prodImgPosY" type="range" min="10" max="88" step="1" value="24" />
                       </div>
                       <div class="field-clean">
-                        <label for="prodImgFrameSelect">Estilo de marco</label>
-                        <select id="prodImgFrameSelect">
-                          <option value="card_glass" selected>Tarjeta flotante con sombra pro</option>
-                          <option value="polaroid">Marco editorial limpio</option>
-                          <option value="clean_cutout">Sin marco (ideal PNG sin fondo)</option>
-                          <option value="circle_badge">Medallón circular con aro</option>
+                        <label for="prodImgSizePct">Tamaño de la foto: <strong id="prodImgSizePctVal">36%</strong></label>
+                        <input id="prodImgSizePct" type="range" min="16" max="72" step="1" value="36" />
+                      </div>
+                      <div class="field-clean">
+                        <label for="prodImgFrameModeSelect">Marco de la imagen</label>
+                        <select id="prodImgFrameModeSelect">
+                          <option value="framed" selected>Con marco (grosor ajustable)</option>
+                          <option value="feathered">Sin marco (borde difuminado)</option>
+                          <option value="none">Sin marco (eliminación completa)</option>
                         </select>
+                      </div>
+                    </div>
+                    <div id="prodImgBorderControls" class="flyer-text-sizes-grid">
+                      <div class="field-clean" id="prodImgBorderWidthWrap">
+                        <label for="prodImgBorderWidth">Grosor del borde del marco: <strong id="prodImgBorderWidthVal">6px</strong></label>
+                        <input id="prodImgBorderWidth" type="range" min="0" max="24" step="1" value="6" />
+                      </div>
+                      <div class="field-clean" id="prodImgBorderRadiusWrap">
+                        <label for="prodImgBorderRadius">Esquinas redondeadas: <strong id="prodImgBorderRadiusVal">20%</strong></label>
+                        <input id="prodImgBorderRadius" type="range" min="0" max="50" step="2" value="20" />
+                      </div>
+                      <div class="field-clean" id="prodImgBorderColorWrap">
+                        <label for="prodImgBorderColor">Color del marco</label>
+                        <input id="prodImgBorderColor" type="color" value="#ffffff" style="height:36px;width:64px;padding:2px;" />
                       </div>
                     </div>
                   </div>
@@ -963,9 +1016,20 @@
                     <div class="field-clean">
                       <label for="reelColorFillSelect">Acabado de fondo del Reel</label>
                       <select id="reelColorFillSelect">
-                        <option value="gradient" selected>Degradado profesional (1 o más colores)</option>
+                        <option value="gradient" selected>Degradado profesional (mínimo 2 colores)</option>
                         <option value="solid">Color fijo uniforme (fondo sólido)</option>
                       </select>
+                    </div>
+                  </div>
+                  <div id="reelGradientColorsWrap" class="grad-custom-box" style="margin-top:12px;">
+                    <label class="reel-toggle-inline" style="margin-bottom:8px;">
+                      <input type="checkbox" id="chkReelCustomGrad" />
+                      <span>Elegir mis propios colores de degradado del Reel (mínimo 2 colores)</span>
+                    </label>
+                    <div id="reelGradPickersRow" class="grad-color-row" style="display:none;">
+                      <label class="grad-swatch"><span>Color 1</span><input type="color" id="reelGradColor1" value="#130829" /></label>
+                      <label class="grad-swatch"><span>Color 2</span><input type="color" id="reelGradColor2" value="#ec4899" /></label>
+                      <label class="grad-swatch"><span>Color 3 (opc.)</span><input type="checkbox" id="chkReelGrad3" style="width:auto;" /><input type="color" id="reelGradColor3" value="#06b6d4" disabled /></label>
                     </div>
                   </div>
                   <div class="field-clean" id="reelColorFreqWrap" style="display:none;margin-top:12px;">

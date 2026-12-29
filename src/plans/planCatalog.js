@@ -1,7 +1,8 @@
 'use strict';
 
 const DEFAULT_ADMIN_EMAILS = [
-  'msepulvedavargass@gmail.com'
+  'msepulvedavargass@gmail.com',
+  'josselinesepulveda947@gmail.com'
 ];
 
 function isUnlimitedAdminEmail(email) {

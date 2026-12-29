@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../services/trimix_api.dart';
@@ -1090,6 +1091,370 @@ class _TrimixPresetTemplateCardState extends State<TrimixPresetTemplateCard> {
       badgeColor: _presets.isNotEmpty ? TrimixColors.ok : TrimixColors.muted,
       icon: CupertinoIcons.bookmark_fill,
       child: _buildBody(),
+    );
+  }
+}
+
+/// Biblioteca nativa de Imágenes por Carpetas (a nivel cuenta) para reutilizar fotos en cualquier producto o página.
+Future<String?> showTrimixMediaLibrarySheet(
+  BuildContext context, {
+  required TrimixApiClient api,
+  String title = 'Biblioteca de imágenes',
+  bool selectMode = true,
+}) {
+  return showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    backgroundColor: TrimixColors.surface,
+    builder: (ctx) => _TrimixMediaLibrarySheetBody(
+      api: api,
+      title: title,
+      selectMode: selectMode,
+    ),
+  );
+}
+
+class _TrimixMediaLibrarySheetBody extends StatefulWidget {
+  final TrimixApiClient api;
+  final String title;
+  final bool selectMode;
+
+  const _TrimixMediaLibrarySheetBody({
+    required this.api,
+    required this.title,
+    required this.selectMode,
+  });
+
+  @override
+  State<_TrimixMediaLibrarySheetBody> createState() => _TrimixMediaLibrarySheetBodyState();
+}
+
+class _TrimixMediaLibrarySheetBodyState extends State<_TrimixMediaLibrarySheetBody> {
+  final _folderCtrl = TextEditingController();
+  List<Map<String, dynamic>> _folders = [];
+  List<Map<String, dynamic>> _images = [];
+  int _totalImages = 0;
+  int _unfiledCount = 0;
+  String _activeFolder = 'all';
+  bool _busy = false;
+  String _msg = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _folderCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() => _busy = true);
+    try {
+      final res = await widget.api.getMediaLibrary(folderId: _activeFolder);
+      if (!mounted) return;
+      setState(() {
+        _folders = ((res['folders'] as List<dynamic>?) ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        _images = ((res['images'] as List<dynamic>?) ?? []).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        _totalImages = (res['totalImages'] is num) ? (res['totalImages'] as num).toInt() : _images.length;
+        _unfiledCount = (res['unfiledCount'] is num) ? (res['unfiledCount'] as num).toInt() : 0;
+      });
+    } catch (e) {
+      if (mounted) setState(() => _msg = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _createFolder() async {
+    final name = _folderCtrl.text.trim();
+    if (name.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      final res = await widget.api.createMediaFolder(name);
+      _folderCtrl.clear();
+      final newId = res['folder']?['id']?.toString();
+      if (newId != null && newId.isNotEmpty) _activeFolder = newId;
+      await _load();
+      if (mounted) setState(() => _msg = 'Carpeta "$name" creada.');
+    } catch (e) {
+      if (mounted) setState(() => _msg = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _deleteFolder(String fid) async {
+    setState(() => _busy = true);
+    try {
+      await widget.api.deleteMediaFolder(fid);
+      if (_activeFolder == fid) _activeFolder = 'all';
+      await _load();
+      if (mounted) setState(() => _msg = 'Carpeta eliminada (tus imágenes siguen a salvo en "Sin carpeta").');
+    } catch (e) {
+      if (mounted) setState(() => _msg = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _uploadImage() async {
+    final picked = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+    if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+    setState(() {
+      _busy = true;
+      _msg = 'Subiendo imagen a tu biblioteca...';
+    });
+    try {
+      final f = picked.files.first;
+      final folderArg = (_activeFolder != 'all' && _activeFolder != 'unfiled') ? _activeFolder : '';
+      await widget.api.uploadMediaLibraryImage(bytes: f.bytes!, fileName: f.name, folderId: folderArg);
+      await _load();
+      if (mounted) setState(() => _msg = 'Imagen guardada en tu cuenta.');
+    } catch (e) {
+      if (mounted) setState(() => _msg = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _moveImage(String imageId, String targetFolder) async {
+    setState(() => _busy = true);
+    try {
+      await widget.api.moveMediaLibraryImage(imageId, targetFolder);
+      await _load();
+    } catch (e) {
+      if (mounted) setState(() => _msg = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _deleteImage(String imageId) async {
+    setState(() => _busy = true);
+    try {
+      await widget.api.deleteMediaLibraryImage(imageId);
+      await _load();
+    } catch (e) {
+      if (mounted) setState(() => _msg = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maxH = MediaQuery.of(context).size.height * 0.84;
+    return SizedBox(
+      height: maxH,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(16, 4, 16, MediaQuery.of(context).viewInsets.bottom + 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(CupertinoIcons.folder_fill, color: TrimixColors.pink, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(widget.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: TrimixColors.ink)),
+                      Text(
+                        '$_totalImages fotos en tu cuenta · ${_folders.length} carpetas',
+                        style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: _busy ? null : _uploadImage,
+                  icon: const Icon(CupertinoIcons.cloud_upload, size: 15),
+                  label: const Text('+ Subir', style: TextStyle(fontSize: 12)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _folderCtrl,
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      hintText: 'Nueva carpeta (ej: Ofertas, Ropa)...',
+                      contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: TrimixColors.ink),
+                  onPressed: _busy ? null : _createFolder,
+                  child: const Text('+ Carpeta', style: TextStyle(fontSize: 12)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 36,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  ChoiceChip(
+                    selected: _activeFolder == 'all',
+                    showCheckmark: false,
+                    selectedColor: TrimixColors.pink,
+                    label: Text('Todas ($_totalImages)', style: TextStyle(fontSize: 11.5, color: _activeFolder == 'all' ? Colors.white : TrimixColors.ink)),
+                    onSelected: (_) {
+                      setState(() => _activeFolder = 'all');
+                      _load();
+                    },
+                  ),
+                  const SizedBox(width: 6),
+                  ChoiceChip(
+                    selected: _activeFolder == 'unfiled',
+                    showCheckmark: false,
+                    selectedColor: TrimixColors.pink,
+                    label: Text('Sin carpeta ($_unfiledCount)', style: TextStyle(fontSize: 11.5, color: _activeFolder == 'unfiled' ? Colors.white : TrimixColors.ink)),
+                    onSelected: (_) {
+                      setState(() => _activeFolder = 'unfiled');
+                      _load();
+                    },
+                  ),
+                  for (final f in _folders) ...[
+                    const SizedBox(width: 6),
+                    InputChip(
+                      selected: _activeFolder == f['id'].toString(),
+                      showCheckmark: false,
+                      selectedColor: TrimixColors.pink,
+                      label: Text(
+                        '${f['name']} (${f['imageCount'] ?? 0})',
+                        style: TextStyle(fontSize: 11.5, color: _activeFolder == f['id'].toString() ? Colors.white : TrimixColors.ink),
+                      ),
+                      deleteIcon: Icon(CupertinoIcons.xmark_circle_fill, size: 15, color: _activeFolder == f['id'].toString() ? Colors.white70 : TrimixColors.muted),
+                      onSelected: (_) {
+                        setState(() => _activeFolder = f['id'].toString());
+                        _load();
+                      },
+                      onDeleted: () => _deleteFolder(f['id'].toString()),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (_msg.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(_msg, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: TrimixColors.pinkDeep)),
+            ],
+            const SizedBox(height: 10),
+            Expanded(
+              child: _busy && _images.isEmpty
+                  ? const Center(child: TrimixPulseLoader(label: 'Cargando biblioteca...', size: 42))
+                  : _images.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'No hay imágenes en esta carpeta todavía.\nPulsa "+ Subir" arriba o sube una foto desde tus productos.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontSize: 12.5, color: TrimixColors.muted),
+                          ),
+                        )
+                      : GridView.builder(
+                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            crossAxisSpacing: 10,
+                            mainAxisSpacing: 10,
+                            childAspectRatio: 0.78,
+                          ),
+                          itemCount: _images.length,
+                          itemBuilder: (_, idx) {
+                            final img = _images[idx];
+                            final id = (img['id'] ?? '').toString();
+                            final rawUrl = (img['url'] ?? '').toString();
+                            final fullUrl = widget.api.resolveUrl(rawUrl);
+                            final name = (img['originalName'] ?? 'Imagen').toString();
+                            final curFolder = (img['folderId'] ?? '').toString();
+                            final safeFolder = _folders.any((f) => f['id'].toString() == curFolder) ? curFolder : '';
+                            return Container(
+                              decoration: BoxDecoration(
+                                color: TrimixColors.surface,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: TrimixColors.border),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(
+                                    child: GestureDetector(
+                                      onTap: widget.selectMode ? () => Navigator.pop(context, rawUrl) : null,
+                                      child: Image.network(
+                                        fullUrl,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) => const Icon(CupertinoIcons.photo, color: TrimixColors.muted),
+                                      ),
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                                      children: [
+                                        Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                                        const SizedBox(height: 4),
+                                        DropdownButton<String>(
+                                          value: safeFolder,
+                                          isExpanded: true,
+                                          isDense: true,
+                                          underline: const SizedBox.shrink(),
+                                          style: const TextStyle(fontSize: 11, color: TrimixColors.inkSoft),
+                                          items: [
+                                            const DropdownMenuItem(value: '', child: Text('Sin carpeta')),
+                                            for (final f in _folders)
+                                              DropdownMenuItem(value: f['id'].toString(), child: Text('📁 ${f['name']}', overflow: TextOverflow.ellipsis)),
+                                          ],
+                                          onChanged: (v) {
+                                            if (v != null) _moveImage(id, v);
+                                          },
+                                        ),
+                                        Row(
+                                          children: [
+                                            if (widget.selectMode)
+                                              Expanded(
+                                                child: FilledButton(
+                                                  style: FilledButton.styleFrom(
+                                                    backgroundColor: TrimixColors.pink,
+                                                    padding: const EdgeInsets.symmetric(vertical: 4),
+                                                    minimumSize: const Size(0, 28),
+                                                  ),
+                                                  onPressed: () => Navigator.pop(context, rawUrl),
+                                                  child: const Text('Usar', style: TextStyle(fontSize: 11)),
+                                                ),
+                                              ),
+                                            IconButton(
+                                              visualDensity: VisualDensity.compact,
+                                              onPressed: _busy ? null : () => _deleteImage(id),
+                                              icon: const Icon(CupertinoIcons.trash, size: 15, color: TrimixColors.danger),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
