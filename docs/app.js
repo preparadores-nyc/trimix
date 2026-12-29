@@ -813,6 +813,7 @@ function renderProductCalendarGrid(b) {
     const prodLabel = day.product ? formatProductWithPrice(day.product) : 'Sin producto';
     const themeLabel = day.themeLabel || day.product?.category || '';
     const angleLabel = day.recommendedAngleLabel || '';
+    const dayImgSrc = day.product?.imageUrl ? (/^https?:/i.test(day.product.imageUrl) ? day.product.imageUrl : `${API_BASE}${day.product.imageUrl}`) : '';
     return `
       <div class="cal-day-cell ${day.isToday ? 'today' : ''} ${day.isOverride ? 'override' : ''}">
         <div class="cal-day-head">
@@ -820,7 +821,10 @@ function renderProductCalendarGrid(b) {
           <span>${escHtml(day.scheduledTime || '11:00')}</span>
         </div>
         ${themeLabel ? `<span class="cal-day-theme" title="${escHtml(themeLabel)}">${escHtml(themeLabel)}</span>` : ''}
-        <div class="cal-day-prod" title="${escHtml(prodLabel)}">${escHtml(prodLabel)}</div>
+        <div class="cal-day-prod-row">
+          ${dayImgSrc ? `<img src="${escHtml(dayImgSrc)}" alt="${escHtml(day.product?.name || 'Producto')}" class="cal-day-thumb" data-zoom-prod-img="${escHtml(dayImgSrc)}" title="Clic para ampliar" />` : ''}
+          <div class="cal-day-prod" title="${escHtml(prodLabel)}">${escHtml(prodLabel)}</div>
+        </div>
         ${angleLabel ? `<span class="cal-day-angle">${escHtml(angleLabel)}</span>` : ''}
         <select class="cal-day-select" data-cal-date="${escHtml(day.date)}" aria-label="Producto para ${escHtml(day.date)}">
           <option value="">Auto (secuencia)</option>
@@ -828,6 +832,11 @@ function renderProductCalendarGrid(b) {
         </select>
         ${day.product ? `
           <div class="cal-day-actions">
+            <label class="text-btn" style="font-size:11.5px;cursor:pointer;" title="${dayImgSrc ? 'Reemplazar imagen' : 'Subir imagen'}">
+              ${dayImgSrc ? 'Reemplazar foto' : '+ Foto'}
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/heic,image/heif" data-cal-upload-img="${escHtml(day.product.id)}" style="display:none;" />
+            </label>
+            ${dayImgSrc ? `<button type="button" class="text-btn danger" style="font-size:11.5px;" data-cal-del-img="${escHtml(day.product.id)}">Eliminar foto</button>` : ''}
             <button type="button" class="text-btn" style="font-size:11.5px;" data-cal-edit-prod="${escHtml(day.product.id)}">Editar</button>
             <button type="button" class="text-btn danger" style="font-size:11.5px;" data-cal-del-prod="${escHtml(day.product.id)}">Eliminar</button>
           </div>
@@ -835,6 +844,43 @@ function renderProductCalendarGrid(b) {
       </div>
     `;
   }).join('');
+
+  grid.querySelectorAll('[data-zoom-prod-img]').forEach((imgEl) => {
+    imgEl.addEventListener('click', () => window.open(imgEl.dataset.zoomProdImg, '_blank', 'noopener'));
+  });
+  grid.querySelectorAll('[data-cal-upload-img]').forEach((inp) => {
+    inp.addEventListener('change', async () => {
+      const file = inp.files?.[0];
+      const pid = inp.dataset.calUploadImg;
+      if (!file || !pid || !activeBrandId) return;
+      try {
+        const fd = new FormData();
+        fd.append('image', file);
+        await api(`/api/brands/${encodeURIComponent(activeBrandId)}/products/${encodeURIComponent(pid)}/image`, {
+          method: 'POST',
+          body: fd
+        });
+        await refreshSessionAndBrands();
+        if (typeof loadMediaLibrary === 'function') loadMediaLibrary();
+        if (typeof scheduleLiveDesignPreviewReload === 'function') scheduleLiveDesignPreviewReload(true);
+      } catch (err) {
+        if ($('orderSaveMsg')) $('orderSaveMsg').textContent = err.message;
+      }
+    });
+  });
+  grid.querySelectorAll('[data-cal-del-img]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const pid = btn.dataset.calDelImg;
+      if (!pid || !activeBrandId) return;
+      try {
+        await api(`/api/brands/${encodeURIComponent(activeBrandId)}/products/${encodeURIComponent(pid)}/image`, { method: 'DELETE' });
+        await refreshSessionAndBrands();
+        if (typeof scheduleLiveDesignPreviewReload === 'function') scheduleLiveDesignPreviewReload(true);
+      } catch (err) {
+        if ($('orderSaveMsg')) $('orderSaveMsg').textContent = err.message;
+      }
+    });
+  });
 
   grid.querySelectorAll('[data-cal-edit-prod]').forEach((btn) => {
     btn.addEventListener('click', () => editProductById(btn.dataset.calEditProd));
@@ -1053,7 +1099,7 @@ function renderContentAndTopicTab(b) {
                 <span class="drag-handle" title="Arrastra para reordenar">⋮⋮</span>
                 <span class="rot-order-num">${i + 1}</span>
                 ${prodImgSrc
-                  ? `<img src="${escHtml(prodImgSrc)}" alt="${escHtml(p.name)}" class="rot-prod-thumb" />`
+                  ? `<img src="${escHtml(prodImgSrc)}" alt="${escHtml(p.name)}" class="rot-prod-thumb" data-zoom-prod-img="${escHtml(prodImgSrc)}" title="Vista previa · Clic para ampliar" />`
                   : `<span class="rot-prod-thumb-empty" title="Sin foto cargada">📷</span>`}
                 <div class="rot-info">
                   <strong>${escHtml(p.name)}</strong>
@@ -1066,12 +1112,12 @@ function renderContentAndTopicTab(b) {
                 </div>
               </div>
               <div class="rot-controls">
-                <label class="text-btn" style="cursor:pointer;" title="Subir o cambiar foto de este producto (se guarda en tu Biblioteca)">
-                  ${prodImgSrc ? 'Cambiar foto' : '+ Foto'}
+                <label class="btn-subtle btn-sm" style="cursor:pointer;" title="Subir o reemplazar foto de este producto (se guarda en tu Biblioteca)">
+                  ${prodImgSrc ? '↻ Reemplazar foto' : '+ Subir foto'}
                   <input type="file" accept="image/png,image/jpeg,image/webp,image/heic,image/heif" data-upload-prod-img="${escHtml(p.id)}" style="display:none;" />
                 </label>
                 <button type="button" class="text-btn" data-pick-lib-prod="${escHtml(p.id)}" title="Elegir imagen desde tu Biblioteca de carpetas">📁 Biblioteca</button>
-                ${prodImgSrc ? `<button type="button" class="text-btn danger" data-del-prod-img="${escHtml(p.id)}" title="Quitar imagen de este producto">Quitar foto</button>` : ''}
+                ${prodImgSrc ? `<button type="button" class="text-btn danger" data-del-prod-img="${escHtml(p.id)}" title="Eliminar imagen de este producto">Eliminar foto</button>` : ''}
                 <button type="button" class="mini-move-btn" data-move-up="${i}" ${i === 0 ? 'disabled' : ''} title="Subir en el orden">↑</button>
                 <button type="button" class="mini-move-btn" data-move-down="${i}" ${i === prods.length - 1 ? 'disabled' : ''} title="Bajar en el orden">↓</button>
                 <button type="button" class="text-btn" data-edit-prod="${i}">Editar</button>
@@ -1172,6 +1218,10 @@ function renderContentAndTopicTab(b) {
           const nextProds = prods.filter((_, i) => i !== idx);
           await saveBrandProductOrder(nextProds);
         });
+      });
+
+      rotBox.querySelectorAll('[data-zoom-prod-img]').forEach((imgEl) => {
+        imgEl.addEventListener('click', () => window.open(imgEl.dataset.zoomProdImg, '_blank', 'noopener'));
       });
 
       rotBox.querySelectorAll('[data-upload-prod-img]').forEach((inp) => {

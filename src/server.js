@@ -154,7 +154,7 @@ function readMobileAppVersion() {
       if (m) return m[1].trim();
     }
   } catch {}
-  return '3.9.0';
+  return '3.9.1';
 }
 const MOBILE_APP_VERSION = readMobileAppVersion();
 

@@ -181,6 +181,125 @@ class _StepTopicsViewState extends State<StepTopicsView> {
     }
   }
 
+  Future<void> _quickReplaceProductImage(Map<String, dynamic> prod) async {
+    final b = widget.activeBrand;
+    final pid = (prod['id'] ?? '').toString();
+    if (b == null || pid.isEmpty) return;
+    final picked = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+    if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+    setState(() {
+      _busy = true;
+      _msg = 'Subiendo nueva imagen para "${prod['name'] ?? 'producto'}"...';
+    });
+    try {
+      final f = picked.files.first;
+      await widget.api.uploadProductImage(
+        brandId: b['id'].toString(),
+        productId: pid,
+        bytes: f.bytes!,
+        fileName: f.name,
+      );
+      await widget.onRefresh();
+      if (mounted) {
+        setState(() => _msg = 'Imagen actualizada y guardada en tu Biblioteca.');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _msg = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _quickAssignFromLibrary(Map<String, dynamic> prod) async {
+    final b = widget.activeBrand;
+    final pid = (prod['id'] ?? '').toString();
+    if (b == null || pid.isEmpty) return;
+    final chosen = await showTrimixMediaLibrarySheet(
+      context,
+      api: widget.api,
+      title: 'Elegir foto · ${(prod['name'] ?? '').toString()}',
+      selectMode: true,
+    );
+    if (chosen == null || chosen.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.assignLibraryImageToProduct(b['id'].toString(), pid, chosen);
+      await widget.onRefresh();
+      if (mounted) setState(() => _msg = 'Imagen asignada desde tu Biblioteca.');
+    } catch (e) {
+      if (mounted) setState(() => _msg = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _quickDeleteProductImage(Map<String, dynamic> prod) async {
+    final b = widget.activeBrand;
+    final pid = (prod['id'] ?? '').toString();
+    if (b == null || pid.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.deleteProductImage(b['id'].toString(), pid);
+      await widget.onRefresh();
+      if (mounted) {
+        setState(() => _msg = 'Imagen eliminada de "${prod['name'] ?? 'producto'}" (se conserva en tu Biblioteca).');
+      }
+    } catch (e) {
+      if (mounted) setState(() => _msg = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _previewProductImageFull(String rawUrl, String title) {
+    final resolved = widget.api.resolveUrl(rawUrl);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.black,
+        insetPadding: const EdgeInsets.all(16),
+        child: Stack(
+          children: [
+            InteractiveViewer(
+              minScale: 1.0,
+              maxScale: 3.5,
+              child: Center(
+                child: Image.network(resolved, fit: BoxFit.contain),
+              ),
+            ),
+            Positioned(
+              top: 8,
+              left: 12,
+              right: 52,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.black54,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 6,
+              right: 6,
+              child: IconButton.filled(
+                style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+                onPressed: () => Navigator.pop(ctx),
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _openProductVisualSheet(Map<String, dynamic> prod) async {
     final b = widget.activeBrand;
     if (b == null) return;
@@ -616,7 +735,7 @@ class _StepTopicsViewState extends State<StepTopicsView> {
             )
           else
             SizedBox(
-              height: 120,
+              height: 140,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: cal.length > 14 ? 14 : cal.length,
@@ -627,8 +746,9 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                   final prod = day['product'] as Map<String, dynamic>?;
                   final theme = (day['themeLabel'] ?? '').toString();
                   final angle = (day['recommendedAngleLabel'] ?? '').toString();
+                  final dayImg = (prod?['imageUrl'] ?? '').toString();
                   return Container(
-                    width: 176,
+                    width: 196,
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: isToday ? TrimixColors.pink.withValues(alpha: 0.07) : TrimixColors.surface,
@@ -664,13 +784,36 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                             style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: TrimixColors.pinkDeep),
                           ),
                         ],
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 6),
                         Expanded(
-                          child: Text(
-                            formatProductWithPrice(prod),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (dayImg.isNotEmpty) ...[
+                                GestureDetector(
+                                  onTap: () => _previewProductImageFull(dayImg, (prod?['name'] ?? 'Producto').toString()),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Image.network(
+                                      widget.api.resolveUrl(dayImg),
+                                      width: 44,
+                                      height: 44,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => const SizedBox(width: 44, height: 44, child: Icon(CupertinoIcons.photo, size: 18)),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                              ],
+                              Expanded(
+                                child: Text(
+                                  formatProductWithPrice(prod),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                         if (angle.isNotEmpty)
@@ -678,24 +821,39 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                             angle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 11, color: TrimixColors.muted),
+                            style: const TextStyle(fontSize: 10.5, color: TrimixColors.muted),
                           ),
                         if (prod != null)
                           Row(
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
                               InkWell(
+                                onTap: _busy ? null : () => _quickReplaceProductImage(prod),
+                                child: const Padding(
+                                  padding: EdgeInsets.all(4),
+                                  child: Icon(CupertinoIcons.photo_on_rectangle, size: 15, color: TrimixColors.pinkDeep),
+                                ),
+                              ),
+                              if (dayImg.isNotEmpty)
+                                InkWell(
+                                  onTap: _busy ? null : () => _quickDeleteProductImage(prod),
+                                  child: const Padding(
+                                    padding: EdgeInsets.all(4),
+                                    child: Icon(CupertinoIcons.xmark_circle, size: 15, color: TrimixColors.danger),
+                                  ),
+                                ),
+                              InkWell(
                                 onTap: () => _editProductDialog(prod),
                                 child: const Padding(
                                   padding: EdgeInsets.all(4),
-                                  child: Icon(Icons.edit_outlined, size: 16, color: TrimixColors.inkSoft),
+                                  child: Icon(Icons.edit_outlined, size: 15, color: TrimixColors.inkSoft),
                                 ),
                               ),
                               InkWell(
                                 onTap: () => _deleteProductById((prod['id'] ?? '').toString()),
                                 child: const Padding(
                                   padding: EdgeInsets.all(4),
-                                  child: Icon(CupertinoIcons.trash, size: 15, color: TrimixColors.danger),
+                                  child: Icon(CupertinoIcons.trash, size: 14, color: TrimixColors.danger),
                                 ),
                               ),
                             ],
@@ -716,12 +874,12 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Orden diario de productos',
+                        'Orden diario y calendario automático',
                         style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: TrimixColors.ink),
                       ),
                       SizedBox(height: 2),
                       Text(
-                        'Mantén presionado y arrastra cualquier producto para cambiar su día.',
+                        'Arrastra para cambiar el día. Ve, reemplaza o elimina la foto de cada producto aquí mismo.',
                         style: TextStyle(fontSize: 12.5, color: TrimixColors.muted),
                       ),
                     ],
@@ -767,34 +925,27 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                     if ((p['price'] ?? '').toString().isNotEmpty) p['price'].toString(),
                     if ((p['category'] ?? '').toString().isNotEmpty) p['category'].toString(),
                   ].join(' · ');
+                  final imgUrl = (p['imageUrl'] ?? '').toString();
 
                   return ReorderableDelayedDragStartListener(
                     key: itemKey,
                     index: i,
                     child: Container(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
                       decoration: BoxDecoration(
                         color: i == 0 ? TrimixColors.pink.withValues(alpha: 0.04) : TrimixColors.surface,
                         border: i > 0
                             ? const Border(top: BorderSide(color: Color(0xFFE8EAED), width: 1))
                             : null,
                       ),
-                      child: ListTile(
-                        dense: true,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-                        leading: (p['imageUrl'] ?? '').toString().isNotEmpty
-                            ? ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
-                                child: Image.network(
-                                  widget.api.resolveUrl((p['imageUrl'] ?? '').toString()),
-                                  width: 34,
-                                  height: 34,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) => const Icon(CupertinoIcons.photo, size: 22),
-                                ),
-                              )
-                            : Container(
-                                width: 28,
-                                height: 28,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                width: 26,
+                                height: 26,
                                 alignment: Alignment.center,
                                 decoration: BoxDecoration(
                                   color: i == 0 ? TrimixColors.pink : TrimixColors.tint,
@@ -803,82 +954,182 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                                 child: Text(
                                   '${i + 1}',
                                   style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
                                     color: i == 0 ? Colors.white : TrimixColors.inkSoft,
                                   ),
                                 ),
                               ),
-                        title: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                (p['name'] ?? '').toString(),
-                                style: TextStyle(
-                                  fontWeight: i == 0 ? FontWeight.w600 : FontWeight.w500,
-                                  fontSize: 14,
-                                  color: TrimixColors.ink,
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            (p['name'] ?? '').toString(),
+                                            style: TextStyle(
+                                              fontWeight: i == 0 ? FontWeight.w600 : FontWeight.w500,
+                                              fontSize: 14,
+                                              color: TrimixColors.ink,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        if (i == 0) ...[
+                                          const SizedBox(width: 6),
+                                          const TrimixStatusChip(label: 'Hoy', color: TrimixColors.pinkDeep),
+                                        ],
+                                      ],
+                                    ),
+                                    Text(
+                                      meta.isNotEmpty ? meta : 'Día ${i + 1}',
+                                      style: const TextStyle(fontSize: 12, color: TrimixColors.muted),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ],
                                 ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                               ),
-                            ),
-                            if (i == 0) ...[
-                              const SizedBox(width: 6),
-                              const TrimixStatusChip(label: 'Hoy', color: TrimixColors.pinkDeep),
+                              IconButton(
+                                tooltip: 'Plantilla y opciones del producto',
+                                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                padding: EdgeInsets.zero,
+                                icon: Icon(
+                                  CupertinoIcons.slider_horizontal_3,
+                                  size: 17,
+                                  color: (p['preferredTemplateId'] ?? '').toString().isNotEmpty
+                                      ? TrimixColors.pinkDeep
+                                      : TrimixColors.inkSoft,
+                                ),
+                                onPressed: () => _openProductVisualSheet(p),
+                              ),
+                              IconButton(
+                                tooltip: 'Editar texto del producto',
+                                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                padding: EdgeInsets.zero,
+                                icon: const Icon(Icons.edit_outlined, size: 17, color: TrimixColors.inkSoft),
+                                onPressed: () => _editProductDialog(p),
+                              ),
+                              IconButton(
+                                tooltip: 'Eliminar producto',
+                                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                                padding: EdgeInsets.zero,
+                                icon: const Icon(CupertinoIcons.trash, size: 16, color: TrimixColors.danger),
+                                onPressed: () => _deleteProductById((p['id'] ?? '').toString(), fallbackIndex: i),
+                              ),
+                              ReorderableDragStartListener(
+                                index: i,
+                                child: const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+                                  child: Icon(Icons.drag_handle_rounded, size: 20, color: TrimixColors.muted),
+                                ),
+                              ),
                             ],
-                          ],
-                        ),
-                        subtitle: meta.isNotEmpty
-                            ? Text(
-                                meta,
-                                style: const TextStyle(fontSize: 12.5, color: TrimixColors.muted),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              )
-                            : Text(
-                                'Día ${i + 1}',
-                                style: const TextStyle(fontSize: 12, color: TrimixColors.muted),
-                              ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: 'Foto y plantilla del producto',
-                              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                              padding: EdgeInsets.zero,
-                              icon: Icon(
-                                CupertinoIcons.photo_on_rectangle,
-                                size: 18,
-                                color: ((p['imageUrl'] ?? '').toString().isNotEmpty || (p['preferredTemplateId'] ?? '').toString().isNotEmpty)
-                                    ? TrimixColors.pinkDeep
-                                    : TrimixColors.inkSoft,
-                              ),
-                              onPressed: () => _openProductVisualSheet(p),
-                            ),
-                            IconButton(
-                              tooltip: 'Editar',
-                              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                              padding: EdgeInsets.zero,
-                              icon: const Icon(Icons.edit_outlined, size: 18, color: TrimixColors.inkSoft),
-                              onPressed: () => _editProductDialog(p),
-                            ),
-                            IconButton(
-                              tooltip: 'Eliminar',
-                              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-                              padding: EdgeInsets.zero,
-                              icon: const Icon(CupertinoIcons.trash, size: 17, color: TrimixColors.danger),
-                              onPressed: () => _deleteProductById((p['id'] ?? '').toString(), fallbackIndex: i),
-                            ),
-                            ReorderableDragStartListener(
-                              index: i,
-                              child: const Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                                child: Icon(Icons.drag_handle_rounded, size: 20, color: TrimixColors.muted),
+                          ),
+                          const SizedBox(height: 8),
+                          // Vista previa directa de la imagen del producto + Reemplazar / Biblioteca / Eliminar
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: imgUrl.isNotEmpty ? TrimixColors.bg : TrimixColors.tint.withValues(alpha: 0.55),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: imgUrl.isNotEmpty
+                                    ? TrimixColors.pink.withValues(alpha: 0.25)
+                                    : TrimixColors.border,
                               ),
                             ),
-                          ],
-                        ),
+                            child: Row(
+                              children: [
+                                if (imgUrl.isNotEmpty) ...[
+                                  GestureDetector(
+                                    onTap: () => _previewProductImageFull(imgUrl, (p['name'] ?? 'Producto').toString()),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(9),
+                                      child: Image.network(
+                                        widget.api.resolveUrl(imgUrl),
+                                        width: 58,
+                                        height: 58,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) => Container(
+                                          width: 58,
+                                          height: 58,
+                                          color: TrimixColors.tint,
+                                          alignment: Alignment.center,
+                                          child: const Icon(CupertinoIcons.photo, size: 22, color: TrimixColors.muted),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                ] else ...[
+                                  Container(
+                                    width: 44,
+                                    height: 44,
+                                    decoration: BoxDecoration(
+                                      color: TrimixColors.surface,
+                                      borderRadius: BorderRadius.circular(9),
+                                      border: Border.all(color: TrimixColors.border),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: const Icon(CupertinoIcons.photo, size: 20, color: TrimixColors.muted),
+                                  ),
+                                  const SizedBox(width: 10),
+                                ],
+                                Expanded(
+                                  child: Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: [
+                                      FilledButton.tonalIcon(
+                                        style: FilledButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                          minimumSize: const Size(0, 32),
+                                        ),
+                                        onPressed: _busy ? null : () => _quickReplaceProductImage(p),
+                                        icon: Icon(
+                                          imgUrl.isNotEmpty ? CupertinoIcons.arrow_2_circlepath : CupertinoIcons.cloud_upload,
+                                          size: 14,
+                                        ),
+                                        label: Text(
+                                          imgUrl.isNotEmpty ? 'Reemplazar foto' : '+ Subir foto',
+                                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                                        ),
+                                      ),
+                                      OutlinedButton.icon(
+                                        style: OutlinedButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                                          minimumSize: const Size(0, 32),
+                                        ),
+                                        onPressed: _busy ? null : () => _quickAssignFromLibrary(p),
+                                        icon: const Icon(CupertinoIcons.folder, size: 13),
+                                        label: const Text('Biblioteca', style: TextStyle(fontSize: 11.5)),
+                                      ),
+                                      if (imgUrl.isNotEmpty)
+                                        TextButton.icon(
+                                          style: TextButton.styleFrom(
+                                            visualDensity: VisualDensity.compact,
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                                            minimumSize: const Size(0, 32),
+                                            foregroundColor: TrimixColors.danger,
+                                          ),
+                                          onPressed: _busy ? null : () => _quickDeleteProductImage(p),
+                                          icon: const Icon(CupertinoIcons.trash, size: 13),
+                                          label: const Text('Eliminar foto', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   );
