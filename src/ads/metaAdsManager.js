@@ -260,6 +260,58 @@ async function createMetaCampaignSimple({ userAccessToken, adAccountId, adInput,
   }
 }
 
+function evaluateAdsRequirements({ brand = {}, creds = {}, adAccounts = [], metaConnected = false, hasAccessError = false }) {
+  const fbConnected = Boolean(creds?.facebook?.oauthConnected);
+  const hasAccounts = Array.isArray(adAccounts) && adAccounts.length > 0;
+  const hasSelectedAcc = Boolean(brand?.adsConfig?.adAccountId || hasAccounts);
+
+  const checks = [
+    {
+      key: 'page_connected',
+      ok: fbConnected,
+      level: fbConnected ? 'ok' : 'error',
+      label: 'Página de negocio conectada',
+      note: fbConnected
+        ? `Conectada: "${creds?.facebook?.oauthPageName || brand.name || 'Tu página'}".`
+        : 'Conecta primero tu Página de Facebook en el Paso 1 para administrar sus anuncios.'
+    },
+    {
+      key: 'ads_permissions',
+      ok: metaConnected && !hasAccessError,
+      level: (metaConnected && !hasAccessError) ? 'ok' : 'warn',
+      label: 'Permisos de administración de anuncios',
+      note: (metaConnected && !hasAccessError)
+        ? 'Autorizados para leer y gestionar campañas de esta página.'
+        : 'Toca "Conectar cuenta de anuncios" para autorizar la lectura y activación de tus campañas (servicio en Beta).'
+    },
+    {
+      key: 'ad_account_ready',
+      ok: hasSelectedAcc,
+      level: hasSelectedAcc ? 'ok' : 'warn',
+      label: 'Cuenta publicitaria activa',
+      note: hasSelectedAcc
+        ? `Cuenta publicitaria lista (${adAccounts[0]?.name || brand?.adsConfig?.adAccountName || 'Vinculada'}).`
+        : 'Debes tener una cuenta publicitaria activa con medio de pago en tu administrador comercial para lanzar anuncios pagados.'
+    }
+  ];
+
+  let overallStatus = 'ready';
+  let headline = 'Tu página cumple los requisitos para gestionar anuncios';
+  let detail = 'Puedes activar, pausar, eliminar o crear anuncios directamente para esta página.';
+
+  if (!fbConnected) {
+    overallStatus = 'requirements_missing';
+    headline = 'Conecta primero tu página de negocio';
+    detail = 'Esta página aún no está conectada. Vincúlala en el Paso 1 para habilitar la sección de Anuncios.';
+  } else if (hasAccessError || !hasSelectedAcc) {
+    overallStatus = 'partial';
+    headline = 'Faltan requisitos para sincronizar anuncios en vivo (Beta)';
+    detail = 'Puedes preparar y organizar tus campañas aquí; completa los requisitos abajo para sincronizarlas con tu cuenta publicitaria.';
+  }
+
+  return { overallStatus, headline, detail, checks };
+}
+
 module.exports = {
   AD_OBJECTIVES,
   getAdsMetaAppConfig,
@@ -270,5 +322,6 @@ module.exports = {
   fetchMetaPageAds,
   setMetaAdStatus,
   deleteMetaAd,
-  createMetaCampaignSimple
+  createMetaCampaignSimple,
+  evaluateAdsRequirements
 };

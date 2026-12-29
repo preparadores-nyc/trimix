@@ -2,7 +2,6 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/trimix_api.dart';
 import '../widgets/trimix_ui.dart';
@@ -32,12 +31,11 @@ class _ChatbotViewState extends State<ChatbotView> {
   bool _testing = false;
   bool _pagesExpanded = true;
   bool _personalityExpanded = false;
-  bool _webhookExpanded = false;
+  bool _historyExpanded = false;
 
   String _loadedBrandId = '';
   String _feedback = '';
-  String _webhookUrl = 'https://trimix-production.up.railway.app/api/chatbot/webhook';
-  String _verifyToken = 'trimix_chatbot_meta_verify_2026';
+  Map<String, dynamic>? _requirements;
 
   bool _enabled = false;
   bool _chFb = true;
@@ -70,7 +68,7 @@ class _ChatbotViewState extends State<ChatbotView> {
   void initState() {
     super.initState();
     _syncFromBrand(widget.activeBrand);
-    _loadGlobalConfig();
+    _loadRequirements();
   }
 
   @override
@@ -78,6 +76,7 @@ class _ChatbotViewState extends State<ChatbotView> {
     super.didUpdateWidget(oldWidget);
     if (widget.activeBrand?['id'] != _loadedBrandId) {
       _syncFromBrand(widget.activeBrand);
+      _loadRequirements();
     }
   }
 
@@ -91,18 +90,15 @@ class _ChatbotViewState extends State<ChatbotView> {
     super.dispose();
   }
 
-  Future<void> _loadGlobalConfig() async {
+  Future<void> _loadRequirements() async {
+    final bid = (widget.activeBrand?['id'] ?? '').toString();
+    if (bid.isEmpty) return;
     try {
-      final cfg = await widget.api.getChatbotGlobalConfig();
+      final res = await widget.api.getBrandChatbot(bid);
       if (!mounted) return;
-      setState(() {
-        if ((cfg['webhookUrl'] ?? '').toString().isNotEmpty) {
-          _webhookUrl = cfg['webhookUrl'].toString();
-        }
-        if ((cfg['verifyToken'] ?? '').toString().isNotEmpty) {
-          _verifyToken = cfg['verifyToken'].toString();
-        }
-      });
+      if (res['requirements'] is Map) {
+        setState(() => _requirements = Map<String, dynamic>.from(res['requirements'] as Map));
+      }
     } catch (_) {}
   }
 
@@ -161,13 +157,14 @@ class _ChatbotViewState extends State<ChatbotView> {
         if (resubscribeMeta) 'resubscribeMeta': true,
       });
       await widget.onRefresh();
-      final sub = res['chatbot']?['metaSubscription'] as Map<String, dynamic>?;
+      final req = res['requirements'] as Map<String, dynamic>?;
       if (mounted) {
         setState(() {
+          if (req != null) _requirements = Map<String, dynamic>.from(req);
           if (_enabled) {
-            _feedback = sub?['subscribed'] == true
-                ? '✓ Chat Bot encendido y suscrito a Meta Business Suite.'
-                : '✓ Chat Bot encendido en modo Beta (${sub?['lastError'] ?? 'listo para webhook'}).';
+            _feedback = req?['overallStatus'] == 'ready'
+                ? '✓ Chat Bot encendido y listo para responder en esta página.'
+                : '✓ Chat Bot encendido. Revisa los requisitos marcados abajo para habilitar respuestas en vivo.';
           } else {
             _feedback = '✓ Chat Bot guardado y apagado.';
           }
@@ -303,7 +300,9 @@ class _ChatbotViewState extends State<ChatbotView> {
     final docs = ((cb['knowledgeDocs'] as List<dynamic>?) ?? [])
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
-    final sub = (cb['metaSubscription'] as Map<String, dynamic>?) ?? {};
+    final logs = ((cb['recentLogs'] as List<dynamic>?) ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
     final activeName = (fb['oauthPageName']?.toString().isNotEmpty == true)
         ? fb['oauthPageName'].toString()
         : (b?['name'] ?? 'Mi Página').toString();
@@ -802,7 +801,51 @@ class _ChatbotViewState extends State<ChatbotView> {
 
         const SizedBox(height: 12),
 
-        // Webhook Meta (colapsable)
+        // Requisitos claros para esta página (sin exponer backend)
+        if (_requirements != null) ...[
+          Builder(builder: (_) {
+            final st = (_requirements!['overallStatus'] ?? 'partial').toString();
+            final col = st == 'ready'
+                ? TrimixColors.ok
+                : (st == 'requirements_missing' ? TrimixColors.danger : TrimixColors.warn);
+            final checks = ((_requirements!['checks'] as List<dynamic>?) ?? [])
+                .map((e) => Map<String, dynamic>.from(e as Map))
+                .toList();
+            return Container(
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: col.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    (_requirements!['headline'] ?? '').toString(),
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: col),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    (_requirements!['detail'] ?? '').toString(),
+                    style: const TextStyle(fontSize: 12, color: TrimixColors.inkSoft, height: 1.4),
+                  ),
+                  const SizedBox(height: 8),
+                  for (final ck in checks)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        '${ck['ok'] == true ? '✓' : '·'} ${ck['label']}: ${ck['note']}',
+                        style: const TextStyle(fontSize: 11.8, color: TrimixColors.inkSoft),
+                      ),
+                    ),
+                ],
+              ),
+            );
+          }),
+          const SizedBox(height: 12),
+        ],
+
+        // Historial reciente de respuestas automáticas (colapsable)
         Material(
           color: TrimixColors.surface,
           shape: RoundedRectangleBorder(
@@ -814,41 +857,44 @@ class _ChatbotViewState extends State<ChatbotView> {
             children: [
               ListTile(
                 dense: true,
-                title: const Text('Webhook Meta Developers (Beta)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                title: const Text('Historial de respuestas automáticas', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                 subtitle: Text(
-                  sub['subscribed'] == true ? 'Página suscrita en Meta' : 'Toca para ver URL y token',
+                  logs.isEmpty ? 'Aún no hay respuestas registradas' : '${logs.length} interacciones recientes',
                   style: const TextStyle(fontSize: 11.5),
                 ),
-                trailing: Icon(_webhookExpanded ? CupertinoIcons.chevron_up : CupertinoIcons.chevron_down, size: 16),
-                onTap: () => setState(() => _webhookExpanded = !_webhookExpanded),
+                trailing: Icon(_historyExpanded ? CupertinoIcons.chevron_up : CupertinoIcons.chevron_down, size: 16),
+                onTap: () => setState(() => _historyExpanded = !_historyExpanded),
               ),
-              if (_webhookExpanded)
+              if (_historyExpanded)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if ((sub['lastError'] ?? '').toString().isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Text(sub['lastError'].toString(), style: const TextStyle(fontSize: 12, color: TrimixColors.warn)),
+                  child: logs.isEmpty
+                      ? const Text('Cuando lleguen mensajes a esta página y estén los permisos activos, verás aquí las respuestas enviadas.', style: TextStyle(fontSize: 12, color: TrimixColors.muted))
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: logs.take(6).map((l) => Container(
+                                margin: const EdgeInsets.only(bottom: 6),
+                                padding: const EdgeInsets.all(9),
+                                decoration: BoxDecoration(
+                                  color: TrimixColors.bg,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '[${(l['channel'] ?? 'meta').toString().toUpperCase()}] ${l['userMessage'] ?? ''}',
+                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      '↳ ${l['botReply'] ?? ''}',
+                                      style: const TextStyle(fontSize: 11.5, color: TrimixColors.inkSoft),
+                                    ),
+                                  ],
+                                ),
+                              )).toList(),
                         ),
-                      const Text('Callback URL:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: TrimixColors.muted)),
-                      SelectableText(_webhookUrl, style: const TextStyle(fontSize: 12)),
-                      const SizedBox(height: 6),
-                      const Text('Verify Token:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: TrimixColors.muted)),
-                      SelectableText(_verifyToken, style: const TextStyle(fontSize: 12)),
-                      const SizedBox(height: 8),
-                      TextButton.icon(
-                        onPressed: () {
-                          Clipboard.setData(ClipboardData(text: _webhookUrl));
-                          setState(() => _feedback = 'Webhook URL copiado al portapapeles.');
-                        },
-                        icon: const Icon(CupertinoIcons.doc_on_doc, size: 14),
-                        label: const Text('Copiar Webhook URL', style: TextStyle(fontSize: 12)),
-                      ),
-                    ],
-                  ),
                 ),
             ],
           ),

@@ -579,16 +579,219 @@ async function subscribePageToChatbotWebhook({ pageId, pageAccessToken, includeC
       subscribed: false,
       subscribedFields: [],
       lastCheckedAt: new Date().toISOString(),
-      lastError: data?.error?.message || `Meta Graph HTTP ${res.status} (pendiente permiso de mensajería/webhook en Meta Developers).`
+      lastError: 'Tu cuenta aún requiere aprobar los permisos de mensajería en Meta para activar las respuestas automáticas en vivo.'
     };
-  } catch (err) {
+  } catch {
     return {
       subscribed: false,
       subscribedFields: [],
       lastCheckedAt: new Date().toISOString(),
-      lastError: err.message
+      lastError: 'No se pudo verificar la conexión de mensajería en este momento. Intenta nuevamente en unos segundos.'
     };
   }
+}
+
+/**
+ * Evalúa si la página cumple todos los requisitos para que el Chat Bot responda en vivo,
+ * redactado 100% para el cliente final sin exponer detalles internos de infraestructura o backend.
+ */
+function evaluateChatbotRequirements({ brand = {}, dec = {}, creds = {} }) {
+  const cb = sanitizeChatbotConfig(brand.chatbot);
+  const oFb = dec?.oauth?.facebook || {};
+  const oIg = dec?.oauth?.instagram || {};
+  const granted = Array.isArray(oFb?.diagnostics?.grantedScopes)
+    ? oFb.diagnostics.grantedScopes.map((s) => String(s || '').toLowerCase())
+    : [];
+
+  const fbConnected = Boolean(creds?.facebook?.oauthConnected || (oFb.pageId && oFb.pageAccessToken));
+  const igConnected = Boolean(creds?.instagram?.oauthConnected || (oIg.igUserId && oIg.accessToken));
+  const waConfigured = Boolean(cb.whatsappConfig?.phoneNumberId);
+  const hasKnowledge = (cb.knowledgeDocs?.length || 0) > 0 || (cb.useBrandCatalog && ((brand.products?.length || 0) > 0 || (brand.businessDocs?.length || 0) > 0));
+
+  const hasFbMsgScope = granted.includes('pages_messaging');
+  const hasIgMsgScope = granted.includes('instagram_manage_messages');
+  const hasCommentsScope = granted.includes('pages_manage_engagement') || granted.includes('instagram_manage_comments');
+  const messagingReady = Boolean(
+    cb.metaSubscription?.subscribed ||
+    (cb.channels.facebook && hasFbMsgScope) ||
+    (cb.channels.instagram && hasIgMsgScope)
+  );
+
+  const checks = [
+    {
+      key: 'page_connected',
+      ok: fbConnected,
+      level: fbConnected ? 'ok' : 'error',
+      label: 'Página de negocio conectada',
+      note: fbConnected
+        ? `Conectada: "${creds?.facebook?.oauthPageName || brand.name || 'Tu página'}".`
+        : 'Debes conectar primero tu Página de Facebook en el Paso 1 para habilitar el Chat Bot.'
+    },
+    {
+      key: 'instagram_pro',
+      ok: !cb.channels.instagram || igConnected,
+      level: (!cb.channels.instagram || igConnected) ? 'ok' : 'warn',
+      label: 'Instagram Profesional vinculado',
+      note: !cb.channels.instagram
+        ? 'Canal Instagram desactivado para esta página.'
+        : igConnected
+          ? `Vinculado correctamente (${creds?.instagram?.oauthUsername || 'Cuenta Profesional'}).`
+          : 'Activa tu cuenta de Instagram como Profesional (Empresa o Creador) y vincúlala a tu Página de Facebook.'
+    },
+    {
+      key: 'knowledge_pdf',
+      ok: hasKnowledge,
+      level: hasKnowledge ? 'ok' : 'warn',
+      label: 'Base de conocimiento (PDF / catálogo)',
+      note: hasKnowledge
+        ? `Listo (${cb.knowledgeDocs.length} PDF del bot${cb.useBrandCatalog && (brand.products?.length || 0) > 0 ? ` + ${brand.products.length} productos del catálogo` : ''}).`
+        : 'Sube al menos un PDF con tus precios, servicios o preguntas frecuentes para que el bot responda con precisión.'
+    },
+    {
+      key: 'messaging_permissions',
+      ok: messagingReady,
+      level: messagingReady ? 'ok' : 'warn',
+      label: 'Permisos de mensajería y bandeja de entrada',
+      note: messagingReady
+        ? 'Autorizados y activos para responder mensajes entrantes automáticamente.'
+        : 'Pendiente de autorización de mensajería en tu cuenta profesional. Toca "Autorizar Chat Bot" y asegúrate de activar el acceso a mensajes en la configuración de tu cuenta de Instagram y Facebook.'
+    }
+  ];
+
+  if (cb.channels.whatsapp) {
+    checks.push({
+      key: 'whatsapp_business',
+      ok: waConfigured,
+      level: waConfigured ? 'ok' : 'warn',
+      label: 'Número WhatsApp Business',
+      note: waConfigured
+        ? `Número configurado (${cb.whatsappConfig.displayPhone || 'WhatsApp Business'}).`
+        : 'Ingresa el identificador de tu número de WhatsApp Business para habilitar respuestas en este canal.'
+    });
+  }
+
+  if (cb.comments.enabled) {
+    checks.push({
+      key: 'comments_permissions',
+      ok: Boolean(cb.metaSubscription?.subscribed || hasCommentsScope),
+      level: (cb.metaSubscription?.subscribed || hasCommentsScope) ? 'ok' : 'warn',
+      label: 'Respuesta automática a comentarios',
+      note: (cb.metaSubscription?.subscribed || hasCommentsScope)
+        ? 'Habilitado para responder comentarios en publicaciones y Reels.'
+        : 'Requiere autorización adicional de comentarios en tu cuenta profesional (función en Beta).'
+    });
+  }
+
+  let overallStatus = 'ready';
+  let headline = 'Tu página cumple los requisitos para el Chat Bot';
+  let detail = cb.enabled
+    ? 'El Chat Bot está encendido y listo para responder consultas con la base de conocimiento de esta página.'
+    : 'Todo listo. Enciende el interruptor superior cuando quieras activar las respuestas automáticas.';
+
+  if (!fbConnected) {
+    overallStatus = 'requirements_missing';
+    headline = 'Esta página aún no cumple el requisito principal';
+    detail = 'Conecta primero tu Página de Facebook profesional en el Paso 1 para activar el Chat Bot en esta página.';
+  } else if (!messagingReady || (cb.channels.instagram && !igConnected) || (cb.channels.whatsapp && !waConfigured)) {
+    overallStatus = 'partial';
+    headline = 'Faltan requisitos para responder en vivo (Beta)';
+    detail = 'Puedes probar el bot en el simulador ahora mismo. Para que responda automáticamente a tus clientes reales, completa los puntos marcados abajo.';
+  } else if (!hasKnowledge) {
+    overallStatus = 'partial';
+    headline = 'Falta subir tu PDF de conocimiento';
+    detail = 'Sube un PDF con los productos, precios y respuestas de esta página para que el bot atienda con información exacta.';
+  }
+
+  return { overallStatus, headline, detail, checks };
+}
+
+/**
+ * Revisa activamente la bandeja de entrada (Instagram DM y Messenger) de una página
+ * con el Chat Bot encendido y responde mensajes recientes aún sin contestar.
+ */
+async function pollBrandChatbotInbox({ brand, dec, onReplyLogged, fetchImpl = fetch }) {
+  const cb = sanitizeChatbotConfig(brand?.chatbot);
+  if (!cb.enabled) return { checked: false, replied: 0 };
+  const oFb = dec?.oauth?.facebook || {};
+  const oIg = dec?.oauth?.instagram || {};
+  const pageId = String(oFb.pageId || brand.metaPageId || '').trim();
+  const pageToken = String(oFb.pageAccessToken || '').trim();
+  const igUserId = String(oIg.igUserId || '').trim();
+  if (!pageId || !pageToken) return { checked: false, replied: 0 };
+
+  const platformsToPoll = [];
+  if (cb.channels.instagram && igUserId) platformsToPoll.push({ channel: 'instagram', platformParam: 'instagram' });
+  if (cb.channels.facebook) platformsToPoll.push({ channel: 'facebook', platformParam: 'messenger' });
+
+  let replied = 0;
+  const nowMs = Date.now();
+  const maxAgeMs = 15 * 60 * 1000;
+
+  for (const target of platformsToPoll) {
+    try {
+      const url = `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(pageId)}/conversations?platform=${encodeURIComponent(target.platformParam)}&fields=id,updated_time,messages.limit(3){id,message,from,created_time}&limit=10&access_token=${encodeURIComponent(pageToken)}`;
+      const res = await fetchImpl(url);
+      if (!res.ok) continue;
+      const data = await res.json().catch(() => ({}));
+      const convs = Array.isArray(data?.data) ? data.data : [];
+
+      for (const conv of convs) {
+        const msgs = Array.isArray(conv?.messages?.data) ? conv.messages.data : [];
+        if (!msgs.length) continue;
+        const latest = msgs[0];
+        const msgId = String(latest?.id || '').trim();
+        const text = String(latest?.message || '').trim();
+        const fromId = String(latest?.from?.id || '').trim();
+        const createdMs = latest?.created_time ? Date.parse(latest.created_time) : 0;
+
+        if (!msgId || !text || !fromId) continue;
+        if (fromId === pageId || (igUserId && fromId === igUserId)) continue;
+        if (createdMs && nowMs - createdMs > maxAgeMs) continue;
+        if (!markEventIfNew(`poll:${brand.id}:${msgId}`)) continue;
+
+        const ai = await generateChatbotReply({
+          brand,
+          message: text,
+          channel: target.channel,
+          mode: 'dm',
+          senderName: latest?.from?.name || latest?.from?.username || '',
+          fetchImpl
+        });
+
+        const delivery = target.channel === 'instagram'
+          ? await sendInstagramDmReply({ igUserId, pageAccessToken: pageToken, recipientId: fromId, text: ai.reply, fetchImpl })
+          : await sendFacebookMessengerReply({ pageId, pageAccessToken: pageToken, recipientId: fromId, text: ai.reply, fetchImpl });
+
+        if (typeof onReplyLogged === 'function') {
+          onReplyLogged(brand, {
+            channel: target.channel,
+            mode: 'dm',
+            sender: latest?.from?.username || latest?.from?.name || fromId,
+            userMessage: text,
+            botReply: ai.reply,
+            engine: ai.engine,
+            delivered: Boolean(delivery.ok),
+            note: delivery.ok ? 'Respuesta enviada automáticamente' : 'Pendiente de permisos de mensajería'
+          });
+        }
+        if (delivery.ok) replied += 1;
+      }
+    } catch {}
+  }
+
+  return { checked: true, replied };
+}
+
+async function pollAllEnabledChatbots({ listAllBrands, getDecryptedCredentials, onReplyLogged, fetchImpl = fetch }) {
+  const brands = listAllBrands();
+  let totalReplied = 0;
+  for (const b of brands) {
+    if (!b?.chatbot?.enabled) continue;
+    const dec = getDecryptedCredentials(b.id);
+    const out = await pollBrandChatbotInbox({ brand: b, dec, onReplyLogged, fetchImpl });
+    totalReplied += out.replied || 0;
+  }
+  return { checkedBrands: brands.filter((b) => b?.chatbot?.enabled).length, totalReplied };
 }
 
 async function sendFacebookMessengerReply({ pageId, pageAccessToken, recipientId, text, fetchImpl = fetch }) {
@@ -725,6 +928,9 @@ module.exports = {
   generateChatbotReply,
   verifyMetaWebhookSignature,
   subscribePageToChatbotWebhook,
+  evaluateChatbotRequirements,
+  pollBrandChatbotInbox,
+  pollAllEnabledChatbots,
   sendFacebookMessengerReply,
   sendInstagramDmReply,
   replyFacebookComment,

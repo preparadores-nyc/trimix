@@ -258,7 +258,6 @@
                   <div class="block-header" style="margin-bottom:14px;">
                     <p class="muted-sub" style="margin:0;">Cada página mantiene sus propios productos, tema y estilo visual de forma independiente.</p>
                     <div class="inline-actions">
-                      <button type="button" id="btnSyncAllMetaPages" class="btn-subtle btn-sm" style="display:none;">Separar páginas Meta</button>
                       <button type="button" id="btnAddPageWorkspace" class="btn-subtle btn-sm">+ Agregar página</button>
                     </div>
                   </div>
@@ -1788,29 +1787,25 @@
               </div>
             </div>
 
-            <!-- ESTADO WEBHOOK META DEVELOPERS (COLAPSABLE, BETA) -->
+            <!-- ESTADO Y REQUISITOS DE ESTA PÁGINA PARA EL CHAT BOT -->
+            <div id="cbReqBox" class="status-callout pending" style="margin-bottom:14px;">
+              <strong id="cbReqHeadline">Verificando requisitos del Chat Bot para esta página...</strong>
+              <p id="cbReqDetail">Cada página opera con su propia configuración y base de conocimiento aislada.</p>
+              <div id="cbReqChecklist" class="callout-checks"></div>
+            </div>
+
+            <!-- ACTIVIDAD RECIENTE DEL CHAT BOT (COLAPSABLE, SIN EXPONER BACKEND) -->
             <div class="section-block">
-              <details id="accCbWebhook" class="trimix-accordion">
+              <details id="accCbActivity" class="trimix-accordion">
                 <summary class="trimix-accordion-summary">
                   <span class="trimix-acc-left">
-                    <strong>Conexión Meta Developers y Webhook (Beta)</strong>
-                    <span id="cbSubStatusBadge" class="trimix-opt-badge">Pendiente</span>
+                    <strong>Historial reciente de respuestas automáticas</strong>
+                    <span id="cbSubStatusBadge" class="trimix-opt-badge">Beta</span>
                   </span>
                   <span class="trimix-acc-chevron" aria-hidden="true">▾</span>
                 </summary>
                 <div class="trimix-accordion-body">
-                  <p id="cbSubDetailMsg" class="muted-sub" style="margin-bottom:10px;">Al encender el bot, Trimix intenta suscribir tu Página automáticamente a los eventos de mensajería y comentarios.</p>
-                  <div class="cb-webhook-box">
-                    <div>
-                      <small>Webhook URL (Callback URL en Meta Developers)</small>
-                      <code id="cbWebhookUrlCode">https://trimix-production.up.railway.app/api/chatbot/webhook</code>
-                    </div>
-                    <div>
-                      <small>Token de verificación (Verify Token)</small>
-                      <code id="cbVerifyTokenCode">trimix_chatbot_meta_verify_2026</code>
-                    </div>
-                  </div>
-                  <div id="cbRecentLogsWrap" style="margin-top:12px;"></div>
+                  <div id="cbRecentLogsWrap"></div>
                 </div>
               </details>
             </div>
@@ -1848,6 +1843,13 @@
               </div>
             </div>
             <p id="adsFeedbackMsg" class="feedback-line" style="margin-bottom:12px;"></p>
+
+            <!-- REQUISITOS DE ESTA PÁGINA PARA ANUNCIOS -->
+            <div id="adsReqBox" class="status-callout pending" style="margin-bottom:16px;">
+              <strong id="adsReqHeadline">Verificando requisitos de anuncios para esta página...</strong>
+              <p id="adsReqDetail">Cada página administra sus propias campañas por separado.</p>
+              <div id="adsReqChecklist" class="callout-checks"></div>
+            </div>
 
             <!-- CREAR NUEVO ANUNCIO (COLAPSABLE Y SENCILLO) -->
             <div class="section-block">

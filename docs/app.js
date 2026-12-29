@@ -671,10 +671,6 @@ function renderMultiPagesPanel() {
   const list = $('multiPagesGrid');
   if (!list) return;
   const active = getActiveBrandObj();
-  const oauthPagesCount = active?.credentials?.facebook?.oauthPages?.length || 0;
-  if ($('btnSyncAllMetaPages')) {
-    $('btnSyncAllMetaPages').style.display = oauthPagesCount > 1 ? 'inline-flex' : 'none';
-  }
 
   // Defensa extra contra duplicados por oauthPageId, metaPageId o mismo nombre visible sin IG distinto
   const seenKeys = new Set();
@@ -6457,24 +6453,28 @@ function renderChatbotSection() {
 
   const sub = cb.metaSubscription || {};
   if ($('cbSubStatusBadge')) {
-    $('cbSubStatusBadge').textContent = sub.subscribed ? 'Suscrito en Meta' : 'Beta · Pendiente webhook';
-  }
-  if ($('cbSubDetailMsg')) {
-    $('cbSubDetailMsg').textContent = sub.subscribed
-      ? `Página suscrita correctamente en Meta (${(sub.subscribedFields || []).join(', ')}).`
-      : (sub.lastError || 'Conecta tu página y enciende el bot para suscribirla al webhook de Meta Business Suite.');
+    $('cbSubStatusBadge').textContent = cb.stats?.totalReplies ? `${cb.stats.totalReplies} respuestas` : 'Beta';
   }
 
-  ensureChatbotGlobalConfig().then((cfg) => {
-    if ($('cbWebhookUrlCode') && cfg?.webhookUrl) $('cbWebhookUrlCode').textContent = cfg.webhookUrl;
-    if ($('cbVerifyTokenCode') && cfg?.verifyToken) $('cbVerifyTokenCode').textContent = cfg.verifyToken;
-  });
+  // Consultar requisitos limpios en vivo para ESTA página (sin exponer backend)
+  api(`/api/brands/${encodeURIComponent(b.id)}/chatbot`).then((cbRes) => {
+    const req = cbRes?.requirements;
+    if (!req || !$('cbReqBox')) return;
+    $('cbReqBox').className = `status-callout ${req.overallStatus === 'ready' ? 'ready' : (req.overallStatus === 'requirements_missing' ? 'incompatible' : 'partial')}`;
+    if ($('cbReqHeadline')) $('cbReqHeadline').textContent = req.headline || '';
+    if ($('cbReqDetail')) $('cbReqDetail').textContent = req.detail || '';
+    if ($('cbReqChecklist')) {
+      $('cbReqChecklist').innerHTML = (req.checks || [])
+        .map((ck) => `<div>${ck.ok ? '✓' : '·'} <strong>${escHtml(ck.label)}:</strong> ${escHtml(ck.note)}</div>`)
+        .join('');
+    }
+  }).catch(() => {});
 
   const logsWrap = $('cbRecentLogsWrap');
   if (logsWrap) {
     const logs = Array.isArray(cb.recentLogs) ? cb.recentLogs : [];
     if (!logs.length) {
-      logsWrap.innerHTML = '<p class="muted-sub" style="font-size:12px;">Aún no hay mensajes entrantes procesados por webhook en esta página.</p>';
+      logsWrap.innerHTML = '<p class="muted-sub" style="font-size:12px;">Aún no hay mensajes entrantes respondidos automáticamente en esta página.</p>';
     } else {
       logsWrap.innerHTML = `<strong style="font-size:12.5px;display:block;margin-bottom:6px;">Últimas respuestas automáticas (${cb.stats?.totalReplies || logs.length})</strong>` +
         logs.slice(0, 6).map((l) => `
@@ -6521,12 +6521,12 @@ async function saveChatbotConfigForActiveBrand(extra = {}) {
       method: 'PUT',
       body: JSON.stringify(payload)
     });
-    const sub = res?.chatbot?.metaSubscription;
+    const req = res?.requirements;
     if ($('cbSaveMsg')) {
       $('cbSaveMsg').textContent = payload.enabled
-        ? (sub?.subscribed
-            ? '✓ Chat Bot encendido y suscrito a Meta Business Suite.'
-            : `✓ Chat Bot encendido en modo Beta (${sub?.lastError || 'listo para recibir webhook de Meta'}).`)
+        ? (req?.overallStatus === 'ready'
+            ? '✓ Chat Bot encendido y activo para esta página.'
+            : '✓ Chat Bot encendido. Revisa los requisitos marcados abajo para habilitar respuestas en vivo.')
         : '✓ Chat Bot guardado y apagado.';
     }
     await refreshSessionAndBrands();
@@ -6671,11 +6671,20 @@ async function loadAdsSection() {
     if ($('adsActiveCountBadge')) $('adsActiveCountBadge').textContent = String(activeAds.length);
     if ($('adsInactiveCountBadge')) $('adsInactiveCountBadge').textContent = String(inactiveAds.length);
     if ($('adsMetaStatusSub')) {
-      $('adsMetaStatusSub').textContent = res.metaError
-        ? `Modo Beta (${res.metaError})`
-        : (res.metaConnected
-            ? `Conectado a Meta Ads para "${bName}".`
-            : `Conecta tu cuenta Meta Ads para sincronizar anuncios reales de "${bName}".`);
+      $('adsMetaStatusSub').textContent = res.requirements?.overallStatus === 'ready'
+        ? `Cuenta de anuncios lista para "${bName}".`
+        : `Gestiona y prepara campañas exclusivas para "${bName}".`;
+    }
+    if (res.requirements && $('adsReqBox')) {
+      const req = res.requirements;
+      $('adsReqBox').className = `status-callout ${req.overallStatus === 'ready' ? 'ready' : (req.overallStatus === 'requirements_missing' ? 'incompatible' : 'partial')}`;
+      if ($('adsReqHeadline')) $('adsReqHeadline').textContent = req.headline || '';
+      if ($('adsReqDetail')) $('adsReqDetail').textContent = req.detail || '';
+      if ($('adsReqChecklist')) {
+        $('adsReqChecklist').innerHTML = (req.checks || [])
+          .map((ck) => `<div>${ck.ok ? '✓' : '·'} <strong>${escHtml(ck.label)}:</strong> ${escHtml(ck.note)}</div>`)
+          .join('');
+      }
     }
 
     const sel = $('adsAccountSelect');

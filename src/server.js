@@ -48,6 +48,8 @@ const {
   generateChatbotReply,
   verifyMetaWebhookSignature,
   subscribePageToChatbotWebhook,
+  evaluateChatbotRequirements,
+  pollAllEnabledChatbots,
   sendFacebookMessengerReply,
   sendInstagramDmReply,
   replyFacebookComment,
@@ -66,7 +68,8 @@ const {
   fetchMetaPageAds,
   setMetaAdStatus,
   deleteMetaAd,
-  createMetaCampaignSimple
+  createMetaCampaignSimple,
+  evaluateAdsRequirements
 } = require('./ads/metaAdsManager');
 const {
   sanitizeDayPlan,
@@ -195,7 +198,7 @@ function readMobileAppVersion() {
       if (m) return m[1].trim();
     }
   } catch {}
-  return '3.16.0';
+  return '3.17.0';
 }
 const MOBILE_APP_VERSION = readMobileAppVersion();
 
@@ -1388,66 +1391,84 @@ app.post('/api/brands/:brandId/reset-tab', (req, res) => {
   }
 });
 
-// Organizador multi-pÃ¡gina: crea un espacio independiente ordenado para cada PÃ¡gina de Facebook conectada
-app.post('/api/brands/:brandId/oauth/sync-pages', (req, res) => {
-  try {
-    const actor = resolveActor(req);
-    const srcBrand = getBrand(req.params.brandId, actor.ownerId);
-    if (!srcBrand) return res.status(404).json({ ok: false, error: 'Marca origen no encontrada' });
-    const decrypted = getDecryptedBrandCredentials(srcBrand.id);
-    const oFb = decrypted?.oauth?.facebook;
-    const pages = dedupeMetaPages(Array.isArray(oFb?.pages) ? oFb.pages : []);
-    if (!pages.length) {
-      return res.status(400).json({ ok: false, error: 'No hay pÃ¡ginas de Facebook detectadas para importar.' });
+function autoIsolateAllMetaPagesForOwner({ srcBrandId, ownerId }) {
+  if (!srcBrandId || !ownerId) return [];
+  const dec = getDecryptedBrandCredentials(srcBrandId);
+  const oFb = dec?.oauth?.facebook;
+  const pages = dedupeMetaPages(Array.isArray(oFb?.pages) ? oFb.pages : []);
+  if (!pages.length) return [];
+
+  const user = ownerId === 'guest' ? null : userStore.getUserById(ownerId);
+  const plan = getPlan(user?.planId || 'trial', user);
+  const maxAllowed = plan.isUnlimited ? 99 : Math.max(1, Number(plan.maxBrands || 1));
+
+  const createdOrUpdated = [];
+  const seenPageIds = new Set();
+
+  for (const p of pages) {
+    const pid = String(p.id || '').trim();
+    if (!pid || seenPageIds.has(pid)) continue;
+    if (p.canCreateContent === false) continue;
+    seenPageIds.add(pid);
+
+    const existingBrands = listBrands(ownerId);
+    const existingMatch = existingBrands.find((b) => {
+      if (b.metaPageId && String(b.metaPageId) === pid) return true;
+      const c = getBrandCredentialSummary(b.id, { includeOwnerHandles: true });
+      return String(c?.facebook?.oauthPageId || '') === pid;
+    });
+
+    if (!existingMatch && existingBrands.length >= maxAllowed) {
+      continue;
     }
 
-    const createdOrUpdated = [];
-    const seenPageIds = new Set();
-
-    for (const p of pages) {
-      const pid = String(p.id).trim();
-      if (!pid || seenPageIds.has(pid)) continue;
-      seenPageIds.add(pid);
-      const existingBrands = listBrands(actor.ownerId);
-      const existingMatch = existingBrands.find((b) => {
-        if (b.metaPageId && String(b.metaPageId) === pid) return true;
-        const c = getBrandCredentialSummary(b.id, { includeOwnerHandles: true });
-        return c?.facebook?.oauthPageId === pid;
-      });
-
-      const targetBrand = existingMatch
+    let targetBrand = null;
+    try {
+      targetBrand = existingMatch
         ? upsertBrand({
             id: existingMatch.id,
             name: existingMatch.name || p.name,
             metaPageId: pid,
             ...(p.portfolioName ? { metaPortfolioName: p.portfolioName } : {})
-          }, actor.ownerId)
+          }, ownerId)
         : upsertBrand({
             name: p.name,
             metaPageId: pid,
             metaPortfolioName: p.portfolioName || '',
             topics: buildBrandGroundedTopics({ name: p.name })
-          }, actor.ownerId);
-
-      bindBrandToMetaPage(targetBrand.id, {
-        sourceOAuthFb: oFb,
-        chosenPage: p,
-        allPages: pages
-      });
-
-      createdOrUpdated.push({
-        id: targetBrand.id,
-        name: targetBrand.name,
-        pageId: pid,
-        portfolioName: p.portfolioName || '',
-        igUsername: p.igUsername || ''
-      });
-      syncBrandIdentityFromMetaOAuth(targetBrand.id, actor.ownerId, { forceRename: false, triggerAutoAnalyze: true });
+          }, ownerId);
+    } catch {
+      continue;
     }
 
-    deduplicateOwnerBrands(actor.ownerId);
+    bindBrandToMetaPage(targetBrand.id, {
+      sourceOAuthFb: oFb,
+      chosenPage: p,
+      allPages: pages
+    });
+    createdOrUpdated.push({
+      id: targetBrand.id,
+      name: targetBrand.name,
+      pageId: pid,
+      portfolioName: p.portfolioName || '',
+      igUsername: p.igUsername || ''
+    });
+    syncBrandIdentityFromMetaOAuth(targetBrand.id, ownerId, { forceRename: false, triggerAutoAnalyze: true });
+  }
+
+  deduplicateOwnerBrands(ownerId);
+  return createdOrUpdated;
+}
+
+// Organizador multi-página (mantenido por compatibilidad; ahora además corre automáticamente al conectar OAuth)
+app.post('/api/brands/:brandId/oauth/sync-pages', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const srcBrand = getBrand(req.params.brandId, actor.ownerId);
+    if (!srcBrand) return res.status(404).json({ ok: false, error: 'Marca origen no encontrada' });
+    const synced = autoIsolateAllMetaPagesForOwner({ srcBrandId: srcBrand.id, ownerId: actor.ownerId });
     const refreshed = listBrands(actor.ownerId).map((b) => sanitizeBrandForClient(b, !actor.isGuest));
-    res.json({ ok: true, synced: createdOrUpdated, brands: refreshed });
+    res.json({ ok: true, synced, brands: refreshed });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
   }
@@ -2607,6 +2628,10 @@ app.get('/api/oauth/:platform/callback', async (req, res) => {
       }
       syncBrandIdentityFromMetaOAuth(out.brandId, null, { forceRename: false, triggerAutoAnalyze: true });
       if (existingBrand?.ownerId) {
+        // Separación 100% automática y permanente: cada Página conectada obtiene su propio espacio aislado
+        try {
+          autoIsolateAllMetaPagesForOwner({ srcBrandId: out.brandId, ownerId: existingBrand.ownerId });
+        } catch {}
         deduplicateOwnerBrands(existingBrand.ownerId);
       }
     }
@@ -3100,10 +3125,7 @@ app.get('/api/chatbot/config', (_req, res) => {
     ok: true,
     beta: true,
     tones: CHATBOT_TONES,
-    webhookUrl: meta.webhookUrl,
-    verifyToken: meta.verifyToken,
     metaConfigured: meta.configured,
-    dedicatedMetaApp: meta.dedicatedApp,
     whatsappCloudConfigured: Boolean(meta.whatsappToken)
   });
 });
@@ -3365,8 +3387,9 @@ app.get('/api/brands/:brandId/chatbot', (req, res) => {
   const actor = resolveActor(req);
   const brand = getBrand(req.params.brandId, actor.ownerId);
   if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
-  const meta = getChatbotMetaAppConfig(PUBLIC_BASE_URL);
   const creds = getBrandCredentialSummary(brand.id, { includeOwnerHandles: !actor.isGuest });
+  const dec = getDecryptedBrandCredentials(brand.id);
+  const requirements = evaluateChatbotRequirements({ brand, dec, creds });
   res.json({
     ok: true,
     beta: true,
@@ -3374,16 +3397,14 @@ app.get('/api/brands/:brandId/chatbot', (req, res) => {
     brandName: creds?.facebook?.oauthPageName || brand.name,
     chatbot: sanitizeChatbotForClient(brand.chatbot),
     tones: CHATBOT_TONES,
+    requirements,
     connection: {
       facebookConnected: Boolean(creds?.facebook?.oauthConnected),
       facebookPageId: creds?.facebook?.oauthPageId || '',
       facebookPageName: creds?.facebook?.oauthPageName || '',
       portfolioName: brand.metaPortfolioName || creds?.facebook?.oauthPortfolioName || '',
       instagramConnected: Boolean(creds?.instagram?.oauthConnected),
-      instagramUsername: creds?.instagram?.oauthUsername || '',
-      whatsappCloudConfigured: Boolean(meta.whatsappToken),
-      webhookUrl: meta.webhookUrl,
-      verifyToken: meta.verifyToken
+      instagramUsername: creds?.instagram?.oauthUsername || ''
     }
   });
 });
@@ -3430,10 +3451,14 @@ app.put('/api/brands/:brandId/chatbot', async (req, res) => {
     }
 
     const updated = upsertBrand({ id: brand.id, chatbot: nextCb }, actor.ownerId);
+    const creds = getBrandCredentialSummary(updated.id, { includeOwnerHandles: !actor.isGuest });
+    const decAfter = getDecryptedBrandCredentials(updated.id);
+    const requirements = evaluateChatbotRequirements({ brand: updated, dec: decAfter, creds });
     res.json({
       ok: true,
       beta: true,
       chatbot: sanitizeChatbotForClient(updated.chatbot),
+      requirements,
       brand: sanitizeBrandForClient(updated, !actor.isGuest)
     });
   } catch (err) {
@@ -3617,6 +3642,13 @@ app.get('/api/brands/:brandId/ads', async (req, res) => {
     ];
     const activeAds = combined.filter((a) => a.status === 'ACTIVE');
     const inactiveAds = combined.filter((a) => a.status !== 'ACTIVE');
+    const requirements = evaluateAdsRequirements({
+      brand,
+      creds,
+      adAccounts,
+      metaConnected: Boolean(userToken),
+      hasAccessError: Boolean(metaError)
+    });
 
     return res.json({
       ok: true,
@@ -3628,7 +3660,7 @@ app.get('/api/brands/:brandId/ads', async (req, res) => {
       adsConfig: adsCfg,
       adAccounts,
       metaConnected: Boolean(userToken),
-      metaError,
+      requirements,
       ads: combined,
       activeAds,
       inactiveAds
@@ -3819,6 +3851,14 @@ if (require.main === module) {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[Trimix] Servidor activo en http://0.0.0.0:${PORT}`);
     startDailyScheduler();
+    // Revisión activa de bandeja de entrada (Instagram DM y Messenger) cada 60s para todas las páginas con Chat Bot encendido
+    setInterval(() => {
+      pollAllEnabledChatbots({
+        listAllBrands: listAllBrandsInternal,
+        getDecryptedCredentials: getDecryptedBrandCredentials,
+        onReplyLogged: appendBrandChatbotLog
+      }).catch(() => {});
+    }, 60 * 1000).unref?.();
   });
 }
 

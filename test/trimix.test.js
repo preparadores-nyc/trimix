@@ -3004,7 +3004,7 @@ test('v3.15.0: Chat Bot IA (Beta) in sidebar/drawer, per-page ON/OFF, FB/IG/What
     const cfg = await fetch(`${base}/api/chatbot/config`).then((r) => r.json());
     assert.equal(cfg.ok, true);
     assert.equal(cfg.beta, true);
-    assert.ok(cfg.webhookUrl.includes('/api/chatbot/webhook'));
+    assert.equal(cfg.webhookUrl, undefined, 'Public chatbot config must not expose internal webhookUrl to end users');
 
     const verifyOk = await fetch(`${base}/api/chatbot/webhook?hub.mode=subscribe&hub.verify_token=${encodeURIComponent(getChatbotVerifyToken())}&hub.challenge=CHALLENGE_315`);
     assert.equal(verifyOk.status, 200);
@@ -3256,5 +3256,88 @@ test('v3.16.0: Meta Ads (Anuncios Beta), Full Day Calendar Editor + Free AI Mont
     if (prevGroq !== undefined) process.env.GROQ_API_KEY = prevGroq;
     deleteUserAccount(ownerId);
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('v3.17.0: Active Chat Bot Inbox Polling (Instagram DM), Clean Customer Requirements (zero backend leak) & Automatic Page Isolation (no Separar button)', async () => {
+  const { evaluateChatbotRequirements, pollBrandChatbotInbox } = require('../src/chatbot/chatbotEngine');
+  const { evaluateAdsRequirements } = require('../src/ads/metaAdsManager');
+
+  // 1) Active Instagram DM Inbox Polling answers recent customer DM once using that page's own catalog/PDF
+  let sentReplies = [];
+  const fixedMsgId = `ig_msg_317_${Date.now()}`;
+  const mockFetch = async (url, opts) => {
+    const u = String(url);
+    if (u.includes('/conversations?platform=instagram')) {
+      return {
+        ok: true,
+        json: async () => ({
+          data: [{
+            id: 'conv_ig_1',
+            messages: {
+              data: [{
+                id: fixedMsgId,
+                message: 'Hola, cuánto cuesta el Certificado de Antecedentes?',
+                from: { id: 'client_ig_77', username: 'marcelo_cliente' },
+                created_time: new Date().toISOString()
+              }]
+            }
+          }]
+        })
+      };
+    }
+    if (u.includes('/messages?access_token=') && opts?.method === 'POST') {
+      sentReplies.push(JSON.parse(opts.body));
+      return { ok: true, json: async () => ({ message_id: 'mid_sent_317' }) };
+    }
+    return { ok: true, json: async () => ({ data: [] }) };
+  };
+
+  const prevGem = process.env.GEMINI_API_KEY;
+  const prevGroq = process.env.GROQ_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GROQ_API_KEY;
+  try {
+    const brand = {
+      id: 'prep-317',
+      name: 'Preparadores NYC Chile',
+      metaPageId: 'page_prep_317',
+      products: [{ id: 'p1', name: 'Certificado de Antecedentes', price: '$10.000', summary: 'Entrega online en minutos.' }],
+      chatbot: { enabled: true, channels: { facebook: false, instagram: true, whatsapp: false }, useBrandCatalog: true }
+    };
+    const dec = {
+      oauth: {
+        facebook: { pageId: 'page_prep_317', pageAccessToken: 'tok_prep_317' },
+        instagram: { igUserId: 'ig_prep_317', accessToken: 'tok_prep_317', username: '@preparadoresnyc' }
+      }
+    };
+    const logged = [];
+    const poll1 = await pollBrandChatbotInbox({ brand, dec, onReplyLogged: (_b, e) => logged.push(e), fetchImpl: mockFetch });
+    assert.equal(poll1.replied, 1, 'Poller must answer incoming Instagram DM');
+    assert.equal(sentReplies.length, 1);
+    assert.ok(sentReplies[0].message.text.includes('10.000'), 'Reply must include exact price from page catalog');
+
+    // Second poll on same message ID must NOT reply again
+    const poll2 = await pollBrandChatbotInbox({ brand, dec, onReplyLogged: () => {}, fetchImpl: mockFetch });
+    assert.equal(poll2.replied, 0, 'Duplicate reply must be prevented');
+
+    // 2) Customer-facing requirements never leak backend/webhook/token terms
+    const cbReq = evaluateChatbotRequirements({ brand, dec, creds: { facebook: { oauthConnected: true, oauthPageName: 'Preparadores NYC Chile' }, instagram: { oauthConnected: true, oauthUsername: '@preparadoresnyc' } } });
+    const adsReq = evaluateAdsRequirements({ brand, creds: { facebook: { oauthConnected: true } }, adAccounts: [], metaConnected: true, hasAccessError: true });
+    const reqBlob = JSON.stringify({ cbReq, adsReq });
+    assert.equal(/webhook|callback url|verify_token|graph\.facebook|http 400|playwright|railway/i.test(reqBlob), false, 'Requirements must never expose backend internals');
+
+    // 3) UI checks: no "Separar" button and no backend Webhook URL / Verify Token box on Web or Flutter
+    const html = fs.readFileSync(path.join(__dirname, '..', 'docs', 'index.html'), 'utf8');
+    const connectDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'screens', 'step_connect_view.dart'), 'utf8');
+    const cbDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'screens', 'chatbot_view.dart'), 'utf8');
+    assert.equal(html.includes('id="btnSyncAllMetaPages"'), false, 'Web must remove manual Separar páginas button');
+    assert.equal(html.includes('id="cbWebhookUrlCode"'), false, 'Web must not expose backend webhook URL');
+    assert.equal(connectDart.includes('Separar todas'), false, 'Flutter must remove manual Separar todas button');
+    assert.equal(cbDart.includes('Callback URL:'), false, 'Flutter must not expose backend Callback URL');
+    assert.ok(html.includes('id="cbReqBox"') && html.includes('id="adsReqBox"'), 'Web must show clean requirements checklists for Chat Bot and Ads');
+  } finally {
+    if (prevGem !== undefined) process.env.GEMINI_API_KEY = prevGem;
+    if (prevGroq !== undefined) process.env.GROQ_API_KEY = prevGroq;
   }
 });

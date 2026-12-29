@@ -266,25 +266,6 @@ class _StepConnectViewState extends State<StepConnectView> with WidgetsBindingOb
     }
   }
 
-  Future<void> _syncAllPages() async {
-    final b = widget.activeBrand;
-    if (b == null) return;
-    setState(() {
-      _busy = true;
-      _feedback = 'Separando todas tus páginas y portafolios en espacios independientes...';
-    });
-    try {
-      final res = await widget.api.syncAllMetaPages(b['id'].toString());
-      await widget.onRefresh();
-      final count = (res['synced'] as List?)?.length ?? 0;
-      setState(() => _feedback = '$count páginas organizadas en espacios 100% independientes.');
-    } catch (e) {
-      setState(() => _feedback = e.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Future<void> _disconnectOAuth() async {
     final b = widget.activeBrand;
     if (b == null) return;
@@ -1039,19 +1020,6 @@ class _StepConnectViewState extends State<StepConnectView> with WidgetsBindingOb
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (uniqueMetaPages.length > 1)
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: TextButton.icon(
-                              style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                              ),
-                              onPressed: _busy ? null : _syncAllPages,
-                              icon: const Icon(CupertinoIcons.layers_alt, size: 15),
-                              label: const Text('Separar todas', style: TextStyle(fontSize: 12)),
-                            ),
-                          ),
                         _buildPortfolioOrgTree<Map<String, dynamic>>(
                           groups: metaPageGroups,
                           treePrefix: 'meta_detected',

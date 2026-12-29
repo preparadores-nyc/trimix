@@ -27,8 +27,7 @@ class _AdsViewState extends State<AdsView> {
   bool _createExpanded = false;
   String _loadedBrandId = '';
   String _feedback = '';
-  String _metaError = '';
-  bool _metaConnected = false;
+  Map<String, dynamic>? _requirements;
 
   List<Map<String, dynamic>> _adAccounts = [];
   String _selectedAccountId = '';
@@ -77,8 +76,9 @@ class _AdsViewState extends State<AdsView> {
       final res = await widget.api.listBrandAds(bid);
       if (!mounted) return;
       setState(() {
-        _metaConnected = res['metaConnected'] == true;
-        _metaError = (res['metaError'] ?? '').toString();
+        _requirements = res['requirements'] is Map
+            ? Map<String, dynamic>.from(res['requirements'] as Map)
+            : null;
         _adAccounts = ((res['adAccounts'] as List<dynamic>?) ?? [])
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
@@ -352,12 +352,47 @@ class _AdsViewState extends State<AdsView> {
             ),
           ],
 
-          if (_metaError.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text('Modo Beta: $_metaError', style: const TextStyle(fontSize: 12, color: TrimixColors.warn)),
-          ] else if (!_metaConnected) ...[
-            const SizedBox(height: 8),
-            const Text('Conecta Meta Ads arriba para sincronizar tus campañas reales.', style: TextStyle(fontSize: 12, color: TrimixColors.muted)),
+          if (_requirements != null) ...[
+            const SizedBox(height: 10),
+            Builder(builder: (_) {
+              final st = (_requirements!['overallStatus'] ?? 'partial').toString();
+              final col = st == 'ready'
+                  ? TrimixColors.ok
+                  : (st == 'requirements_missing' ? TrimixColors.danger : TrimixColors.warn);
+              final checks = ((_requirements!['checks'] as List<dynamic>?) ?? [])
+                  .map((e) => Map<String, dynamic>.from(e as Map))
+                  .toList();
+              return Container(
+                padding: const EdgeInsets.all(13),
+                decoration: BoxDecoration(
+                  color: col.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      (_requirements!['headline'] ?? '').toString(),
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: col),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      (_requirements!['detail'] ?? '').toString(),
+                      style: const TextStyle(fontSize: 12, color: TrimixColors.inkSoft, height: 1.4),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final ck in checks)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          '${ck['ok'] == true ? '✓' : '·'} ${ck['label']}: ${ck['note']}',
+                          style: const TextStyle(fontSize: 11.8, color: TrimixColors.inkSoft),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            }),
           ],
 
           if (_feedback.isNotEmpty) ...[
