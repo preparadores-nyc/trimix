@@ -7,6 +7,13 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 
+// Aislar datos de pruebas en carpeta temporal para jamás contaminar data/ de producción
+const TEST_ISOLATED_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'trimix-test-data-'));
+process.env.TRIMIX_DATA_DIR = TEST_ISOLATED_DATA_DIR;
+process.on('exit', () => {
+  try { fs.rmSync(TEST_ISOLATED_DATA_DIR, { recursive: true, force: true }); } catch {}
+});
+
 const {
   saveBrandCredentials,
   saveBrandOAuth,
@@ -104,16 +111,6 @@ test('Public User Auth and Page Analyzer isolate tenants and generate tailored t
   assert.equal(admGate.ok, true);
   assert.equal(admGate.allowVideoReels, true);
   deleteUserAccount(adm.user.id);
-
-  const adm2 = upsertGoogleUser({ googleSub: 'g_admin_test_2', email: 'josselinesepulveda947@gmail.com', name: 'Admin Josseline' });
-  assert.equal(adm2.user.isUnlimited, true);
-  assert.equal(adm2.user.isAdmin, true);
-  assert.equal(adm2.user.subscription.status, 'admin_unlimited');
-  assert.equal(getPlan(adm2.user.planId, adm2.user).isUnlimited, true);
-  const admGate2 = assertPlanAllowsAction(adm2.user, { targets: ['facebook', 'instagram'], mode: 'publish', scheduleRequested: true });
-  assert.equal(admGate2.ok, true);
-  assert.equal(admGate2.allowVideoReels, true);
-  deleteUserAccount(adm2.user.id);
 
   assert.deepEqual(parseExternalReference('usr_1::pro::chk_1'), { userId: 'usr_1', planId: 'pro', checkoutId: 'chk_1' });
   assert.equal(verifyMercadoPagoSignature({ headers: {}, dataId: '123', secret: '' }), true);
@@ -1824,10 +1821,10 @@ test('Guest preview isolation, dual Light/Dark logos + flyerStyleConfig, Square 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port;
   const base = `http://127.0.0.1:${port}`;
-  const reg = registerUser({ name: 'Josseline Admin Test', email: 'josselinesepulveda947@gmail.com', password: 'Password123!' });
+  const reg = registerUser({ name: 'Admin Trimix Test', email: 'msepulvedavargass@gmail.com', password: 'Password123!' });
   const authHdr = { Authorization: `Bearer ${reg.token}` };
   try {
-    // Admin josselinesepulveda947@gmail.com MUST have unlimited plan
+    // Admin msepulvedavargass@gmail.com MUST have unlimited plan
     const me = await fetch(`${base}/api/auth/me`, { headers: authHdr }).then((r) => r.json());
     assert.equal(me.user.isAdmin, true);
     assert.equal(me.user.isUnlimited, true);
@@ -2206,6 +2203,133 @@ test('v3.6.0: per-product flyer template & photo upload (sizes/positions) + prof
     }).then((r) => r.json());
     assert.equal(delImg.ok, true);
     assert.equal(delImg.brand.products[0].imageUrl, '');
+  } finally {
+    deleteUserAccount(reg.user.id);
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('v3.7.0: 48+ palettes (gradient & solid) for Flyers+Reels, 05:00-18:00 schedule, per-template text slots, live preview overrides & per-page isolation', async () => {
+  const { CURATED_RANDOM_PALETTES, COLOR_FILL_MODES, resolveColorPaletteForSlot, buildReelPaletteFromVariation } = require('../src/creative/colorPaletteEngine');
+  const { inspectTemplateTextSlots } = require('../src/creative/templateTextSlots');
+  const { sanitizeScheduleTime, ALLOWED_SCHEDULE_HOURS } = require('../src/jobs/scheduler');
+
+  assert.ok(CURATED_RANDOM_PALETTES.length >= 48, `Expected >=48 palettes, got ${CURATED_RANDOM_PALETTES.length}`);
+  assert.equal(COLOR_FILL_MODES.length, 2);
+  assert.equal(ALLOWED_SCHEDULE_HOURS[0], '05:00');
+  assert.equal(ALLOWED_SCHEDULE_HOURS[ALLOWED_SCHEDULE_HOURS.length - 1], '18:00');
+  assert.equal(sanitizeScheduleTime('03:30'), '05:00');
+  assert.equal(sanitizeScheduleTime('22:15'), '18:00');
+  assert.equal(sanitizeScheduleTime('05:00'), '05:00');
+  assert.equal(sanitizeScheduleTime('18:00'), '18:00');
+
+  // Inspect template-specific text slots
+  const slotsBuzz = inspectTemplateTextSlots({ id: 'buzz-social-proof' }).map((s) => s.id);
+  assert.ok(slotsBuzz.includes('brand') && slotsBuzz.includes('bubble') && slotsBuzz.includes('footer'));
+  const slotsCoil = inspectTemplateTextSlots({ id: 'abstract-3d-coil' }).map((s) => s.id);
+  assert.ok(slotsCoil.includes('tag') && slotsCoil.includes('brand') && slotsCoil.includes('cta'));
+
+  // Independent Reel solid vs gradient palette resolution
+  const reelBrandSolid = {
+    id: 'reel-test-brand',
+    name: 'Reel Test',
+    flyerStyleConfig: { colorVariation: { mode: 'original', fillMode: 'gradient' } },
+    reelConfig: { style: 'kinetic_neon', colorVariation: { mode: 'random', frequency: 'per_piece', fillMode: 'solid' } }
+  };
+  const reelVar = resolveColorPaletteForSlot({ brand: reelBrandSolid, slotKind: 'reel' });
+  assert.equal(reelVar.mode, 'random');
+  assert.equal(reelVar.fillMode, 'solid');
+  const reelPal = buildReelPaletteFromVariation(reelVar, 'kinetic_neon');
+  assert.equal(reelPal.bgA, reelPal.bgB, 'Solid fill mode in Reel must produce uniform solid background bgA===bgB');
+  assert.equal(reelPal.fillMode, 'solid');
+
+  // End-to-end HTTP checks: per-page isolation, schedule clamping, template text-slots & live preview
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const reg = registerUser({ name: 'Cliente Pro v37', email: `v37_${Date.now()}@trimixtest.cl`, password: 'Password123!' });
+  activatePlanForUser(reg.user.id, 'agency', { amountClp: 59990, paymentRef: `MP-V37-${Date.now()}` });
+  const hdrAuth = { Authorization: `Bearer ${reg.token}` };
+  const hdrJson = { ...hdrAuth, 'Content-Type': 'application/json' };
+
+  try {
+    const opts = await fetch(`${base}/api/flyer-customization-options`).then((r) => r.json());
+    assert.equal(opts.ok, true);
+    assert.ok(opts.colorPalettesCount >= 48);
+    assert.equal(opts.colorFillModes.length, 2);
+    assert.equal(opts.scheduleHours[0], '05:00');
+    assert.equal(opts.scheduleHours[opts.scheduleHours.length - 1], '18:00');
+    assert.ok(opts.allTextSlots.length >= 10);
+
+    const slotRes = await fetch(`${base}/api/templates/buzz-social-proof/text-slots`).then((r) => r.json());
+    assert.equal(slotRes.ok, true);
+    assert.ok(slotRes.slots.some((s) => s.id === 'bubble'));
+    assert.ok(slotRes.slots.some((s) => s.id === 'brand'));
+
+    // Create 2 distinct pages with completely independent configs
+    const pA = await fetch(`${base}/api/brands`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({
+        name: 'Página Alpha',
+        storyTemplateId: 'glass-pink',
+        flyerStyleConfig: {
+          textSizes: { brand: 1.4, title: 1.6, footer: 1.25 },
+          colorVariation: { mode: 'random', frequency: 'per_piece', fillMode: 'solid' }
+        },
+        reelConfig: {
+          style: 'cyber_futuristic',
+          colorVariation: { mode: 'random', frequency: 'daily', fillMode: 'solid' }
+        }
+      })
+    }).then((r) => r.json());
+
+    const pB = await fetch(`${base}/api/brands`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({
+        name: 'Página Beta',
+        storyTemplateId: 'gold-stage-3d',
+        flyerStyleConfig: {
+          textSizes: { brand: 0.85, title: 0.9, footer: 0.8 },
+          colorVariation: { mode: 'original', frequency: 'daily', fillMode: 'gradient' }
+        },
+        reelConfig: {
+          style: 'organic_lifestyle',
+          colorVariation: { mode: 'original', frequency: 'per_piece', fillMode: 'gradient' }
+        }
+      })
+    }).then((r) => r.json());
+
+    assert.equal(pA.brand.flyerStyleConfig.textSizes.brand, 1.4);
+    assert.equal(pA.brand.flyerStyleConfig.colorVariation.fillMode, 'solid');
+    assert.equal(pA.brand.reelConfig.colorVariation.fillMode, 'solid');
+    assert.equal(pB.brand.flyerStyleConfig.textSizes.brand, 0.85);
+    assert.equal(pB.brand.flyerStyleConfig.colorVariation.fillMode, 'gradient');
+    assert.equal(pB.brand.reelConfig.colorVariation.fillMode, 'gradient');
+
+    // Schedule clamping via endpoint (23:00 -> 18:00, 02:00 -> 05:00)
+    const schHigh = await fetch(`${base}/api/brands/${pA.brand.id}/schedule`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({ enabled: true, time: '23:00', targets: ['instagram'] })
+    }).then((r) => r.json());
+    assert.equal(schHigh.schedule.time, '18:00');
+
+    const schLow = await fetch(`${base}/api/brands/${pB.brand.id}/schedule`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({ enabled: true, time: '02:00', targets: ['facebook'] })
+    }).then((r) => r.json());
+    assert.equal(schLow.schedule.time, '05:00');
+
+    // Live HTML preview honors query overrides (fillMode=solid + textSizes)
+    const liveHtml = await fetch(
+      `${base}/api/templates/glass-pink/preview?format=story&brandId=${encodeURIComponent(pA.brand.id)}&colorMode=random&colorFill=solid&textSizes=${encodeURIComponent(JSON.stringify({ brand: 1.5, footer: 1.3 }))}`,
+      { headers: hdrAuth }
+    ).then((r) => r.text());
+    assert.ok(liveHtml.includes('"fillMode":"solid"'), 'Live preview must include solid fillMode script');
+    assert.ok(liveHtml.includes('"brand":1.5') && liveHtml.includes('"footer":1.3'), 'Live preview must include all custom textSizes');
   } finally {
     deleteUserAccount(reg.user.id);
     await new Promise((resolve) => server.close(resolve));

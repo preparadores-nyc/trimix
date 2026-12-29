@@ -330,3 +330,460 @@ String formatProductWithPrice(Map<String, dynamic>? prod) {
   final price = (prod['price'] ?? '').toString().trim();
   return price.isNotEmpty ? '$name · $price' : name;
 }
+
+/// Tarjeta colapsable limpia y animada (minimizada por defecto para opciones no obligatorias).
+class TrimixCollapsibleCard extends StatefulWidget {
+  final String title;
+  final String? badge;
+  final Color badgeColor;
+  final IconData? icon;
+  final bool initiallyExpanded;
+  final Widget child;
+
+  const TrimixCollapsibleCard({
+    super.key,
+    required this.title,
+    this.badge,
+    this.badgeColor = TrimixColors.muted,
+    this.icon,
+    this.initiallyExpanded = false,
+    required this.child,
+  });
+
+  @override
+  State<TrimixCollapsibleCard> createState() => _TrimixCollapsibleCardState();
+}
+
+class _TrimixCollapsibleCardState extends State<TrimixCollapsibleCard> {
+  late bool _expanded;
+
+  @override
+  void initState() {
+    super.initState();
+    _expanded = widget.initiallyExpanded;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: TrimixColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: _expanded ? TrimixColors.pink.withValues(alpha: 0.36) : TrimixColors.border,
+          width: _expanded ? 1.2 : 1.0,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: _expanded
+                ? TrimixColors.pink.withValues(alpha: 0.08)
+                : Colors.black.withValues(alpha: 0.025),
+            blurRadius: _expanded ? 14 : 6,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              child: Row(
+                children: [
+                  if (widget.icon != null) ...[
+                    Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: _expanded
+                            ? TrimixColors.pink.withValues(alpha: 0.12)
+                            : TrimixColors.tint,
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                      child: Icon(
+                        widget.icon,
+                        size: 16,
+                        color: _expanded ? TrimixColors.pinkDeep : TrimixColors.inkSoft,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.title,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: TrimixColors.ink,
+                          ),
+                        ),
+                        if (widget.badge != null && widget.badge!.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            widget.badge!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w500,
+                              color: widget.badgeColor,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  AnimatedRotation(
+                    turns: _expanded ? 0.5 : 0.0,
+                    duration: const Duration(milliseconds: 220),
+                    child: Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 22,
+                      color: _expanded ? TrimixColors.pinkDeep : TrimixColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          AnimatedCrossFade(
+            firstChild: const SizedBox.shrink(),
+            secondChild: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
+              decoration: const BoxDecoration(
+                border: Border(top: BorderSide(color: Color(0xFFF1F3F4))),
+              ),
+              child: widget.child,
+            ),
+            crossFadeState: _expanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+            duration: const Duration(milliseconds: 220),
+            sizeCurve: Curves.easeOutCubic,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Indicador animado elegante para cargas (estudios, vistas previas y generación).
+class TrimixPulseLoader extends StatefulWidget {
+  final String label;
+  final double size;
+
+  const TrimixPulseLoader({
+    super.key,
+    this.label = 'Cargando...',
+    this.size = 44,
+  });
+
+  @override
+  State<TrimixPulseLoader> createState() => _TrimixPulseLoaderState();
+}
+
+class _TrimixPulseLoaderState extends State<TrimixPulseLoader>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AnimatedBuilder(
+          animation: _ctrl,
+          builder: (_, __) {
+            final pulse = 0.88 + 0.14 * (1 - (2 * (_ctrl.value - 0.5)).abs());
+            return Stack(
+              alignment: Alignment.center,
+              children: [
+                Transform.scale(
+                  scale: pulse * 1.35,
+                  child: Container(
+                    width: widget.size,
+                    height: widget.size,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          TrimixColors.pink.withValues(alpha: 0.28),
+                          TrimixColors.violet.withValues(alpha: 0.0),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                RotationTransition(
+                  turns: _ctrl,
+                  child: Container(
+                    width: widget.size,
+                    height: widget.size,
+                    padding: const EdgeInsets.all(3),
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: SweepGradient(
+                        colors: [
+                          TrimixColors.pink,
+                          TrimixColors.violet,
+                          Color(0xFF06B6D4),
+                          TrimixColors.pink,
+                        ],
+                      ),
+                    ),
+                    child: Container(
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: TrimixColors.surface,
+                      ),
+                    ),
+                  ),
+                ),
+                TrimixBrandEmblem(size: widget.size * 0.62),
+              ],
+            );
+          },
+        ),
+        if (widget.label.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(
+            widget.label,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: TrimixColors.muted,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Animación atrevida de apertura para iPhone y Android al iniciar Trimix.
+class TrimixLaunchSplash extends StatefulWidget {
+  final VoidCallback onFinished;
+
+  const TrimixLaunchSplash({super.key, required this.onFinished});
+
+  @override
+  State<TrimixLaunchSplash> createState() => _TrimixLaunchSplashState();
+}
+
+class _TrimixLaunchSplashState extends State<TrimixLaunchSplash>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1450),
+    );
+    _ctrl.addStatusListener((st) {
+      if (st == AnimationStatus.completed) {
+        widget.onFinished();
+      }
+    });
+    _ctrl.forward();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (_, __) {
+        final t = _ctrl.value;
+        final fadeOut = t > 0.78 ? (1.0 - ((t - 0.78) / 0.22)).clamp(0.0, 1.0) : 1.0;
+        final pop = Curves.easeOutBack.transform((t / 0.45).clamp(0.0, 1.0));
+        final textFade = Curves.easeOut.transform(((t - 0.18) / 0.30).clamp(0.0, 1.0));
+        final ringScale = 0.5 + Curves.easeOutCubic.transform((t / 0.75).clamp(0.0, 1.0)) * 1.95;
+        final ringAlpha = (1.0 - (t / 0.78)).clamp(0.0, 0.75);
+        final barFill = Curves.easeInOutCubic.transform((t / 0.74).clamp(0.0, 1.0));
+
+        return IgnorePointer(
+          ignoring: t > 0.85,
+          child: Opacity(
+            opacity: fadeOut,
+            child: Transform.scale(
+              scale: t > 0.78 ? (1.0 + (t - 0.78) * 0.22) : 1.0,
+              child: Container(
+                width: double.infinity,
+                height: double.infinity,
+                decoration: const BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment(-0.25, -0.35),
+                    radius: 1.25,
+                    colors: [
+                      Color(0xFF310A38),
+                      Color(0xFF0E0B1C),
+                      Color(0xFF06060C),
+                    ],
+                  ),
+                ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    // Halo expansivo de energía
+                    Transform.scale(
+                      scale: ringScale,
+                      child: Container(
+                        width: 190,
+                        height: 190,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: TrimixColors.pink.withValues(alpha: ringAlpha),
+                            width: 2.2,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: TrimixColors.violet.withValues(alpha: ringAlpha * 0.55),
+                              blurRadius: 48,
+                              spreadRadius: 8,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    // Aura prismática rotatoria
+                    Transform.rotate(
+                      angle: t * 4.5,
+                      child: Container(
+                        width: 220,
+                        height: 220,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: SweepGradient(
+                            colors: [
+                              TrimixColors.pink.withValues(alpha: 0.24),
+                              TrimixColors.violet.withValues(alpha: 0.22),
+                              const Color(0xFF06B6D4).withValues(alpha: 0.18),
+                              TrimixColors.pink.withValues(alpha: 0.24),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Transform.scale(
+                          scale: 0.55 + 0.45 * pop,
+                          child: Container(
+                            width: 96,
+                            height: 96,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [Color(0xFFFFFFFF), Color(0xFFFDF2F8)],
+                              ),
+                              borderRadius: BorderRadius.circular(28),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: TrimixColors.pink.withValues(alpha: 0.48),
+                                  blurRadius: 34,
+                                  offset: const Offset(0, 12),
+                                ),
+                              ],
+                            ),
+                            child: Image.asset('assets/logo_trimix.png', fit: BoxFit.contain),
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        Opacity(
+                          opacity: textFade,
+                          child: Transform.translate(
+                            offset: Offset(0, (1 - textFade) * 14),
+                            child: const Column(
+                              children: [
+                                Text(
+                                  'TRIMIX',
+                                  style: TextStyle(
+                                    fontSize: 30,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 7.5,
+                                    color: Colors.white,
+                                    decoration: TextDecoration.none,
+                                  ),
+                                ),
+                                SizedBox(height: 6),
+                                Text(
+                                  'ESTUDIO CREATIVO AUTOMÁTICO',
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: 2.6,
+                                    color: Color(0xFFF472B6),
+                                    decoration: TextDecoration.none,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 22),
+                        Container(
+                          width: 144,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          alignment: Alignment.centerLeft,
+                          child: FractionallySizedBox(
+                            widthFactor: barFill,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [TrimixColors.pink, TrimixColors.violet, Color(0xFF06B6D4)],
+                                ),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

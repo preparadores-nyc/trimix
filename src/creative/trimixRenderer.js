@@ -57,12 +57,15 @@ function detectFfmpegPath() {
   const candidates = [
     process.env.FFMPEG_PATH,
     '/usr/bin/ffmpeg',
-    'C:\\ffmpeg\\bin\\ffmpeg.exe',
-    'C:\\Users\\Telucci\\.gemini\\antigravity\\brain\\81fc6b1d-ec5b-40da-9fee-a62e2b0bb201\\scratch\\videogen\\node_modules\\ffmpeg-static\\ffmpeg.exe'
+    'C:\\ffmpeg\\bin\\ffmpeg.exe'
   ].filter(Boolean);
   for (const c of candidates) {
     if (fs.existsSync(c)) return c;
   }
+  try {
+    const ffStatic = require('ffmpeg-static');
+    if (ffStatic && fs.existsSync(ffStatic)) return ffStatic;
+  } catch {}
   return 'ffmpeg';
 }
 
@@ -336,7 +339,7 @@ function selectBatchTopics(brand, dayOffset = 0, productIndex = null, customTopi
 /**
  * Vista previa HTML real del template seleccionado con los datos reales de la marca activa.
  */
-function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story', resolvedLogoDataUri = '', resolvedProductImageDataUri = '') {
+function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story', resolvedLogoDataUri = '', resolvedProductImageDataUri = '', previewOpts = {}) {
   const safeBrand = brand || { name: 'Tu Marca', website: '', whatsapp: '' };
   let batch = null;
   try {
@@ -361,11 +364,13 @@ function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story', resolvedLogo
   }
   const enrichedTpl = refDataUri ? { ...tpl, referenceImageDataUri: refDataUri } : tpl;
   const effectiveLogo = resolvedLogoDataUri || (safeBrand.logoCustom ? safeBrand.logoUrl : (safeBrand.logoUrl && safeBrand.logoUrl !== '/assets/trimix-symbol.png' ? safeBrand.logoUrl : ''));
+  const seedSalt = Number(previewOpts?.seedSalt || 0);
   const previewColorVar = resolveColorPaletteForSlot({
     brand: safeBrand,
     dayOffset: 0,
     slotIndex: 0,
-    slotKind: format === 'feed' ? 'feed' : 'story'
+    slotKind: format === 'feed' ? 'feed' : 'story',
+    seedSalt: Number.isFinite(seedSalt) ? seedSalt : 0
   });
   return buildHtmlFlyer({
     brand: safeBrand,
@@ -377,7 +382,7 @@ function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story', resolvedLogo
     logoDataUri: effectiveLogo,
     customTopic: batch?.customTopic || safeBrand.customTopic || '',
     productImageDataUri: resolvedProductImageDataUri || '',
-    productImageConfig: sampleTopic?.productImageConfig || null,
+    productImageConfig: previewOpts?.productImageConfig || sampleTopic?.productImageConfig || null,
     colorPaletteVariation: previewColorVar
   });
 }

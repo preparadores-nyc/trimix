@@ -14,6 +14,20 @@
   <script src="https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js" async defer></script>
 </head>
 <body>
+  <!-- ANIMACIÓN DE APERTURA ATREVIDA TRIMIX -->
+  <div id="trimixSplashIntro" class="trimix-splash" aria-hidden="true">
+    <div class="trimix-splash-aurora"></div>
+    <div class="trimix-splash-ring"></div>
+    <div class="trimix-splash-core">
+      <div class="trimix-splash-logo-wrap">
+        <img src="/assets/trimix-symbol.png" alt="Trimix" class="trimix-splash-logo" />
+        <span class="trimix-splash-sweep"></span>
+      </div>
+      <div class="trimix-splash-wordmark">TRIMIX</div>
+      <div class="trimix-splash-sub">ESTUDIO CREATIVO AUTOMÁTICO</div>
+      <div class="trimix-splash-bar"><span></span></div>
+    </div>
+  </div>
   <div class="app-shell">
     <!-- OVERLAY MÓVIL PARA SIDEBAR -->
     <div id="drawerBackdrop" class="sidebar-backdrop"></div>
@@ -577,10 +591,21 @@
 
               <div id="contentAnglesGrid" class="angles-clean-grid"></div>
 
-              <div class="field-clean" style="margin-top:20px;">
-                <label for="contentCustomPrompt">Indicaciones adicionales (opcional)</label>
-                <textarea id="contentCustomPrompt" rows="2" placeholder="Ej: Mencionar que no se pide dinero por adelantado y que todo se entrega en menos de 2 minutos..."></textarea>
-              </div>
+              <details class="trimix-accordion" style="margin-top:18px;">
+                <summary class="trimix-accordion-summary">
+                  <div class="trimix-acc-left">
+                    <strong>Indicaciones adicionales para tus textos</strong>
+                    <span class="trimix-opt-badge">Opcional</span>
+                  </div>
+                  <span class="trimix-acc-chevron">▾</span>
+                </summary>
+                <div class="trimix-accordion-body">
+                  <div class="field-clean">
+                    <label for="contentCustomPrompt">Indicaciones adicionales</label>
+                    <textarea id="contentCustomPrompt" rows="2" placeholder="Ej: Mencionar que entregamos en el día y atendemos directo por WhatsApp..."></textarea>
+                  </div>
+                </div>
+              </details>
 
               <div style="margin-top:16px;display:flex;align-items:center;gap:12px;">
                 <button type="button" id="btnSaveContentStrategy" class="btn-primary btn-sm">Guardar configuración</button>
@@ -627,26 +652,9 @@
           <div class="step-container wide">
             <header class="page-header">
               <span class="step-kicker">Paso 4 de 5</span>
-              <h2>Elige tu plantilla de flyer</h2>
-              <p>Todas las plantillas se renderizan en alta definición con tu marca, tu tema y tus productos — o activa el modo <strong>Flyer Rotativo</strong> para cambiar automáticamente de diseño cada día.</p>
+              <h2>Diseña tu flyer y Video Reel en tiempo real</h2>
+              <p>Elige tu plantilla y mira cada ajuste al instante en la vista previa en vivo. Las opciones avanzadas están minimizadas para mantener un espacio limpio y ordenado.</p>
             </header>
-
-            <!-- MODO FLYER ROTATIVO DIARIO (POR PÁGINA) -->
-            <div class="rotation-bar" id="tplRotationBar">
-              <label class="rotation-switch">
-                <input type="checkbox" id="chkTemplateRotation" />
-                <span class="rotation-slider"></span>
-                <span class="rotation-text">
-                  <strong>Flyer Rotativo diario</strong>
-                  <small id="tplRotationSummary">Desactivado · Se usa siempre la plantilla fija elegida.</small>
-                </span>
-              </label>
-              <div class="rotation-actions" id="tplRotationControls" style="display:none;">
-                <button type="button" id="btnRotSelectVisible" class="btn-subtle btn-sm">Incluir categoría</button>
-                <button type="button" id="btnRotSelectAll" class="btn-subtle btn-sm">Todas</button>
-                <button type="button" id="btnRotClear" class="text-btn">Limpiar</button>
-              </div>
-            </div>
 
             <!-- FILTROS POR CATEGORÍA + GALERÍA HORIZONTAL DESLIZABLE -->
             <div class="section-block">
@@ -667,177 +675,235 @@
 
             <hr class="hairline" />
 
-            <!-- PERSONALIZACIÓN COMPLETA DEL FLYER (LOGO + TAMAÑO POR CADA TIPO DE TEXTO ACORDE A LA PLANTILLA) -->
-            <div class="flyer-customizer-bar">
-              <div class="field-clean">
-                <label for="flyerLogoVariant">Versión del logo en el flyer</label>
-                <select id="flyerLogoVariant">
-                  <option value="auto">Automático (Light en claro · Dark en oscuro)</option>
-                  <option value="light">Siempre Logo Light (Día)</option>
-                  <option value="dark">Siempre Logo Dark (Noche)</option>
-                  <option value="none">Sin logo</option>
-                </select>
+            <!-- ESTUDIO EN TIEMPO REAL: VISTA PREVIA EN VIVO + OPCIONES COLAPSABLES -->
+            <div class="live-design-studio" id="liveDesignStudio">
+              <div class="live-preview-col">
+                <div class="live-preview-card">
+                  <div class="live-preview-head">
+                    <div>
+                      <span class="live-dot-badge"><span class="live-dot"></span> Vista previa en tiempo real</span>
+                      <strong id="liveDesignTitle" class="live-preview-title">Glass Neon Pink</strong>
+                    </div>
+                    <div class="live-fmt-pills">
+                      <button type="button" id="btnLiveFmtStory" class="live-fmt-btn active" data-live-fmt="story">Historia 9:16</button>
+                      <button type="button" id="btnLiveFmtFeed" class="live-fmt-btn" data-live-fmt="feed">Post 1:1</button>
+                    </div>
+                  </div>
+                  <div id="liveDesignViewport" class="live-preview-viewport is-story">
+                    <div id="liveDesignLoader" class="live-preview-loader">
+                      <div class="trimix-loader-orb"></div>
+                      <span>Actualizando diseño en vivo...</span>
+                    </div>
+                    <iframe id="liveDesignIframe" class="live-preview-iframe" title="Vista previa en vivo de tu plantilla"></iframe>
+                  </div>
+                  <div class="live-preview-foot">
+                    <button type="button" id="btnShuffleLivePalette" class="btn-subtle btn-sm" style="display:none;">✦ Probar otra paleta</button>
+                    <a id="liveDesignOpenLink" href="#" target="_blank" rel="noopener" class="text-btn">Abrir en pantalla completa ↗</a>
+                  </div>
+                </div>
               </div>
-              <div class="field-clean">
-                <label for="flyerLogoScale">Tamaño del logo: <strong id="flyerLogoScaleVal">100%</strong></label>
-                <input id="flyerLogoScale" type="range" min="60" max="180" step="5" value="100" />
-              </div>
-              <div class="field-clean">
-                <label for="flyerFontScale">Escala general de textos: <strong id="flyerFontScaleVal">100%</strong></label>
-                <input id="flyerFontScale" type="range" min="75" max="145" step="5" value="100" />
+
+              <div class="live-controls-col">
+                <!-- OPCIONAL 1: TAMAÑOS DE TODOS LOS TEXTOS SEGÚN PLANTILLA + LOGO (COLAPSADO POR DEFECTO) -->
+                <details class="trimix-accordion" id="accFlyerTexts">
+                  <summary class="trimix-accordion-summary">
+                    <div class="trimix-acc-left">
+                      <strong>Logo y tamaños de todos los textos</strong>
+                      <span class="trimix-opt-badge" id="accTextsCountBadge">Según plantilla · Opcional</span>
+                    </div>
+                    <span class="trimix-acc-chevron">▾</span>
+                  </summary>
+                  <div class="trimix-accordion-body">
+                    <div class="flyer-customizer-bar" style="margin:0 0 14px;">
+                      <div class="field-clean">
+                        <label for="flyerLogoVariant">Versión del logo en el flyer</label>
+                        <select id="flyerLogoVariant">
+                          <option value="auto">Automático (Light en claro · Dark en oscuro)</option>
+                          <option value="light">Siempre Logo Light (Día)</option>
+                          <option value="dark">Siempre Logo Dark (Noche)</option>
+                          <option value="none">Sin logo</option>
+                        </select>
+                      </div>
+                      <div class="field-clean">
+                        <label for="flyerLogoScale">Tamaño del logo: <strong id="flyerLogoScaleVal">100%</strong></label>
+                        <input id="flyerLogoScale" type="range" min="60" max="180" step="5" value="100" />
+                      </div>
+                      <div class="field-clean">
+                        <label for="flyerFontScale">Escala general de textos: <strong id="flyerFontScaleVal">100%</strong></label>
+                        <input id="flyerFontScale" type="range" min="65" max="165" step="5" value="100" />
+                      </div>
+                    </div>
+
+                    <div class="flyer-text-sizes-head" style="margin-bottom:10px;">
+                      <div>
+                        <strong style="font-size:13.5px;">Todos los textos de esta plantilla</strong>
+                        <span class="muted-sub" id="tplSlotsHint">Agranda o achica cualquier texto y míralo al instante en la vista previa.</span>
+                      </div>
+                      <button type="button" id="btnResetTextSizes" class="text-btn">Restablecer a 100%</button>
+                    </div>
+                    <div id="dynamicTextSlotsGrid" class="flyer-text-sizes-grid"></div>
+                  </div>
+                </details>
+
+                <!-- OPCIONAL 2: PALETAS DE COLOR PROFESIONALES FLYERS (48 PALETAS · DEGRADADO O FIJO · COLAPSADO) -->
+                <details class="trimix-accordion" id="accFlyerColors">
+                  <summary class="trimix-accordion-summary">
+                    <div class="trimix-acc-left">
+                      <strong>Paletas de color del Flyer (48 paletas Pro)</strong>
+                      <span id="colorVariationBadge" class="badge">Original · Degradado</span>
+                    </div>
+                    <span class="trimix-acc-chevron">▾</span>
+                  </summary>
+                  <div class="trimix-accordion-body">
+                    <p class="muted-sub" style="margin-bottom:12px;">Elige entre colores originales o 48 paletas profesionales aleatorias, en <strong>degradado</strong> (1 o más tonos según la plantilla) o en <strong>color fijo</strong> uniforme.</p>
+                    <div class="form-row-2">
+                      <div class="field-clean">
+                        <label for="colorVariationModeSelect">Modo de color</label>
+                        <select id="colorVariationModeSelect">
+                          <option value="original" selected>Colores originales de la plantilla</option>
+                          <option value="random">Paletas de color aleatorias (48 paletas Pro)</option>
+                        </select>
+                      </div>
+                      <div class="field-clean">
+                        <label for="colorVariationFillSelect">Acabado de color</label>
+                        <select id="colorVariationFillSelect">
+                          <option value="gradient" selected>Degradado profesional (1 o más colores)</option>
+                          <option value="solid">Color fijo uniforme (fondo sólido)</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div class="form-row-2" id="colorVariationFreqWrap" style="display:none;margin-top:12px;">
+                      <div class="field-clean">
+                        <label for="colorVariationFreqSelect">Frecuencia de cambio</label>
+                        <select id="colorVariationFreqSelect">
+                          <option value="per_piece" selected>Diferente paleta en cada Historia y Post del día</option>
+                          <option value="daily">Cambiar 1 vez al día (mismo color todo el día)</option>
+                        </select>
+                      </div>
+                      <div class="field-clean" style="justify-content:flex-end;">
+                        <button type="button" id="btnPreviewNextPalette" class="btn-subtle btn-sm">✦ Ver otra paleta aleatoria ahora</button>
+                      </div>
+                    </div>
+                    <div id="colorVariationExtraWrap" style="display:none;margin-top:10px;">
+                      <label class="reel-toggle-inline">
+                        <input type="checkbox" id="chkColorApplyReel" checked />
+                        <span>Sincronizar también con el Video Reel (si el Reel no tiene paleta propia)</span>
+                      </label>
+                    </div>
+                  </div>
+                </details>
+
+                <!-- OPCIONAL 3: FOTO DE PRODUCTO EN EL FLYER (COLAPSADO POR DEFECTO) -->
+                <details class="trimix-accordion" id="accProdPhoto">
+                  <summary class="trimix-accordion-summary">
+                    <div class="trimix-acc-left">
+                      <strong>Foto de producto en el flyer</strong>
+                      <span class="trimix-opt-badge">Tamaño, posición y marco · Opcional</span>
+                    </div>
+                    <span class="trimix-acc-chevron">▾</span>
+                  </summary>
+                  <div class="trimix-accordion-body">
+                    <p class="muted-sub" style="margin-bottom:12px;">Ajusta el tamaño, ubicación y marco cuando montes fotos de tus productos o prendas. Verás el cambio en la vista previa al instante.</p>
+                    <div class="flyer-customizer-bar" style="margin:0;padding:0;background:transparent;border:none;">
+                      <div class="field-clean">
+                        <label for="prodImgSizeSelect">Tamaño de imagen</label>
+                        <select id="prodImgSizeSelect">
+                          <option value="compact">Compacta (acompaña textos largos)</option>
+                          <option value="medium" selected>Mediana equilibrada (recomendada)</option>
+                          <option value="large">Grande protagonista (ropa / catálogo)</option>
+                          <option value="hero">Escaparate XL (máximo foco visual)</option>
+                        </select>
+                      </div>
+                      <div class="field-clean">
+                        <label for="prodImgPosSelect">Posición en la plantilla</label>
+                        <select id="prodImgPosSelect">
+                          <option value="auto" selected>Automática (adaptada a la plantilla)</option>
+                          <option value="top_center">Arriba centrada (escaparate superior)</option>
+                          <option value="center_float">Centro flotante con sombra 3D</option>
+                          <option value="right_showcase">Derecha destacada (editorial)</option>
+                          <option value="left_showcase">Izquierda destacada</option>
+                          <option value="bottom_feature">Inferior sobre el botón CTA</option>
+                        </select>
+                      </div>
+                      <div class="field-clean">
+                        <label for="prodImgFrameSelect">Estilo de marco</label>
+                        <select id="prodImgFrameSelect">
+                          <option value="card_glass" selected>Tarjeta flotante con sombra pro</option>
+                          <option value="polaroid">Marco editorial limpio</option>
+                          <option value="clean_cutout">Sin marco (ideal PNG sin fondo)</option>
+                          <option value="circle_badge">Medallón circular con aro</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                </details>
+
+                <!-- OPCIONAL 4: FLYER ROTATIVO DIARIO (COLAPSADO POR DEFECTO) -->
+                <details class="trimix-accordion" id="accTplRotation">
+                  <summary class="trimix-accordion-summary">
+                    <div class="trimix-acc-left">
+                      <strong>Flyer Rotativo diario</strong>
+                      <span class="trimix-opt-badge" id="tplRotPillBadge">Opcional</span>
+                    </div>
+                    <span class="trimix-acc-chevron">▾</span>
+                  </summary>
+                  <div class="trimix-accordion-body">
+                    <div class="rotation-bar" id="tplRotationBar" style="margin-bottom:0;">
+                      <label class="rotation-switch">
+                        <input type="checkbox" id="chkTemplateRotation" />
+                        <span class="rotation-slider"></span>
+                        <span class="rotation-text">
+                          <strong>Cambiar de plantilla automáticamente cada día</strong>
+                          <small id="tplRotationSummary">Desactivado · Se usa siempre la plantilla fija elegida.</small>
+                        </span>
+                      </label>
+                      <div class="rotation-actions" id="tplRotationControls" style="display:none;">
+                        <button type="button" id="btnRotSelectVisible" class="btn-subtle btn-sm">Incluir categoría</button>
+                        <button type="button" id="btnRotSelectAll" class="btn-subtle btn-sm">Todas</button>
+                        <button type="button" id="btnRotClear" class="text-btn">Limpiar</button>
+                      </div>
+                    </div>
+                  </div>
+                </details>
+
+                <!-- OPCIONAL 5: SUBIR A MIS PLANTILLAS (COLAPSADO POR DEFECTO) -->
+                <details class="trimix-accordion" id="accCustomTpl">
+                  <summary class="trimix-accordion-summary">
+                    <div class="trimix-acc-left">
+                      <strong>Subir tu propia plantilla a Mis Plantillas</strong>
+                      <span class="trimix-opt-badge">Conversión 1-a-1 · Opcional</span>
+                    </div>
+                    <span class="trimix-acc-chevron">▾</span>
+                  </summary>
+                  <div class="trimix-accordion-body">
+                    <p class="muted-sub" style="margin-bottom:12px;">Trimix analiza tu diseño de referencia y lo convierte en una plantilla 1-a-1 editable exclusiva para esta página.</p>
+                    <div class="upload-strip">
+                      <div class="field-clean">
+                        <label for="customTplName">Nombre de tu plantilla</label>
+                        <input id="customTplName" type="text" placeholder="Ej: Mi Flyer Principal" />
+                      </div>
+                      <div class="field-clean">
+                        <label for="customTplFile">Imagen de referencia (PNG, JPG o WEBP)</label>
+                        <input id="customTplFile" type="file" accept="image/png,image/jpeg,image/webp" />
+                      </div>
+                      <button type="button" id="btnCreateCustomTpl" class="btn-primary btn-sm" style="align-self:end;height:40px;">Convertir y guardar</button>
+                    </div>
+                    <p id="customTplMsg" class="feedback-line"></p>
+                  </div>
+                </details>
               </div>
             </div>
-
-            <div class="flyer-text-sizes-bar" id="flyerTextSizesBar">
-              <div class="flyer-text-sizes-head">
-                <div>
-                  <strong>Tamaños por tipo de texto (acorde a la plantilla elegida)</strong>
-                  <span class="muted-sub">Ajusta cada bloque de texto por separado sin que se corte ninguna frase.</span>
-                </div>
-                <button type="button" id="btnResetTextSizes" class="text-btn">Restablecer a 100%</button>
-              </div>
-              <div class="flyer-text-sizes-grid">
-                <div class="field-clean">
-                  <label for="flyerSizeTitle">Titular principal: <strong id="flyerSizeTitleVal">100%</strong></label>
-                  <input id="flyerSizeTitle" type="range" min="70" max="160" step="5" value="100" />
-                </div>
-                <div class="field-clean">
-                  <label for="flyerSizeAccent">Subtítulo / Precio: <strong id="flyerSizeAccentVal">100%</strong></label>
-                  <input id="flyerSizeAccent" type="range" min="70" max="160" step="5" value="100" />
-                </div>
-                <div class="field-clean">
-                  <label for="flyerSizeDetail">Descripción / Cuerpo: <strong id="flyerSizeDetailVal">100%</strong></label>
-                  <input id="flyerSizeDetail" type="range" min="70" max="160" step="5" value="100" />
-                </div>
-                <div class="field-clean">
-                  <label for="flyerSizePoints">Puntos destacados: <strong id="flyerSizePointsVal">100%</strong></label>
-                  <input id="flyerSizePoints" type="range" min="70" max="160" step="5" value="100" />
-                </div>
-                <div class="field-clean">
-                  <label for="flyerSizeCta">Botón CTA / Pie: <strong id="flyerSizeCtaVal">100%</strong></label>
-                  <input id="flyerSizeCta" type="range" min="70" max="160" step="5" value="100" />
-                </div>
-              </div>
-            </div>
-
-            <!-- VARIACIÓN PROFESIONAL DE PALETAS DE COLOR (ORIGINAL VS RANDOM · CADA PIEZA O DIARIA) -->
-            <div class="flyer-text-sizes-bar" id="colorVariationPanel">
-              <div class="flyer-text-sizes-head">
-                <div>
-                  <strong>Paleta de color de tus flyers y Video Reel</strong>
-                  <span class="muted-sub">Elige entre los colores originales de la plantilla o paletas aleatorias profesionales que adaptan degradados, luces y acentos al diseño (sin alterar tu logo ni tus fotos).</span>
-                </div>
-                <span id="colorVariationBadge" class="badge">Original</span>
-              </div>
-              <div class="form-row-2">
-                <div class="field-clean">
-                  <label for="colorVariationModeSelect">Modo de color</label>
-                  <select id="colorVariationModeSelect">
-                    <option value="original" selected>Colores originales de la plantilla</option>
-                    <option value="random">Paletas de color aleatorias (profesionales)</option>
-                  </select>
-                </div>
-                <div class="field-clean" id="colorVariationFreqWrap" style="display:none;">
-                  <label for="colorVariationFreqSelect">Frecuencia de cambio de paleta</label>
-                  <select id="colorVariationFreqSelect">
-                    <option value="per_piece" selected>Diferente paleta en cada Historia, Post y Reel del día</option>
-                    <option value="daily">Cambiar 1 vez al día (todo el día misma paleta, mañana cambia)</option>
-                  </select>
-                </div>
-              </div>
-              <div id="colorVariationExtraWrap" style="display:none;margin-top:10px;">
-                <label class="reel-toggle-inline">
-                  <input type="checkbox" id="chkColorApplyReel" checked />
-                  <span>Adaptar también la paleta del Video Reel</span>
-                </label>
-              </div>
-            </div>
-
-            <!-- TAMAÑO Y POSICIÓN PREDETERMINADA PARA FOTOS DE PRODUCTOS EN EL FLYER -->
-            <div class="flyer-text-sizes-bar" id="productImageDefaultsPanel">
-              <div class="flyer-text-sizes-head">
-                <div>
-                  <strong>Foto de producto en tus flyers (tamaño y posición predeterminados)</strong>
-                  <span class="muted-sub">Aplica cuando subes fotos a tu producto del día o a tus prendas/catálogo (1 a 20 productos en Paso 3). También puedes ajustarlo individualmente por cada producto.</span>
-                </div>
-              </div>
-              <div class="flyer-customizer-bar" style="margin-top:0;padding:0;background:transparent;border:none;">
-                <div class="field-clean">
-                  <label for="prodImgSizeSelect">Tamaño de imagen</label>
-                  <select id="prodImgSizeSelect">
-                    <option value="compact">Compacta (acompaña textos largos)</option>
-                    <option value="medium" selected>Mediana equilibrada (recomendada)</option>
-                    <option value="large">Grande protagonista (ideal ropa / catálogo)</option>
-                    <option value="hero">Escaparate XL (máximo foco visual)</option>
-                  </select>
-                </div>
-                <div class="field-clean">
-                  <label for="prodImgPosSelect">Posición en la plantilla</label>
-                  <select id="prodImgPosSelect">
-                    <option value="auto" selected>Automática (adaptada a la plantilla)</option>
-                    <option value="top_center">Arriba centrada (escaparate superior)</option>
-                    <option value="center_float">Centro flotante con sombra 3D</option>
-                    <option value="right_showcase">Derecha destacada (editorial)</option>
-                    <option value="left_showcase">Izquierda destacada</option>
-                    <option value="bottom_feature">Inferior sobre el botón CTA</option>
-                  </select>
-                </div>
-                <div class="field-clean">
-                  <label for="prodImgFrameSelect">Estilo de presentación</label>
-                  <select id="prodImgFrameSelect">
-                    <option value="card_glass" selected>Tarjeta flotante con sombra pro</option>
-                    <option value="polaroid">Marco editorial limpio</option>
-                    <option value="clean_cutout">Sin marco (ideal PNG sin fondo)</option>
-                    <option value="circle_badge">Medallón circular con aro</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <!-- OPCIONAL: SUBIR IMAGEN PROPIA A MIS PLANTILLAS (CONVERSIÓN 1-A-1 CON CONTADOR) -->
-            <details class="minimal-details">
-              <summary>¿Quieres subir tu propia plantilla a Mis Plantillas? (Conversión 1-a-1 editable)</summary>
-              <p class="muted-sub" style="margin-top:10px;">Al subir tu diseño de referencia, Trimix analiza su paleta exacta, composición y jerarquía para convertirlo en una plantilla 1-a-1 completamente moldeable al contenido de esta página.</p>
-              <div class="upload-strip" style="margin-top:14px;">
-                <div class="field-clean">
-                  <label for="customTplName">Nombre de tu plantilla</label>
-                  <input id="customTplName" type="text" placeholder="Ej: Mi Flyer Principal" />
-                </div>
-                <div class="field-clean">
-                  <label for="customTplFile">Imagen de referencia (PNG, JPG o WEBP)</label>
-                  <input id="customTplFile" type="file" accept="image/png,image/jpeg,image/webp" />
-                </div>
-                <button type="button" id="btnCreateCustomTpl" class="btn-primary btn-sm" style="align-self:end;height:40px;">Convertir y guardar</button>
-              </div>
-              <p id="customTplMsg" class="feedback-line"></p>
-            </details>
 
             <hr class="hairline" />
 
-            <!-- PERSONALIZACIÓN INDEPENDIENTE DEL VIDEO REEL (ESTILO + PROMPT LIBRE) -->
+            <!-- PERSONALIZACIÓN INDEPENDIENTE DEL VIDEO REEL -->
             <div class="section-block reel-studio-section">
               <div class="block-header">
                 <div>
-                  <h3>Estilo y personalización del Video Reel</h3>
-                  <p class="muted-sub">Puedes elegir un estilo fijo distinto a tu flyer o activar el modo <strong>Reel Rotativo</strong> para alternar entre los estilos que elijas cada día.</p>
+                  <h3>Estilo del Video Reel</h3>
+                  <p class="muted-sub">Elige el estilo visual de tu Reel. Las paletas de color aleatorias, degradado/color fijo y ajustes avanzados están abajo listos para desplegar si los necesitas.</p>
                 </div>
                 <span id="reelStyleActiveBadge" class="badge ok">Sincronizado con tus Flyers</span>
-              </div>
-
-              <!-- MODO REEL ROTATIVO DIARIO (POR PÁGINA) -->
-              <div class="rotation-bar" id="reelRotationBar" style="margin-bottom:14px;">
-                <label class="rotation-switch">
-                  <input type="checkbox" id="chkReelRotation" />
-                  <span class="rotation-slider"></span>
-                  <span class="rotation-text">
-                    <strong>Reel Rotativo diario</strong>
-                    <small id="reelRotationSummary">Desactivado · Se usa siempre el estilo de Reel activo.</small>
-                  </span>
-                </label>
-                <div class="rotation-actions" id="reelRotationControls" style="display:none;">
-                  <button type="button" id="btnReelRotAll" class="btn-subtle btn-sm">Todos los estilos</button>
-                  <button type="button" id="btnReelRotClear" class="text-btn">Limpiar</button>
-                </div>
               </div>
 
               <div class="field-clean" style="margin-bottom:14px;">
@@ -847,59 +913,123 @@
 
               <div id="reelStylesGrid" class="reel-styles-grid"></div>
 
-              <div class="field-clean" style="margin-top:18px;">
-                <label for="reelCustomPrompt">Indicaciones personalizadas para tu Video Reel <span class="badge ok" style="margin-left:6px;">Prioridad #1 sobre el estilo</span></label>
-                <textarea id="reelCustomPrompt" rows="3" placeholder="Ej: Historia animada 3D que abra puertas hacia la solución, explicando cómo pedir online sin pagar por adelantado y con entrega en menos de 2 minutos..."></textarea>
-                <div class="reel-prompt-chips">
-                  <button type="button" class="quick-prod-chip" data-reel-preset="Historia emotiva en animación 3D donde se abren nuevas puertas hacia una solución rápida, confiable y sin cobros por adelantado.">Historia 3D inspiradora</button>
-                  <button type="button" class="quick-prod-chip" data-reel-preset="Explica en 3 pasos simples cómo solicitar el servicio desde el celular sin filas ni demoras.">Explicación en 3 pasos</button>
-                  <button type="button" class="quick-prod-chip" data-reel-preset="Muestra el problema común de esperar horas por una respuesta y cómo nuestra solución entrega todo rápido y sin pago adelantado.">Problema → Solución</button>
-                  <button type="button" class="quick-prod-chip" data-reel-preset="Video dinámico de alto impacto destacando el precio, beneficios principales y llamado a pedir hoy mismo.">Oferta alto impacto</button>
+              <!-- OPCIONAL REEL 1: PALETAS DE COLOR DEL VIDEO REEL (48 PALETAS · DEGRADADO O FIJO · COLAPSADO) -->
+              <details class="trimix-accordion" id="accReelColors" style="margin-top:16px;">
+                <summary class="trimix-accordion-summary">
+                  <div class="trimix-acc-left">
+                    <strong>Paletas de color para el Video Reel (48 paletas Pro)</strong>
+                    <span id="reelColorBadge" class="badge">Original · Degradado</span>
+                  </div>
+                  <span class="trimix-acc-chevron">▾</span>
+                </summary>
+                <div class="trimix-accordion-body">
+                  <p class="muted-sub" style="margin-bottom:12px;">Aplica al Video Reel las mismas paletas aleatorias profesionales (48 combinaciones) en <strong>degradado</strong> o en <strong>color fijo</strong> uniforme.</p>
+                  <div class="form-row-2">
+                    <div class="field-clean">
+                      <label for="reelColorModeSelect">Modo de color del Reel</label>
+                      <select id="reelColorModeSelect">
+                        <option value="original" selected>Colores propios del estilo de Reel</option>
+                        <option value="random">Paletas de color aleatorias (48 paletas Pro)</option>
+                      </select>
+                    </div>
+                    <div class="field-clean">
+                      <label for="reelColorFillSelect">Acabado de fondo del Reel</label>
+                      <select id="reelColorFillSelect">
+                        <option value="gradient" selected>Degradado profesional (1 o más colores)</option>
+                        <option value="solid">Color fijo uniforme (fondo sólido)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="field-clean" id="reelColorFreqWrap" style="display:none;margin-top:12px;">
+                    <label for="reelColorFreqSelect">Frecuencia de cambio en el Reel</label>
+                    <select id="reelColorFreqSelect">
+                      <option value="per_piece" selected>Paleta nueva distinta en cada Reel generado</option>
+                      <option value="daily">Cambiar 1 vez al día (mismo color hoy, cambia mañana)</option>
+                    </select>
+                  </div>
                 </div>
-              </div>
+              </details>
 
-              <div class="reel-options-row">
-                <div class="field-clean">
-                  <label for="reelDurationSelect">Duración exacta del video</label>
-                  <select id="reelDurationSelect">
-                    <option value="8">8 segundos (impacto rápido)</option>
-                    <option value="10">10 segundos (ágil)</option>
-                    <option value="12" selected>12 segundos (estándar Reels)</option>
-                    <option value="15">15 segundos (detallado)</option>
-                    <option value="20">20 segundos (storytelling)</option>
-                    <option value="30">30 segundos (explicación completa)</option>
-                  </select>
-                </div>
-                <div class="field-clean">
-                  <label for="reelPaceSelect">Ritmo visual</label>
-                  <select id="reelPaceSelect">
-                    <option value="energetic">Energético (rápido)</option>
-                    <option value="balanced" selected>Equilibrado (estándar)</option>
-                    <option value="cinematic">Cinematográfico (pausado)</option>
-                  </select>
-                </div>
-                <div class="field-clean">
-                  <label for="reelAudioSelect">Estilo de música del Reel</label>
-                  <select id="reelAudioSelect">
-                    <option value="upbeat_pop" selected>Pop Energético / Comercial (122 BPM)</option>
-                    <option value="electronic_trap">Electrónica / Trap Viral (128 BPM)</option>
-                    <option value="cinematic_epic">Cinematográfico / Épico (92 BPM)</option>
-                    <option value="lofi_chill">Lo-Fi / Chill Elegante (84 BPM)</option>
-                    <option value="corporate_clean">Corporativo / Tech Limpio (112 BPM)</option>
-                    <option value="latin_urban">Urbano / Ritmo Latino (98 BPM)</option>
-                    <option value="silent">Sin música (solo visual y subtítulos)</option>
-                  </select>
-                </div>
-                <label class="reel-toggle-inline">
-                  <input type="checkbox" id="chkReelCaptions" checked />
-                  <span>Subtítulos cinéticos palabra por palabra</span>
-                </label>
-              </div>
+              <!-- OPCIONAL REEL 2: ROTATIVO, PROMPT LIBRE, DURACIÓN, RITMO Y MÚSICA (COLAPSADO POR DEFECTO) -->
+              <details class="trimix-accordion" id="accReelAdvanced" style="margin-top:12px;">
+                <summary class="trimix-accordion-summary">
+                  <div class="trimix-acc-left">
+                    <strong>Ajustes avanzados del Video Reel</strong>
+                    <span class="trimix-opt-badge">Rotativo · Prompt · Duración · Música · Opcional</span>
+                  </div>
+                  <span class="trimix-acc-chevron">▾</span>
+                </summary>
+                <div class="trimix-accordion-body">
+                  <div class="rotation-bar" id="reelRotationBar" style="margin-bottom:14px;">
+                    <label class="rotation-switch">
+                      <input type="checkbox" id="chkReelRotation" />
+                      <span class="rotation-slider"></span>
+                      <span class="rotation-text">
+                        <strong>Reel Rotativo diario</strong>
+                        <small id="reelRotationSummary">Desactivado · Se usa siempre el estilo de Reel activo.</small>
+                      </span>
+                    </label>
+                    <div class="rotation-actions" id="reelRotationControls" style="display:none;">
+                      <button type="button" id="btnReelRotAll" class="btn-subtle btn-sm">Todos los estilos</button>
+                      <button type="button" id="btnReelRotClear" class="text-btn">Limpiar</button>
+                    </div>
+                  </div>
 
-              <div class="inline-actions" style="margin-top:14px;">
-                <button type="button" id="btnSaveReelConfig" class="btn-dark btn-sm">Guardar estilo de Reel</button>
-                <span id="reelConfigMsg" class="feedback-line" style="margin-top:0;"></span>
-              </div>
+                  <div class="field-clean">
+                    <label for="reelCustomPrompt">Indicaciones personalizadas para tu Video Reel <span class="badge ok" style="margin-left:6px;">Prioridad #1 sobre el estilo</span></label>
+                    <textarea id="reelCustomPrompt" rows="3" placeholder="Ej: Historia animada 3D explicando en 3 pasos cómo solicitar tu producto hoy..."></textarea>
+                    <div class="reel-prompt-chips">
+                      <button type="button" class="quick-prod-chip" data-reel-preset="Historia emotiva en animación 3D donde se abren nuevas puertas hacia una solución rápida y confiable.">Historia 3D inspiradora</button>
+                      <button type="button" class="quick-prod-chip" data-reel-preset="Explica en 3 pasos simples cómo solicitar el servicio desde el celular sin filas ni demoras.">Explicación en 3 pasos</button>
+                      <button type="button" class="quick-prod-chip" data-reel-preset="Muestra el problema común de esperar horas por una respuesta y cómo nuestra solución entrega todo rápido.">Problema → Solución</button>
+                      <button type="button" class="quick-prod-chip" data-reel-preset="Video dinámico de alto impacto destacando el precio, beneficios principales y llamado a pedir hoy mismo.">Oferta alto impacto</button>
+                    </div>
+                  </div>
+
+                  <div class="reel-options-row">
+                    <div class="field-clean">
+                      <label for="reelDurationSelect">Duración exacta del video</label>
+                      <select id="reelDurationSelect">
+                        <option value="8">8 segundos (impacto rápido)</option>
+                        <option value="10">10 segundos (ágil)</option>
+                        <option value="12" selected>12 segundos (estándar Reels)</option>
+                        <option value="15">15 segundos (detallado)</option>
+                        <option value="20">20 segundos (storytelling)</option>
+                        <option value="30">30 segundos (explicación completa)</option>
+                      </select>
+                    </div>
+                    <div class="field-clean">
+                      <label for="reelPaceSelect">Ritmo visual</label>
+                      <select id="reelPaceSelect">
+                        <option value="energetic">Energético (rápido)</option>
+                        <option value="balanced" selected>Equilibrado (estándar)</option>
+                        <option value="cinematic">Cinematográfico (pausado)</option>
+                      </select>
+                    </div>
+                    <div class="field-clean">
+                      <label for="reelAudioSelect">Estilo de música del Reel</label>
+                      <select id="reelAudioSelect">
+                        <option value="upbeat_pop" selected>Pop Energético / Comercial (122 BPM)</option>
+                        <option value="electronic_trap">Electrónica / Trap Viral (128 BPM)</option>
+                        <option value="cinematic_epic">Cinematográfico / Épico (92 BPM)</option>
+                        <option value="lofi_chill">Lo-Fi / Chill Elegante (84 BPM)</option>
+                        <option value="corporate_clean">Corporativo / Tech Limpio (112 BPM)</option>
+                        <option value="latin_urban">Urbano / Ritmo Latino (98 BPM)</option>
+                        <option value="silent">Sin música (solo visual y subtítulos)</option>
+                      </select>
+                    </div>
+                    <label class="reel-toggle-inline">
+                      <input type="checkbox" id="chkReelCaptions" checked />
+                      <span>Subtítulos cinéticos palabra por palabra</span>
+                    </label>
+                  </div>
+
+                  <div class="inline-actions" style="margin-top:14px;">
+                    <button type="button" id="btnSaveReelConfig" class="btn-dark btn-sm">Guardar ajustes de Reel</button>
+                    <span id="reelConfigMsg" class="feedback-line" style="margin-top:0;"></span>
+                  </div>
+                </div>
+              </details>
             </div>
 
             <footer class="step-footer">
@@ -1099,8 +1229,23 @@
 
               <div class="final-launch-grid">
                 <div class="field-clean">
-                  <label for="schedTime">Hora diaria de publicación (Chile)</label>
-                  <input id="schedTime" type="time" value="11:00" />
+                  <label for="schedTime">Hora diaria de publicación (5:00 AM a 18:00 PM · Chile)</label>
+                  <select id="schedTime">
+                    <option value="05:00">05:00 AM</option>
+                    <option value="06:00">06:00 AM</option>
+                    <option value="07:00">07:00 AM</option>
+                    <option value="08:00">08:00 AM</option>
+                    <option value="09:00">09:00 AM</option>
+                    <option value="10:00">10:00 AM</option>
+                    <option value="11:00" selected>11:00 AM</option>
+                    <option value="12:00">12:00 PM</option>
+                    <option value="13:00">13:00 (1:00 PM)</option>
+                    <option value="14:00">14:00 (2:00 PM)</option>
+                    <option value="15:00">15:00 (3:00 PM)</option>
+                    <option value="16:00">16:00 (4:00 PM)</option>
+                    <option value="17:00">17:00 (5:00 PM)</option>
+                    <option value="18:00">18:00 (6:00 PM)</option>
+                  </select>
                 </div>
                 <input id="schedEnabled" type="hidden" value="false" />
                 <div class="inline-actions" style="align-self:end;">

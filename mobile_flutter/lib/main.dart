@@ -110,6 +110,7 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
 
   int _tabIndex = 0; // 0=Conectar, 1=Negocio, 2=Temas, 3=Diseño, 4=Publicar, 5=Planes
   bool _loading = true;
+  bool _showSplash = true;
   String _loadError = '';
 
   bool _isGuest = true;
@@ -149,6 +150,7 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
     super.initState();
     if (widget.offlineTestMode) {
       _loading = false;
+      _showSplash = false;
       _brands = [
         {
           'id': 'demo-page',
@@ -324,7 +326,9 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
       'Planes',
     ][_tabIndex.clamp(0, 5)];
 
-    return Scaffold(
+    return Stack(
+      children: [
+        Scaffold(
       key: _scaffoldKey,
       appBar: AppBar(
         centerTitle: false,
@@ -484,19 +488,9 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
 
       body: _loading
           ? const Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TrimixBrandEmblem(size: 64),
-                  SizedBox(height: 18),
-                  SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2.4, color: TrimixColors.pink),
-                  ),
-                  SizedBox(height: 12),
-                  Text('Cargando tu estudio Trimix...', style: TextStyle(color: TrimixColors.muted)),
-                ],
+              child: TrimixPulseLoader(
+                label: 'Preparando tu estudio Trimix...',
+                size: 62,
               ),
             )
           : _loadError.isNotEmpty && _brands.isEmpty
@@ -611,6 +605,16 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
           ),
         ],
       ),
+    ),
+        if (_showSplash)
+          Positioned.fill(
+            child: TrimixLaunchSplash(
+              onFinished: () {
+                if (mounted) setState(() => _showSplash = false);
+              },
+            ),
+          ),
+      ],
     );
   }
 

@@ -15,6 +15,24 @@ const { sanitizeColorVariationConfig } = require('../creative/colorPaletteEngine
 const STATE_FILE = path.join(DATA_DIR, 'trimix-state.json');
 const BATCHES_DIR = path.join(DATA_DIR, 'batches');
 
+const ALLOWED_SCHEDULE_HOURS = [
+  '05:00', '06:00', '07:00', '08:00', '09:00', '10:00', '11:00',
+  '12:00', '13:00', '14:00', '15:00', '16:00', '17:00', '18:00'
+];
+
+function sanitizeScheduleTime(raw) {
+  const s = String(raw || '').trim();
+  const m = s.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return '11:00';
+  let hh = Number(m[1]);
+  let mm = Number(m[2]);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm)) return '11:00';
+  if (hh < 5) { hh = 5; mm = 0; }
+  if (hh > 18 || (hh === 18 && mm > 0)) { hh = 18; mm = 0; }
+  mm = Math.max(0, Math.min(59, mm));
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
 function defaultBrands(ownerId = 'guest') {
   return [
     {
@@ -37,15 +55,21 @@ function defaultBrands(ownerId = 'guest') {
         logoScale: 1.0,
         fontScale: 1.0,
         textSizes: {
+          brand: 1.0,
+          tag: 1.0,
           title: 1.0,
           accent: 1.0,
+          price: 1.0,
           detail: 1.0,
           points: 1.0,
-          cta: 1.0
+          bubble: 1.0,
+          cta: 1.0,
+          footer: 1.0
         },
         colorVariation: {
           mode: 'original',
           frequency: 'per_piece',
+          fillMode: 'gradient',
           applyToReel: true
         },
         productImageConfig: {
@@ -74,12 +98,18 @@ function defaultBrands(ownerId = 'guest') {
       reelConfig: {
         style: 'flyer_sync',
         pace: 'balanced',
-        audioMode: 'music_sfx',
+        audioMode: 'upbeat_pop',
         prompt: '',
         showCaptions: true,
         rotation: {
           enabled: false,
           styles: []
+        },
+        colorVariation: {
+          mode: 'original',
+          frequency: 'per_piece',
+          fillMode: 'gradient',
+          applyToReel: true
         }
       },
       products: [],
@@ -228,18 +258,23 @@ function sanitizeFlyerStyleConfig(raw = {}) {
   const rawLogoScale = Number(src.logoScale);
   const logoScale = Number.isFinite(rawLogoScale) ? Math.max(0.6, Math.min(1.8, Math.round(rawLogoScale * 100) / 100)) : 1.0;
   const rawFontScale = Number(src.fontScale);
-  const fontScale = Number.isFinite(rawFontScale) ? Math.max(0.75, Math.min(1.45, Math.round(rawFontScale * 100) / 100)) : 1.0;
+  const fontScale = Number.isFinite(rawFontScale) ? Math.max(0.65, Math.min(1.65, Math.round(rawFontScale * 100) / 100)) : 1.0;
   const clampTxt = (v) => {
     const n = Number(v);
-    return Number.isFinite(n) ? Math.max(0.70, Math.min(1.60, Math.round(n * 100) / 100)) : 1.0;
+    return Number.isFinite(n) ? Math.max(0.55, Math.min(1.85, Math.round(n * 100) / 100)) : 1.0;
   };
   const ts = (src.textSizes && typeof src.textSizes === 'object') ? src.textSizes : {};
   const textSizes = {
+    brand: clampTxt(ts.brand),
+    tag: clampTxt(ts.tag),
     title: clampTxt(ts.title),
     accent: clampTxt(ts.accent),
+    price: clampTxt(ts.price),
     detail: clampTxt(ts.detail),
     points: clampTxt(ts.points),
-    cta: clampTxt(ts.cta)
+    bubble: clampTxt(ts.bubble),
+    cta: clampTxt(ts.cta),
+    footer: clampTxt(ts.footer)
   };
   const colorVariation = sanitizeColorVariationConfig(src.colorVariation);
   const productImageConfig = sanitizeProductImageConfig(src.productImageConfig);
@@ -407,11 +442,16 @@ function upsertBrand(payload, ownerId = 'guest') {
       ...(payload.reelConfig || {}),
       rotation: payload.reelConfig?.rotation !== undefined
         ? payload.reelConfig.rotation
-        : prev.reelConfig?.rotation
+        : prev.reelConfig?.rotation,
+      colorVariation: {
+        ...(prev.reelConfig?.colorVariation || {}),
+        ...(payload.reelConfig?.colorVariation || {})
+      }
     }),
     schedule: {
       ...(prev.schedule || {}),
-      ...(payload.schedule || {})
+      ...(payload.schedule || {}),
+      time: sanitizeScheduleTime(payload.schedule?.time || prev.schedule?.time || '11:00')
     },
     topics: Array.isArray(payload.topics) && payload.topics.length ? payload.topics : prev.topics
   });
@@ -865,6 +905,8 @@ function startConnectionTestJob({ brandId, ownerId = 'guest', platforms = ['inst
 
 module.exports = {
   BATCHES_DIR,
+  ALLOWED_SCHEDULE_HOURS,
+  sanitizeScheduleTime,
   listBrands,
   getBrand,
   upsertBrand,

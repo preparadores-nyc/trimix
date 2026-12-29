@@ -2883,3 +2883,400 @@ input:focus, select:focus, textarea:focus {
   background: #ffffff;
   color: var(--ink);
 }
+
+/* ========================================================================= */
+/* TRIMIX v3.7 — ANIMACIÓN DE APERTURA ATREVIDA, ESTUDIO EN VIVO Y ACORDEÓN  */
+/* ========================================================================= */
+.trimix-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 30% 20%, #2b0930 0%, #0d0b18 52%, #07070f 100%);
+  overflow: hidden;
+  transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.45s;
+}
+.trimix-splash.done {
+  opacity: 0;
+  transform: scale(1.06);
+  visibility: hidden;
+  pointer-events: none;
+}
+.trimix-splash-aurora {
+  position: absolute;
+  width: 680px;
+  height: 680px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, #ec4899, #8b5cf6, #06b6d4, #f97316, #ec4899);
+  filter: blur(110px);
+  opacity: 0.32;
+  animation: trimixSpinSlow 6s linear infinite;
+}
+.trimix-splash-ring {
+  position: absolute;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  border: 2px solid rgba(236, 72, 153, 0.45);
+  box-shadow: 0 0 60px rgba(236, 72, 153, 0.35), inset 0 0 40px rgba(139, 92, 246, 0.25);
+  animation: trimixRingPulse 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.trimix-splash-core {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.trimix-splash-logo-wrap {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  border-radius: 26px;
+  background: linear-gradient(145deg, rgba(255,255,255,0.16), rgba(255,255,255,0.04));
+  border: 1.5px solid rgba(255,255,255,0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 24px 64px rgba(236, 72, 153, 0.45), 0 0 0 1px rgba(139, 92, 246, 0.35);
+  overflow: hidden;
+  animation: trimixPopBounce 0.65s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.trimix-splash-logo {
+  width: 60px;
+  height: 60px;
+  object-fit: contain;
+}
+.trimix-splash-sweep {
+  position: absolute;
+  inset: -30%;
+  background: linear-gradient(120deg, transparent 30%, rgba(255,255,255,0.55) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: trimixSweep 0.9s ease 0.22s forwards;
+}
+.trimix-splash-wordmark {
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  color: #ffffff;
+  text-indent: 0.24em;
+  animation: trimixFadeRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.18s both;
+}
+.trimix-splash-sub {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  color: rgba(244, 114, 182, 0.92);
+  animation: trimixFadeRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.28s both;
+}
+.trimix-splash-bar {
+  width: 148px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.14);
+  overflow: hidden;
+  margin-top: 6px;
+}
+.trimix-splash-bar span {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ec4899, #8b5cf6, #06b6d4);
+  animation: trimixSplashFill 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards;
+}
+
+@keyframes trimixSpinSlow { to { transform: rotate(360deg); } }
+@keyframes trimixRingPulse {
+  0% { transform: scale(0.45); opacity: 0.9; }
+  100% { transform: scale(2.15); opacity: 0; }
+}
+@keyframes trimixPopBounce {
+  0% { transform: scale(0.45) rotate(-14deg); opacity: 0; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+@keyframes trimixSweep {
+  to { transform: translateX(130%); }
+}
+@keyframes trimixFadeRise {
+  0% { opacity: 0; transform: translateY(14px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+@keyframes trimixSplashFill {
+  to { width: 100%; }
+}
+
+/* Transición suave entre pasos */
+.page-view.active {
+  animation: trimixViewEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes trimixViewEnter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Acordeones colapsables limpios para opciones no obligatorias */
+.trimix-accordion {
+  border: 1px solid var(--hairline-strong);
+  border-radius: 16px;
+  background: #ffffff;
+  overflow: hidden;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.trimix-accordion + .trimix-accordion {
+  margin-top: 12px;
+}
+.trimix-accordion[open] {
+  border-color: rgba(236, 72, 153, 0.34);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.05);
+}
+.trimix-accordion-summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 18px;
+  cursor: pointer;
+  user-select: none;
+  background: linear-gradient(180deg, #ffffff 0%, #fcfcfd 100%);
+  transition: background 0.16s ease;
+}
+.trimix-accordion-summary::-webkit-details-marker { display: none; }
+.trimix-accordion-summary:hover { background: #faf5fa; }
+.trimix-acc-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.trimix-acc-left strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.trimix-opt-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-tint);
+  color: var(--muted);
+}
+.trimix-acc-chevron {
+  font-size: 16px;
+  color: var(--muted);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  flex-shrink: 0;
+}
+.trimix-accordion[open] .trimix-acc-chevron {
+  transform: rotate(180deg);
+  color: var(--pink);
+}
+.trimix-accordion-body {
+  padding: 4px 18px 18px;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  animation: trimixAccOpen 0.22s ease both;
+}
+@keyframes trimixAccOpen {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Estudio de Vista Previa en Tiempo Real (Paso 4 - Diseño) */
+.live-design-studio {
+  display: grid;
+  grid-template-columns: minmax(290px, 370px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+@media (max-width: 980px) {
+  .live-design-studio {
+    grid-template-columns: 1fr;
+  }
+}
+.live-preview-col {
+  position: sticky;
+  top: 78px;
+}
+@media (max-width: 980px) {
+  .live-preview-col { position: static; }
+}
+.live-preview-card {
+  background: #ffffff;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 20px;
+  padding: 16px;
+  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.06);
+}
+.live-preview-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.live-dot-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--pink-deep);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--pink);
+  box-shadow: 0 0 0 4px rgba(236, 72, 153, 0.2);
+  animation: trimixPulseDot 1.6s ease-in-out infinite;
+}
+@keyframes trimixPulseDot {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.25); opacity: 0.65; }
+}
+.live-preview-title {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+  margin-top: 2px;
+}
+.live-fmt-pills {
+  display: inline-flex;
+  background: var(--surface-tint);
+  padding: 3px;
+  border-radius: 10px;
+  gap: 2px;
+}
+.live-fmt-btn {
+  border: none;
+  background: transparent;
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.live-fmt-btn.active {
+  background: #ffffff;
+  color: var(--ink);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+.live-preview-viewport {
+  position: relative;
+  width: 100%;
+  max-width: 310px;
+  margin: 0 auto;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #0f172a;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  box-shadow: 0 18px 38px rgba(15, 23, 42, 0.16);
+  transition: aspect-ratio 0.25s ease;
+}
+.live-preview-viewport.is-story { aspect-ratio: 9 / 16; }
+.live-preview-viewport.is-feed { aspect-ratio: 1 / 1; max-width: 330px; }
+.live-preview-iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1080px;
+  height: 1920px;
+  border: none;
+  transform-origin: top left;
+  pointer-events: none;
+  background: #0f172a;
+}
+.live-preview-viewport.is-feed .live-preview-iframe {
+  height: 1080px;
+}
+.live-preview-loader {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(6px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+.live-preview-loader.visible {
+  opacity: 1;
+}
+.trimix-loader-orb {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 3px solid rgba(255,255,255,0.2);
+  border-top-color: #ec4899;
+  border-right-color: #8b5cf6;
+  animation: trimixSpinSlow 0.75s linear infinite;
+}
+.live-preview-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+/* Shimmer para cargas de tarjetas */
+.trimix-shimmer {
+  position: relative;
+  overflow: hidden;
+  background: #f1f5f9;
+}
+.trimix-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.65), transparent);
+  animation: trimixShimmerSlide 1.3s infinite;
+}
+@keyframes trimixShimmerSlide {
+  100% { transform: translateX(100%); }
+}
+
+@media (max-width: 600px) {
+  .workspace-topbar {
+    gap: 8px;
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .workspace-topbar .pill-badge,
+  #aiEnginePill {
+    display: none !important;
+  }
+  .workspace-topbar .breadcrumb {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trimix-splash { display: none !important; }
+}

@@ -33,6 +33,19 @@ class StepStyleView extends StatefulWidget {
 }
 
 class _StepStyleViewState extends State<StepStyleView> {
+  static const List<Map<String, String>> _allTextSlotsFallback = [
+    {'id': 'brand', 'label': 'Nombre de marca / Encabezado'},
+    {'id': 'tag', 'label': 'Etiqueta / Categoría superior'},
+    {'id': 'title', 'label': 'Titular principal'},
+    {'id': 'accent', 'label': 'Subtítulo / Destacado'},
+    {'id': 'price', 'label': 'Precio / Chip de oferta'},
+    {'id': 'detail', 'label': 'Descripción / Texto principal'},
+    {'id': 'points', 'label': 'Puntos destacados / Pasos'},
+    {'id': 'bubble', 'label': 'Mensajes / Comparativa / Tarjetas'},
+    {'id': 'cta', 'label': 'Botón de acción (CTA)'},
+    {'id': 'footer', 'label': 'Pie / Sitio web / Contacto'},
+  ];
+
   final _reelPromptCtrl = TextEditingController();
   final _customTplNameCtrl = TextEditingController();
 
@@ -42,17 +55,26 @@ class _StepStyleViewState extends State<StepStyleView> {
   String _logoVariant = 'auto';
   double _logoScale = 1.0;
   double _fontScale = 1.0;
-  double _sizeTitle = 1.0;
-  double _sizeAccent = 1.0;
-  double _sizeDetail = 1.0;
-  double _sizePoints = 1.0;
-  double _sizeCta = 1.0;
+  Map<String, double> _textSizes = {
+    'brand': 1.0,
+    'tag': 1.0,
+    'title': 1.0,
+    'accent': 1.0,
+    'price': 1.0,
+    'detail': 1.0,
+    'points': 1.0,
+    'bubble': 1.0,
+    'cta': 1.0,
+    'footer': 1.0,
+  };
   String _colorVarMode = 'original';
   String _colorVarFreq = 'per_piece';
+  String _colorVarFill = 'gradient';
   bool _colorApplyReel = true;
   String _prodImgSize = 'medium';
   String _prodImgPos = 'auto';
   String _prodImgFrame = 'card_glass';
+
   String _reelStyle = 'flyer_sync';
   bool _reelRotEnabled = false;
   List<String> _reelRotStyles = [];
@@ -60,6 +82,18 @@ class _StepStyleViewState extends State<StepStyleView> {
   String _reelPace = 'balanced';
   String _reelAudio = 'upbeat_pop';
   bool _reelCaptions = true;
+  String _reelColorMode = 'original';
+  String _reelColorFreq = 'per_piece';
+  String _reelColorFill = 'gradient';
+
+  // Vista previa en tiempo real dentro de la pestaña de Diseño
+  String _liveFormat = 'story';
+  int _liveSeedSalt = 0;
+  int _livePreviewRev = 1;
+  String _livePreviewUrl = '';
+  bool _livePreviewLoading = false;
+  Timer? _livePreviewDebounce;
+
   bool _busy = false;
   String _msg = '';
   String _loadedBrandId = '';
@@ -76,6 +110,8 @@ class _StepStyleViewState extends State<StepStyleView> {
     super.didUpdateWidget(oldWidget);
     if (widget.activeBrand?['id'] != _loadedBrandId) {
       _sync(widget.activeBrand);
+    } else if (_livePreviewUrl.isEmpty && widget.activeBrand != null) {
+      _scheduleLivePreviewUpdate(immediate: true);
     }
   }
 
@@ -91,22 +127,31 @@ class _StepStyleViewState extends State<StepStyleView> {
     final fsc = (b['flyerStyleConfig'] as Map<String, dynamic>?) ?? {};
     _logoVariant = (fsc['logoVariant'] ?? 'auto').toString();
     _logoScale = ((fsc['logoScale'] is num) ? (fsc['logoScale'] as num).toDouble() : 1.0).clamp(0.6, 1.8);
-    _fontScale = ((fsc['fontScale'] is num) ? (fsc['fontScale'] as num).toDouble() : 1.0).clamp(0.75, 1.45);
+    _fontScale = ((fsc['fontScale'] is num) ? (fsc['fontScale'] as num).toDouble() : 1.0).clamp(0.65, 1.65);
     final ts = (fsc['textSizes'] as Map<String, dynamic>?) ?? {};
-    double parseTs(dynamic raw) => ((raw is num) ? raw.toDouble() : 1.0).clamp(0.70, 1.60);
-    _sizeTitle = parseTs(ts['title']);
-    _sizeAccent = parseTs(ts['accent']);
-    _sizeDetail = parseTs(ts['detail']);
-    _sizePoints = parseTs(ts['points']);
-    _sizeCta = parseTs(ts['cta']);
+    double parseTs(dynamic raw) => ((raw is num) ? raw.toDouble() : 1.0).clamp(0.55, 1.85);
+    _textSizes = {
+      'brand': parseTs(ts['brand']),
+      'tag': parseTs(ts['tag']),
+      'title': parseTs(ts['title']),
+      'accent': parseTs(ts['accent']),
+      'price': parseTs(ts['price']),
+      'detail': parseTs(ts['detail']),
+      'points': parseTs(ts['points']),
+      'bubble': parseTs(ts['bubble']),
+      'cta': parseTs(ts['cta']),
+      'footer': parseTs(ts['footer']),
+    };
     final cv = (fsc['colorVariation'] as Map<String, dynamic>?) ?? {};
     _colorVarMode = (cv['mode'] == 'random') ? 'random' : 'original';
     _colorVarFreq = (cv['frequency'] == 'daily') ? 'daily' : 'per_piece';
+    _colorVarFill = (cv['fillMode'] == 'solid') ? 'solid' : 'gradient';
     _colorApplyReel = cv['applyToReel'] != false;
     final pic = (fsc['productImageConfig'] as Map<String, dynamic>?) ?? {};
     _prodImgSize = const ['compact', 'medium', 'large', 'hero'].contains((pic['size'] ?? '').toString()) ? pic['size'].toString() : 'medium';
     _prodImgPos = const ['auto', 'top_center', 'center_float', 'right_showcase', 'left_showcase', 'bottom_feature'].contains((pic['position'] ?? '').toString()) ? pic['position'].toString() : 'auto';
     _prodImgFrame = const ['card_glass', 'polaroid', 'clean_cutout', 'circle_badge'].contains((pic['frame'] ?? '').toString()) ? pic['frame'].toString() : 'card_glass';
+
     final rc = (b['reelConfig'] as Map<String, dynamic>?) ?? {};
     _reelStyle = (rc['style'] ?? 'flyer_sync').toString();
     final rrot = (rc['rotation'] as Map<String, dynamic>?) ?? {};
@@ -121,19 +166,103 @@ class _StepStyleViewState extends State<StepStyleView> {
         : (rawAudio == 'music_soft' ? 'lofi_chill' : rawAudio);
     _reelCaptions = rc['showCaptions'] != false;
     _reelPromptCtrl.text = (rc['prompt'] ?? '').toString();
+    final rcv = (rc['colorVariation'] as Map<String, dynamic>?) ?? {};
+    _reelColorMode = (rcv['mode'] == 'random') ? 'random' : 'original';
+    _reelColorFreq = (rcv['frequency'] == 'daily') ? 'daily' : 'per_piece';
+    _reelColorFill = (rcv['fillMode'] == 'solid') ? 'solid' : 'gradient';
+
+    _scheduleLivePreviewUpdate(immediate: true);
   }
 
   @override
   void dispose() {
     _tplWaitTimer?.cancel();
+    _livePreviewDebounce?.cancel();
     _reelPromptCtrl.dispose();
     _customTplNameCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _saveFlyerStyleConfig() async {
+  String get _activeTplId {
+    final raw = (widget.activeBrand?['storyTemplateId'] ?? 'glass-pink').toString();
+    return (raw.isEmpty || raw == 'ai-auto') ? 'glass-pink' : raw;
+  }
+
+  Map<String, dynamic>? get _activeTemplateObj {
+    final tid = _activeTplId;
+    for (final t in widget.templates) {
+      if (t['id']?.toString() == tid) return t;
+    }
+    return widget.templates.isNotEmpty ? widget.templates.first : null;
+  }
+
+  List<Map<String, String>> get _activeTemplateTextSlots {
+    final rawSlots = _activeTemplateObj?['textSlots'];
+    if (rawSlots is List && rawSlots.isNotEmpty) {
+      final parsed = <Map<String, String>>[];
+      for (final item in rawSlots) {
+        if (item is Map && item['id'] != null) {
+          parsed.add({
+            'id': item['id'].toString(),
+            'label': (item['label'] ?? item['id']).toString(),
+          });
+        }
+      }
+      if (parsed.isNotEmpty) return parsed;
+    }
+    return _allTextSlotsFallback;
+  }
+
+  void _scheduleLivePreviewUpdate({bool immediate = false, String? overrideTplId}) {
+    _livePreviewDebounce?.cancel();
+    final b = widget.activeBrand;
+    if (b == null || widget.templates.isEmpty) return;
+    void fire() {
+      if (!mounted) return;
+      final tplId = overrideTplId ?? _activeTplId;
+      final roundedSizes = <String, double>{};
+      _textSizes.forEach((k, v) {
+        roundedSizes[k] = double.parse(v.toStringAsFixed(2));
+      });
+      _livePreviewRev += 1;
+      final nextUrl = widget.api.buildLivePreviewImageUrl(
+        templateId: tplId,
+        brandId: (b['id'] ?? '').toString(),
+        format: _liveFormat,
+        logoVariant: _logoVariant,
+        logoScale: _logoScale,
+        fontScale: _fontScale,
+        textSizes: roundedSizes,
+        colorMode: _colorVarMode,
+        colorFreq: _colorVarFreq,
+        colorFill: _colorVarFill,
+        seedSalt: _liveSeedSalt,
+        prodImgSize: _prodImgSize,
+        prodImgPos: _prodImgPos,
+        prodImgFrame: _prodImgFrame,
+        revision: _livePreviewRev,
+      );
+      setState(() {
+        _livePreviewUrl = nextUrl;
+        _livePreviewLoading = true;
+      });
+    }
+
+    if (immediate) {
+      fire();
+    } else {
+      _livePreviewDebounce = Timer(const Duration(milliseconds: 280), fire);
+    }
+  }
+
+  Future<void> _saveFlyerStyleConfig({bool refreshPreview = true}) async {
     final b = widget.activeBrand;
     if (b == null) return;
+    if (refreshPreview) _scheduleLivePreviewUpdate();
+    final roundedSizes = <String, double>{};
+    _textSizes.forEach((k, v) {
+      roundedSizes[k] = double.parse(v.toStringAsFixed(2));
+    });
     try {
       await widget.api.saveBrand({
         'id': b['id'],
@@ -141,16 +270,11 @@ class _StepStyleViewState extends State<StepStyleView> {
           'logoVariant': _logoVariant,
           'logoScale': double.parse(_logoScale.toStringAsFixed(2)),
           'fontScale': double.parse(_fontScale.toStringAsFixed(2)),
-          'textSizes': {
-            'title': double.parse(_sizeTitle.toStringAsFixed(2)),
-            'accent': double.parse(_sizeAccent.toStringAsFixed(2)),
-            'detail': double.parse(_sizeDetail.toStringAsFixed(2)),
-            'points': double.parse(_sizePoints.toStringAsFixed(2)),
-            'cta': double.parse(_sizeCta.toStringAsFixed(2)),
-          },
+          'textSizes': roundedSizes,
           'colorVariation': {
             'mode': _colorVarMode,
             'frequency': _colorVarFreq,
+            'fillMode': _colorVarFill,
             'applyToReel': _colorApplyReel,
           },
           'productImageConfig': {
@@ -215,6 +339,7 @@ class _StepStyleViewState extends State<StepStyleView> {
       return;
     }
     setState(() => _busy = true);
+    _scheduleLivePreviewUpdate(immediate: true, overrideTplId: tplId);
     try {
       await widget.api.saveBrand({
         'id': b['id'],
@@ -297,6 +422,7 @@ class _StepStyleViewState extends State<StepStyleView> {
         _msg = '"$name" convertido 1-a-1 y guardado en Mis Plantillas.';
       });
       await widget.onRefresh();
+      _scheduleLivePreviewUpdate(immediate: true, overrideTplId: newId);
     } catch (e) {
       setState(() => _msg = e.toString());
     } finally {
@@ -331,13 +457,19 @@ class _StepStyleViewState extends State<StepStyleView> {
             'enabled': rotEnabled,
             'styles': rotStyles,
           },
+          'colorVariation': {
+            'mode': _reelColorMode,
+            'frequency': _reelColorFreq,
+            'fillMode': _reelColorFill,
+            'applyToReel': true,
+          },
         },
       });
       await widget.onRefresh();
       setState(() {
         _msg = rotEnabled
             ? 'Reel Rotativo guardado (${rotStyles.isEmpty ? widget.reelStyles.length : rotStyles.length} estilos · ${_reelDuration}s) para esta página.'
-            : 'Estilo de Video Reel (${_reelDuration}s) y música guardados para esta página.';
+            : 'Estilo y paleta de Video Reel guardados para esta página.';
       });
     } catch (e) {
       setState(() => _msg = e.toString());
@@ -346,89 +478,272 @@ class _StepStyleViewState extends State<StepStyleView> {
     }
   }
 
+  void _openFullLivePreview() {
+    if (_livePreviewUrl.isEmpty) return;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.black,
+        insetPadding: const EdgeInsets.all(14),
+        child: Stack(
+          children: [
+            InteractiveViewer(
+              minScale: 1.0,
+              maxScale: 3.5,
+              child: Center(
+                child: Image.network(_livePreviewUrl, fit: BoxFit.contain),
+              ),
+            ),
+            Positioned(
+              top: 8,
+              right: 8,
+              child: IconButton.filled(
+                style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+                onPressed: () => Navigator.pop(ctx),
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLivePreviewCard() {
+    final tplName = (_activeTemplateObj?['name'] ?? _activeTplId).toString();
+    final isStory = _liveFormat == 'story';
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: TrimixColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: TrimixColors.pink.withValues(alpha: 0.25)),
+        boxShadow: [
+          BoxShadow(
+            color: TrimixColors.pink.withValues(alpha: 0.08),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: const BoxDecoration(
+                  color: TrimixColors.pink,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'VISTA PREVIA EN TIEMPO REAL',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
+                        color: TrimixColors.pinkDeep,
+                      ),
+                    ),
+                    Text(
+                      tplName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+                    ),
+                  ],
+                ),
+              ),
+              SegmentedButton<String>(
+                showSelectedIcon: false,
+                style: SegmentedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                ),
+                segments: const [
+                  ButtonSegment(value: 'story', label: Text('9:16')),
+                  ButtonSegment(value: 'feed', label: Text('1:1')),
+                ],
+                selected: {_liveFormat},
+                onSelectionChanged: (s) {
+                  setState(() => _liveFormat = s.first);
+                  _scheduleLivePreviewUpdate(immediate: true);
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Center(
+            child: GestureDetector(
+              onTap: _openFullLivePreview,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 240),
+                curve: Curves.easeOutCubic,
+                width: isStory ? 226 : 264,
+                height: isStory ? 402 : 264,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0F172A),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: TrimixColors.border),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.14),
+                      blurRadius: 16,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (_livePreviewUrl.isNotEmpty)
+                      Image.network(
+                        _livePreviewUrl,
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true,
+                        frameBuilder: (_, child, frame, wasSync) {
+                          if (frame != null && _livePreviewLoading) {
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted && _livePreviewLoading) {
+                                setState(() => _livePreviewLoading = false);
+                              }
+                            });
+                          }
+                          return child;
+                        },
+                        errorBuilder: (_, __, ___) {
+                          if (_livePreviewLoading) {
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted && _livePreviewLoading) {
+                                setState(() => _livePreviewLoading = false);
+                              }
+                            });
+                          }
+                          return Container(
+                            color: const Color(0xFF141626),
+                            alignment: Alignment.center,
+                            child: const Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                TrimixBrandEmblem(size: 46),
+                                SizedBox(height: 8),
+                                Text(
+                                  'Vista previa en vivo',
+                                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    if (_livePreviewLoading)
+                      Container(
+                        color: Colors.black.withValues(alpha: 0.36),
+                        alignment: Alignment.center,
+                        child: const TrimixPulseLoader(label: '', size: 42),
+                      ),
+                    Positioned(
+                      bottom: 8,
+                      right: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.68),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(CupertinoIcons.zoom_in, size: 12, color: Colors.white),
+                            SizedBox(width: 4),
+                            Text('Ampliar', style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w500)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              if (_colorVarMode == 'random')
+                FilledButton.tonalIcon(
+                  onPressed: () {
+                    setState(() => _liveSeedSalt += 1);
+                    _scheduleLivePreviewUpdate(immediate: true);
+                  },
+                  icon: const Icon(CupertinoIcons.sparkles, size: 15),
+                  label: const Text('Otra paleta', style: TextStyle(fontSize: 12)),
+                )
+              else
+                const Expanded(
+                  child: Text(
+                    'Despliega abajo cualquier opción para ver cambios al instante.',
+                    style: TextStyle(fontSize: 11.5, color: TrimixColors.muted),
+                  ),
+                ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () {
+                  final b = widget.activeBrand;
+                  final url = widget.api.buildTemplatePreviewUrl(_activeTplId, (b?['id'] ?? '').toString(), format: _liveFormat);
+                  launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                },
+                icon: const Icon(CupertinoIcons.arrow_up_right_square, size: 14),
+                label: const Text('Web', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final b = widget.activeBrand;
-    final activeTplId = (b?['storyTemplateId'] ?? 'glass-pink').toString();
+    final activeTplId = _activeTplId;
     final filtered = _activeCat == 'all'
         ? widget.templates
         : widget.templates.where((t) => t['category'] == _activeCat).toList();
-
     final tabs = [
       {'id': 'all', 'name': 'Todas', 'count': widget.templates.length},
       ...widget.templateCategories,
     ];
+    final slots = _activeTemplateTextSlots;
+    final flyerFillLabel = _colorVarFill == 'solid' ? 'Color fijo' : 'Degradado';
+    final flyerColorBadge = _colorVarMode == 'random'
+        ? '48 paletas (${_colorVarFreq == 'daily' ? '1/día' : 'c/pieza'}) · $flyerFillLabel'
+        : 'Original · $flyerFillLabel';
+    final reelFillLabel = _reelColorFill == 'solid' ? 'Color fijo' : 'Degradado';
+    final reelColorBadge = _reelColorMode == 'random'
+        ? '48 paletas (${_reelColorFreq == 'daily' ? '1/día' : 'c/Reel'}) · $reelFillLabel'
+        : 'Original · $reelFillLabel';
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 36),
       children: [
         const TrimixSectionHeader(
           kicker: 'Paso 4 de 5',
-          title: 'Plantilla y estilo de Reel',
-          subtitle: 'Elige una plantilla fija o activa Flyer Rotativo y Reel Rotativo para cambiar automáticamente cada día.',
+          title: 'Diseña tu flyer y Video Reel',
+          subtitle: 'Elige tu plantilla y mira los ajustes en vivo. Las opciones avanzadas permanecen minimizadas hasta que quieras abrirlas.',
         ),
-
-        // Modo Flyer Rotativo diario (por página)
-        Material(
-          color: _tplRotEnabled ? TrimixColors.pink.withValues(alpha: 0.08) : TrimixColors.tint,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(
-              color: _tplRotEnabled ? TrimixColors.pink.withValues(alpha: 0.35) : TrimixColors.border,
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  activeTrackColor: TrimixColors.pink,
-                  title: const Text('Flyer Rotativo diario', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-                  subtitle: Text(
-                    _tplRotEnabled
-                        ? (_tplRotIds.isEmpty
-                            ? 'Rotando entre las ${widget.templates.length} plantillas. Toca abajo para elegir cuáles.'
-                            : 'Rotando 1 distinta cada día entre ${_tplRotIds.length} elegidas.')
-                        : 'Actívalo para usar una plantilla distinta cada día.',
-                    style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted),
-                  ),
-                  value: _tplRotEnabled,
-                  onChanged: _busy
-                      ? null
-                      : (v) {
-                          final seed = _tplRotIds.isNotEmpty ? _tplRotIds : [activeTplId];
-                          _saveTemplateRotation(v, seed);
-                        },
-                ),
-                if (_tplRotEnabled)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Wrap(
-                      spacing: 8,
-                      children: [
-                        ActionChip(
-                          label: const Text('Todas', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-                          onPressed: _busy ? null : () => _saveTemplateRotation(true, widget.templates.map((t) => t['id'].toString()).toList()),
-                        ),
-                        ActionChip(
-                          label: const Text('Limpiar', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-                          onPressed: _busy ? null : () => _saveTemplateRotation(true, []),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
 
         // Categorías horizontales
         SizedBox(
-          height: 40,
+          height: 38,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             itemCount: tabs.length,
@@ -457,23 +772,23 @@ class _StepStyleViewState extends State<StepStyleView> {
         ),
         const SizedBox(height: 14),
 
-        // Galería horizontal deslizable de plantillas (carrusel nativo)
+        // Carrusel horizontal de plantillas
         if (filtered.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 20),
             child: Text(
-              'Aún no tienes plantillas en esta categoría. Sube una imagen abajo para convertirla automáticamente.',
+              'Aún no tienes plantillas en esta categoría. Despliega "Subir a Mis Plantillas" abajo.',
               style: TextStyle(fontSize: 13, color: TrimixColors.muted),
             ),
           )
         else
           SizedBox(
-            height: 332,
+            height: 300,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               physics: const BouncingScrollPhysics(),
               itemCount: filtered.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 14),
+              separatorBuilder: (_, __) => const SizedBox(width: 12),
               itemBuilder: (_, idx) {
                 final t = filtered[idx];
                 final id = t['id'].toString();
@@ -483,10 +798,9 @@ class _StepStyleViewState extends State<StepStyleView> {
                 final isHighlighted = isSel || inRot;
                 final highlightColor = inRot ? const Color(0xFF7C3AED) : TrimixColors.pink;
                 final thumbUrl = widget.api.resolveUrl((t['thumbFeedUrl'] ?? '').toString());
-                final previewUrl = widget.api.buildTemplatePreviewUrl(id, (b?['id'] ?? '').toString());
                 final isCustom = t['isCustom'] == true;
                 return Container(
-                  width: 210,
+                  width: 196,
                   decoration: BoxDecoration(
                     color: TrimixColors.surface,
                     borderRadius: BorderRadius.circular(18),
@@ -499,8 +813,8 @@ class _StepStyleViewState extends State<StepStyleView> {
                         color: isHighlighted
                             ? highlightColor.withValues(alpha: 0.16)
                             : Colors.black.withValues(alpha: 0.04),
-                        blurRadius: 14,
-                        offset: const Offset(0, 6),
+                        blurRadius: 12,
+                        offset: const Offset(0, 5),
                       ),
                     ],
                   ),
@@ -553,7 +867,7 @@ class _StepStyleViewState extends State<StepStyleView> {
                                     (t['name'] ?? 'Plantilla').toString(),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
                                   ),
                                 ),
                                 if (isCustom) ...[
@@ -575,33 +889,22 @@ class _StepStyleViewState extends State<StepStyleView> {
                               ],
                             ),
                             const SizedBox(height: 8),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: FilledButton(
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: isHighlighted ? highlightColor : TrimixColors.ink,
-                                      padding: const EdgeInsets.symmetric(vertical: 8),
-                                      minimumSize: const Size(0, 34),
-                                    ),
-                                    onPressed: _busy ? null : () => _selectTemplate(id),
-                                    child: Text(
-                                      _tplRotEnabled
-                                          ? (inRot ? 'En rotación' : '+ Incluir')
-                                          : (isSel ? 'Elegida' : 'Usar'),
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                  ),
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: isHighlighted ? highlightColor : TrimixColors.ink,
+                                  padding: const EdgeInsets.symmetric(vertical: 8),
+                                  minimumSize: const Size(0, 34),
                                 ),
-                                const SizedBox(width: 6),
-                                IconButton(
-                                  tooltip: 'Ver en vivo',
-                                  constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                                  padding: EdgeInsets.zero,
-                                  icon: const Icon(CupertinoIcons.eye, size: 18),
-                                  onPressed: () => launchUrl(Uri.parse(previewUrl), mode: LaunchMode.externalApplication),
+                                onPressed: _busy ? null : () => _selectTemplate(id),
+                                child: Text(
+                                  _tplRotEnabled
+                                      ? (inRot ? 'En rotación' : '+ Incluir')
+                                      : (isSel ? 'Elegida' : 'Usar'),
+                                  style: const TextStyle(fontSize: 12),
                                 ),
-                              ],
+                              ),
                             ),
                           ],
                         ),
@@ -613,22 +916,24 @@ class _StepStyleViewState extends State<StepStyleView> {
             ),
           ),
 
-        const SizedBox(height: 14),
-        // Personalización completa del Flyer (logo Light/Dark, tamaño de logo y tamaño de letra)
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: TrimixColors.tint,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: TrimixColors.border),
-          ),
+        const SizedBox(height: 16),
+
+        // VISTA PREVIA EN TIEMPO REAL INTEGRADA EN LA PESTAÑA DE DISEÑO
+        _buildLivePreviewCard(),
+
+        // OPCIONAL 1 (COLAPSADO): LOGO Y TAMAÑOS DE TODOS LOS TEXTOS SEGÚN LA PLANTILLA
+        TrimixCollapsibleCard(
+          title: 'Logo y tamaños de todos los textos',
+          badge: '${slots.length} textos detectados en esta plantilla · Opcional',
+          badgeColor: TrimixColors.pinkDeep,
+          icon: CupertinoIcons.textformat_size,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Personalizar Flyer', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: TrimixColors.ink)),
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 initialValue: _logoVariant,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Versión de logo en el flyer'),
                 items: const [
                   DropdownMenuItem(value: 'auto', child: Text('Automático (Light en claro · Dark en oscuro)')),
@@ -643,14 +948,8 @@ class _StepStyleViewState extends State<StepStyleView> {
                   }
                 },
               ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text('Tamaño del logo: ${(_logoScale * 100).round()}%', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
-                  ),
-                ],
-              ),
+              const SizedBox(height: 10),
+              Text('Tamaño del logo: ${(_logoScale * 100).round()}%', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
               Slider(
                 value: _logoScale,
                 min: 0.6,
@@ -669,11 +968,7 @@ class _StepStyleViewState extends State<StepStyleView> {
                     onPressed: () {
                       setState(() {
                         _fontScale = 1.0;
-                        _sizeTitle = 1.0;
-                        _sizeAccent = 1.0;
-                        _sizeDetail = 1.0;
-                        _sizePoints = 1.0;
-                        _sizeCta = 1.0;
+                        _textSizes = _textSizes.map((k, _) => MapEntry(k, 1.0));
                       });
                       _saveFlyerStyleConfig();
                     },
@@ -683,62 +978,80 @@ class _StepStyleViewState extends State<StepStyleView> {
               ),
               Slider(
                 value: _fontScale,
-                min: 0.75,
-                max: 1.45,
-                divisions: 14,
+                min: 0.65,
+                max: 1.65,
+                divisions: 20,
                 activeColor: TrimixColors.pink,
                 onChanged: (v) => setState(() => _fontScale = v),
                 onChangeEnd: (_) => _saveFlyerStyleConfig(),
               ),
-              const Divider(height: 16, color: TrimixColors.border),
-              const Text(
-                'Tamaños por tipo de texto (acorde a la plantilla)',
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+              const Divider(height: 18, color: TrimixColors.border),
+              Text(
+                'Textos de "${(_activeTemplateObj?['name'] ?? activeTplId)}"',
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: TrimixColors.ink),
               ),
-              const SizedBox(height: 4),
-              for (final item in <Map<String, dynamic>>[
-                {'label': 'Titular principal', 'val': _sizeTitle, 'set': (double v) => _sizeTitle = v},
-                {'label': 'Subtítulo / Precio', 'val': _sizeAccent, 'set': (double v) => _sizeAccent = v},
-                {'label': 'Descripción / Cuerpo', 'val': _sizeDetail, 'set': (double v) => _sizeDetail = v},
-                {'label': 'Puntos destacados', 'val': _sizePoints, 'set': (double v) => _sizePoints = v},
-                {'label': 'Botón CTA / Pie', 'val': _sizeCta, 'set': (double v) => _sizeCta = v},
-              ]) ...[
+              const SizedBox(height: 6),
+              for (final s in slots) ...[
                 Text(
-                  '${item['label']}: ${((item['val'] as double) * 100).round()}%',
+                  '${s['label']}: ${((_textSizes[s['id']!] ?? 1.0) * 100).round()}%',
                   style: const TextStyle(fontSize: 12, color: TrimixColors.inkSoft),
                 ),
                 Slider(
-                  value: item['val'] as double,
-                  min: 0.70,
-                  max: 1.60,
-                  divisions: 18,
+                  value: (_textSizes[s['id']!] ?? 1.0).clamp(0.55, 1.85),
+                  min: 0.55,
+                  max: 1.85,
+                  divisions: 26,
                   activeColor: TrimixColors.violet,
-                  onChanged: (v) => setState(() => (item['set'] as void Function(double))(v)),
+                  onChanged: (v) => setState(() => _textSizes[s['id']!] = v),
                   onChangeEnd: (_) => _saveFlyerStyleConfig(),
                 ),
               ],
-              const Divider(height: 20, color: TrimixColors.border),
+            ],
+          ),
+        ),
+
+        // OPCIONAL 2 (COLAPSADO): PALETAS DE COLOR DEL FLYER (48 PALETAS · DEGRADADO O COLOR FIJO)
+        TrimixCollapsibleCard(
+          title: 'Paletas de color del Flyer (48 paletas Pro)',
+          badge: flyerColorBadge,
+          badgeColor: _colorVarMode == 'random' ? TrimixColors.ok : TrimixColors.muted,
+          icon: CupertinoIcons.color_filter,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 10),
               const Text(
-                'Paleta de color profesional (Original vs. Aleatoria)',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+                'Combina 48 paletas profesionales en degradado (1 o más tonos según la plantilla) o en color fijo uniforme, sin alterar tu logo ni fotos.',
+                style: TextStyle(fontSize: 12, color: TrimixColors.muted, height: 1.4),
               ),
-              const SizedBox(height: 4),
-              const Text(
-                'Adapta degradados, luces y acentos a cada diseño sin alterar tu logo ni tus fotos de producto.',
-                style: TextStyle(fontSize: 11.5, color: TrimixColors.muted),
-              ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: _colorVarMode,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Modo de color'),
                 items: const [
                   DropdownMenuItem(value: 'original', child: Text('Colores originales de la plantilla')),
-                  DropdownMenuItem(value: 'random', child: Text('Paletas de color aleatorias (profesionales)')),
+                  DropdownMenuItem(value: 'random', child: Text('Paletas de color aleatorias (48 paletas Pro)')),
                 ],
                 onChanged: (v) {
                   if (v != null) {
                     setState(() => _colorVarMode = v);
+                    _saveFlyerStyleConfig();
+                  }
+                },
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: _colorVarFill,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Acabado de color'),
+                items: const [
+                  DropdownMenuItem(value: 'gradient', child: Text('Degradado profesional (1 o más colores)')),
+                  DropdownMenuItem(value: 'solid', child: Text('Color fijo uniforme (fondo sólido)')),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() => _colorVarFill = v);
                     _saveFlyerStyleConfig();
                   }
                 },
@@ -750,8 +1063,8 @@ class _StepStyleViewState extends State<StepStyleView> {
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'Frecuencia de cambio'),
                   items: const [
-                    DropdownMenuItem(value: 'per_piece', child: Text('Diferente en cada Historia, Post y Reel del día')),
-                    DropdownMenuItem(value: 'daily', child: Text('Cambiar 1 vez al día (mismo color todo el día)')),
+                    DropdownMenuItem(value: 'per_piece', child: Text('Diferente en cada Historia y Post del día')),
+                    DropdownMenuItem(value: 'daily', child: Text('Cambiar 1 vez al día (mismo color hoy)')),
                   ],
                   onChanged: (v) {
                     if (v != null) {
@@ -760,26 +1073,31 @@ class _StepStyleViewState extends State<StepStyleView> {
                     }
                   },
                 ),
-                Material(
-                  color: Colors.transparent,
-                  child: SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    activeTrackColor: TrimixColors.pink,
-                    title: const Text('Adaptar también la paleta del Video Reel', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
-                    value: _colorApplyReel,
-                    onChanged: (v) {
-                      setState(() => _colorApplyReel = v);
-                      _saveFlyerStyleConfig();
-                    },
-                  ),
+                const SizedBox(height: 6),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  activeTrackColor: TrimixColors.pink,
+                  title: const Text('Sincronizar también con el Video Reel', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                  value: _colorApplyReel,
+                  onChanged: (v) {
+                    setState(() => _colorApplyReel = v);
+                    _saveFlyerStyleConfig();
+                  },
                 ),
               ],
-              const Divider(height: 20, color: TrimixColors.border),
-              const Text(
-                'Foto de producto predeterminada en el flyer',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: TrimixColors.ink),
-              ),
-              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+
+        // OPCIONAL 3 (COLAPSADO): FOTO DE PRODUCTO PREDETERMINADA
+        TrimixCollapsibleCard(
+          title: 'Foto de producto en el flyer',
+          badge: 'Tamaño, posición y marco · Opcional',
+          icon: CupertinoIcons.photo_on_rectangle,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 initialValue: _prodImgSize,
                 isExpanded: true,
@@ -797,11 +1115,11 @@ class _StepStyleViewState extends State<StepStyleView> {
                   }
                 },
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 initialValue: _prodImgPos,
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Posición predeterminada'),
+                decoration: const InputDecoration(labelText: 'Posición en la plantilla'),
                 items: const [
                   DropdownMenuItem(value: 'auto', child: Text('Automática (adaptada a la plantilla)')),
                   DropdownMenuItem(value: 'top_center', child: Text('Arriba centrada')),
@@ -817,7 +1135,7 @@ class _StepStyleViewState extends State<StepStyleView> {
                   }
                 },
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               DropdownButtonFormField<String>(
                 initialValue: _prodImgFrame,
                 isExpanded: true,
@@ -839,109 +1157,101 @@ class _StepStyleViewState extends State<StepStyleView> {
           ),
         ),
 
-        const SizedBox(height: 10),
-        ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          title: const Text(
-            'Subir a Mis Plantillas (conversión 1-a-1 editable)',
-            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: TrimixColors.ink),
-          ),
-          children: [
-            TextField(
-              controller: _customTplNameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Nombre de tu plantilla',
-                hintText: 'Ej: Mi estilo propio',
+        // OPCIONAL 4 (COLAPSADO): FLYER ROTATIVO DIARIO
+        TrimixCollapsibleCard(
+          title: 'Flyer Rotativo diario',
+          badge: _tplRotEnabled
+              ? 'Activo (${_tplRotIds.isEmpty ? widget.templates.length : _tplRotIds.length} plantillas)'
+              : 'Opcional · Cambia diseño cada día',
+          badgeColor: _tplRotEnabled ? TrimixColors.violet : TrimixColors.muted,
+          icon: CupertinoIcons.arrow_2_circlepath,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                activeTrackColor: TrimixColors.pink,
+                title: const Text('Activar rotación diaria de plantillas', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                  _tplRotEnabled
+                      ? (_tplRotIds.isEmpty
+                          ? 'Rotando entre las ${widget.templates.length} plantillas.'
+                          : 'Rotando entre ${_tplRotIds.length} elegidas arriba.')
+                      : 'Usarás una plantilla diferente cada día en esta página.',
+                  style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted),
+                ),
+                value: _tplRotEnabled,
+                onChanged: _busy
+                    ? null
+                    : (v) {
+                        final seed = _tplRotIds.isNotEmpty ? _tplRotIds : [activeTplId];
+                        _saveTemplateRotation(v, seed);
+                      },
               ),
-            ),
-            const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FilledButton.tonalIcon(
+              if (_tplRotEnabled)
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    ActionChip(
+                      label: const Text('Todas', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                      onPressed: _busy ? null : () => _saveTemplateRotation(true, widget.templates.map((t) => t['id'].toString()).toList()),
+                    ),
+                    ActionChip(
+                      label: const Text('Limpiar', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                      onPressed: _busy ? null : () => _saveTemplateRotation(true, []),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+
+        // OPCIONAL 5 (COLAPSADO): SUBIR A MIS PLANTILLAS
+        TrimixCollapsibleCard(
+          title: 'Subir tu propia plantilla a Mis Plantillas',
+          badge: 'Conversión 1-a-1 editable · Opcional',
+          icon: CupertinoIcons.cloud_upload,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 10),
+              TextField(
+                controller: _customTplNameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Nombre de tu plantilla',
+                  hintText: 'Ej: Mi estilo propio',
+                ),
+              ),
+              const SizedBox(height: 10),
+              FilledButton.tonalIcon(
                 onPressed: _busy ? null : _uploadCustomTemplate,
                 icon: const Icon(CupertinoIcons.cloud_upload, size: 17),
                 label: const Text('Elegir imagen y convertir'),
               ),
-            ),
-            const SizedBox(height: 8),
-          ],
+            ],
+          ),
         ),
 
-        const Divider(height: 24, color: TrimixColors.border),
+        const Divider(height: 28, color: TrimixColors.border),
 
-        // Personalización independiente del Video Reel (7 estilos + Reel Rotativo diario)
+        // VIDEO REEL — ESTILO PRINCIPAL + OPCIONES AVANZADAS COLAPSADAS
         const Text(
           'Estilo del Video Reel',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: TrimixColors.ink),
         ),
         const SizedBox(height: 4),
         const Text(
-          'Elige un estilo fijo o activa Reel Rotativo para alternar automáticamente entre tus estilos favoritos cada día.',
+          'Elige el estilo visual de tu Reel. Las paletas aleatorias y ajustes avanzados están minimizados abajo.',
           style: TextStyle(fontSize: 12.5, color: TrimixColors.muted),
         ),
-        const SizedBox(height: 10),
-
-        Material(
-          color: _reelRotEnabled ? const Color(0xFF7C3AED).withValues(alpha: 0.08) : TrimixColors.tint,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(
-              color: _reelRotEnabled ? const Color(0xFF7C3AED).withValues(alpha: 0.35) : TrimixColors.border,
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  activeTrackColor: const Color(0xFF7C3AED),
-                  title: const Text('Reel Rotativo diario', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-                  subtitle: Text(
-                    _reelRotEnabled
-                        ? (_reelRotStyles.isEmpty
-                            ? 'Rotando entre los ${widget.reelStyles.length} estilos. Toca abajo para elegir cuáles.'
-                            : 'Rotando 1 estilo distinto cada día entre ${_reelRotStyles.length} elegidos.')
-                        : 'Actívalo para variar el estilo de tu Video Reel cada día.',
-                    style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted),
-                  ),
-                  value: _reelRotEnabled,
-                  onChanged: _busy
-                      ? null
-                      : (v) {
-                          final seed = _reelRotStyles.isNotEmpty ? _reelRotStyles : [_reelStyle];
-                          _saveReelConfig(null, v, seed);
-                        },
-                ),
-                if (_reelRotEnabled)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Wrap(
-                      spacing: 8,
-                      children: [
-                        ActionChip(
-                          label: const Text('Todos', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-                          onPressed: _busy ? null : () => _saveReelConfig(null, true, widget.reelStyles.map((s) => s['id'].toString()).toList()),
-                        ),
-                        ActionChip(
-                          label: const Text('Limpiar', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-                          onPressed: _busy ? null : () => _saveReelConfig(null, true, []),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
         const SizedBox(height: 12),
+
         if (!_reelRotEnabled && widget.reelStyles.isNotEmpty) ...[
           DropdownButtonFormField<String>(
             initialValue: widget.reelStyles.any((s) => s['id'].toString() == _reelStyle)
                 ? _reelStyle
                 : widget.reelStyles.first['id'].toString(),
+            isExpanded: true,
             decoration: const InputDecoration(labelText: 'Estilo predeterminado del Reel'),
             items: widget.reelStyles
                 .map((s) => DropdownMenuItem<String>(
@@ -959,7 +1269,7 @@ class _StepStyleViewState extends State<StepStyleView> {
         ],
 
         SizedBox(
-          height: 134,
+          height: 130,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
@@ -989,8 +1299,8 @@ class _StepStyleViewState extends State<StepStyleView> {
                         }
                       },
                 child: Container(
-                  width: 215,
-                  padding: const EdgeInsets.all(13),
+                  width: 210,
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: isOn ? accentColor.withValues(alpha: 0.09) : TrimixColors.surface,
                     borderRadius: BorderRadius.circular(15),
@@ -1009,25 +1319,25 @@ class _StepStyleViewState extends State<StepStyleView> {
                               (st['name'] ?? id).toString(),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
                             ),
                           ),
                           const SizedBox(width: 4),
                           TrimixStatusChip(
                             label: _reelRotEnabled
-                                ? (inRot ? 'Rot #${_reelRotStyles.indexOf(id) + 1}' : '+ Incluir')
+                                ? (inRot ? 'Rot #${_reelRotStyles.indexOf(id) + 1}' : '+')
                                 : (isSel ? 'Activo' : (st['badge'] ?? 'Reel').toString()),
                             color: isOn ? TrimixColors.ok : TrimixColors.pink,
                           ),
                         ],
                       ),
-                      const SizedBox(height: 7),
+                      const SizedBox(height: 6),
                       Expanded(
                         child: Text(
                           (st['desc'] ?? '').toString(),
                           maxLines: 4,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted, height: 1.35),
+                          style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted, height: 1.32),
                         ),
                       ),
                     ],
@@ -1039,58 +1349,168 @@ class _StepStyleViewState extends State<StepStyleView> {
         ),
 
         const SizedBox(height: 14),
-        TextField(
-          controller: _reelPromptCtrl,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            labelText: 'Prompt del Video Reel (Prioridad #1 sobre el estilo)',
-            hintText: 'Ej: Historia 3D explicando en 3 pasos cómo pedir online sin dinero por adelantado...',
+
+        // OPCIONAL REEL 1 (COLAPSADO): PALETAS DE COLOR DEL REEL (48 PALETAS · DEGRADADO O COLOR FIJO)
+        TrimixCollapsibleCard(
+          title: 'Paletas de color del Video Reel (48 paletas Pro)',
+          badge: reelColorBadge,
+          badgeColor: _reelColorMode == 'random' ? TrimixColors.ok : TrimixColors.muted,
+          icon: CupertinoIcons.paintbrush,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 10),
+              const Text(
+                'Aplica al Video Reel paletas aleatorias profesionales (48 combinaciones) en degradado o color fijo uniforme.',
+                style: TextStyle(fontSize: 12, color: TrimixColors.muted, height: 1.4),
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: _reelColorMode,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Modo de color del Reel'),
+                items: const [
+                  DropdownMenuItem(value: 'original', child: Text('Colores propios del estilo de Reel')),
+                  DropdownMenuItem(value: 'random', child: Text('Paletas de color aleatorias (48 paletas Pro)')),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() => _reelColorMode = v);
+                    _saveReelConfig();
+                  }
+                },
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: _reelColorFill,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Acabado de fondo del Reel'),
+                items: const [
+                  DropdownMenuItem(value: 'gradient', child: Text('Degradado profesional (1 o más colores)')),
+                  DropdownMenuItem(value: 'solid', child: Text('Color fijo uniforme (fondo sólido)')),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() => _reelColorFill = v);
+                    _saveReelConfig();
+                  }
+                },
+              ),
+              if (_reelColorMode == 'random') ...[
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: _reelColorFreq,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Frecuencia en el Reel'),
+                  items: const [
+                    DropdownMenuItem(value: 'per_piece', child: Text('Paleta nueva distinta en cada Reel')),
+                    DropdownMenuItem(value: 'daily', child: Text('Cambiar 1 vez al día (mismo color hoy)')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(() => _reelColorFreq = v);
+                      _saveReelConfig();
+                    }
+                  },
+                ),
+              ],
+            ],
           ),
         ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            _presetChip('Historia 3D inspiradora',
-                'Historia emotiva en animación 3D donde se abren nuevas puertas hacia una solución rápida, confiable y sin cobros por adelantado.'),
-            _presetChip('Explicación en 3 pasos',
-                'Explica en 3 pasos simples cómo solicitar el servicio desde el celular sin filas ni demoras.'),
-            _presetChip('Problema → Solución',
-                'Muestra el problema común de esperar horas y cómo entregamos todo rápido y sin pago adelantado.'),
-          ],
-        ),
 
-        const SizedBox(height: 12),
-        DropdownButtonFormField<int>(
-          initialValue: _reelDuration,
-          decoration: const InputDecoration(labelText: 'Duración exacta del video'),
-          items: const [
-            DropdownMenuItem(value: 8, child: Text('8 segundos (impacto rápido)')),
-            DropdownMenuItem(value: 10, child: Text('10 segundos (ágil)')),
-            DropdownMenuItem(value: 12, child: Text('12 segundos (estándar Reels)')),
-            DropdownMenuItem(value: 15, child: Text('15 segundos (detallado)')),
-            DropdownMenuItem(value: 20, child: Text('20 segundos (storytelling)')),
-            DropdownMenuItem(value: 30, child: Text('30 segundos (explicación completa)')),
-          ],
-          onChanged: (v) {
-            if (v != null) {
-              setState(() => _reelDuration = v);
-              _saveReelConfig();
-            }
-          },
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: DropdownButtonFormField<String>(
+        // OPCIONAL REEL 2 (COLAPSADO): ROTATIVO, PROMPT, DURACIÓN, RITMO, MÚSICA Y SUBTÍTULOS
+        TrimixCollapsibleCard(
+          title: 'Ajustes avanzados del Video Reel',
+          badge: '${_reelDuration}s · Rotativo, Prompt, Música · Opcional',
+          icon: CupertinoIcons.slider_horizontal_3,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                activeTrackColor: TrimixColors.violet,
+                title: const Text('Reel Rotativo diario', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                  _reelRotEnabled
+                      ? 'Alterna un estilo de Reel distinto cada día.'
+                      : 'Actívalo para variar el estilo de video cada día.',
+                  style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted),
+                ),
+                value: _reelRotEnabled,
+                onChanged: _busy
+                    ? null
+                    : (v) {
+                        final seed = _reelRotStyles.isNotEmpty ? _reelRotStyles : [_reelStyle];
+                        _saveReelConfig(null, v, seed);
+                      },
+              ),
+              if (_reelRotEnabled)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Wrap(
+                    spacing: 8,
+                    children: [
+                      ActionChip(
+                        label: const Text('Todos', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                        onPressed: _busy ? null : () => _saveReelConfig(null, true, widget.reelStyles.map((s) => s['id'].toString()).toList()),
+                      ),
+                      ActionChip(
+                        label: const Text('Limpiar', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                        onPressed: _busy ? null : () => _saveReelConfig(null, true, []),
+                      ),
+                    ],
+                  ),
+                ),
+              TextField(
+                controller: _reelPromptCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'Prompt del Video Reel (Prioridad #1)',
+                  hintText: 'Ej: Historia 3D explicando en 3 pasos cómo pedir online...',
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _presetChip('Historia 3D inspiradora',
+                      'Historia emotiva en animación 3D donde se abren nuevas puertas hacia una solución rápida y confiable.'),
+                  _presetChip('Explicación en 3 pasos',
+                      'Explica en 3 pasos simples cómo solicitar el servicio desde el celular sin filas ni demoras.'),
+                  _presetChip('Problema → Solución',
+                      'Muestra el problema común de esperar horas y cómo entregamos todo rápido.'),
+                ],
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<int>(
+                initialValue: _reelDuration,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Duración exacta del video'),
+                items: const [
+                  DropdownMenuItem(value: 8, child: Text('8 segundos (impacto rápido)')),
+                  DropdownMenuItem(value: 10, child: Text('10 segundos (ágil)')),
+                  DropdownMenuItem(value: 12, child: Text('12 segundos (estándar Reels)')),
+                  DropdownMenuItem(value: 15, child: Text('15 segundos (detallado)')),
+                  DropdownMenuItem(value: 20, child: Text('20 segundos (storytelling)')),
+                  DropdownMenuItem(value: 30, child: Text('30 segundos (explicación completa)')),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() => _reelDuration = v);
+                    _saveReelConfig();
+                  }
+                },
+              ),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
                 initialValue: _reelPace,
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Ritmo visual'),
                 items: const [
                   DropdownMenuItem(value: 'energetic', child: Text('Energético')),
                   DropdownMenuItem(value: 'balanced', child: Text('Equilibrado')),
-                  DropdownMenuItem(value: 'cinematic', child: Text('Cine')),
+                  DropdownMenuItem(value: 'cinematic', child: Text('Cinematográfico')),
                 ],
                 onChanged: (v) {
                   if (v != null) {
@@ -1099,10 +1519,8 @@ class _StepStyleViewState extends State<StepStyleView> {
                   }
                 },
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: DropdownButtonFormField<String>(
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
                 initialValue: const [
                   'upbeat_pop',
                   'electronic_trap',
@@ -1114,6 +1532,7 @@ class _StepStyleViewState extends State<StepStyleView> {
                 ].contains(_reelAudio)
                     ? _reelAudio
                     : 'upbeat_pop',
+                isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Música'),
                 items: const [
                   DropdownMenuItem(value: 'upbeat_pop', child: Text('Pop Energético')),
@@ -1131,21 +1550,24 @@ class _StepStyleViewState extends State<StepStyleView> {
                   }
                 },
               ),
-            ),
-          ],
-        ),
-        SwitchListTile.adaptive(
-          contentPadding: EdgeInsets.zero,
-          activeTrackColor: TrimixColors.pink,
-          title: const Text('Subtítulos cinéticos palabra por palabra', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
-          value: _reelCaptions,
-          onChanged: (v) => setState(() => _reelCaptions = v),
-        ),
-        const SizedBox(height: 6),
-        OutlinedButton.icon(
-          onPressed: _busy ? null : () => _saveReelConfig(),
-          icon: const Icon(CupertinoIcons.checkmark_alt, size: 17),
-          label: const Text('Guardar estilo de Reel'),
+              SwitchListTile.adaptive(
+                contentPadding: EdgeInsets.zero,
+                activeTrackColor: TrimixColors.pink,
+                title: const Text('Subtítulos cinéticos palabra por palabra', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+                value: _reelCaptions,
+                onChanged: (v) {
+                  setState(() => _reelCaptions = v);
+                  _saveReelConfig();
+                },
+              ),
+              const SizedBox(height: 6),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : () => _saveReelConfig(),
+                icon: const Icon(CupertinoIcons.checkmark_alt, size: 17),
+                label: const Text('Guardar ajustes de Reel'),
+              ),
+            ],
+          ),
         ),
 
         if (_msg.isNotEmpty) ...[

@@ -216,15 +216,20 @@ function extractFlyerData({
   const fontScale = Number.isFinite(rawFontScale) ? Math.max(0.75, Math.min(1.45, rawFontScale)) : 1.0;
   const clampTxtScale = (v) => {
     const n = Number(v);
-    return Number.isFinite(n) ? Math.max(0.70, Math.min(1.60, Math.round(n * 100) / 100)) : 1.0;
+    return Number.isFinite(n) ? Math.max(0.55, Math.min(1.85, Math.round(n * 100) / 100)) : 1.0;
   };
   const rawTs = (fsc.textSizes && typeof fsc.textSizes === 'object') ? fsc.textSizes : {};
   const textSizes = {
+    brand: clampTxtScale(rawTs.brand),
+    tag: clampTxtScale(rawTs.tag),
     title: clampTxtScale(rawTs.title),
     accent: clampTxtScale(rawTs.accent),
+    price: clampTxtScale(rawTs.price),
     detail: clampTxtScale(rawTs.detail),
     points: clampTxtScale(rawTs.points),
-    cta: clampTxtScale(rawTs.cta)
+    bubble: clampTxtScale(rawTs.bubble),
+    cta: clampTxtScale(rawTs.cta),
+    footer: clampTxtScale(rawTs.footer)
   };
   const baseProdImgCfg = (fsc.productImageConfig && typeof fsc.productImageConfig === 'object') ? fsc.productImageConfig : {};
   const overrideProdImgCfg = (productImageConfig && typeof productImageConfig === 'object')
@@ -452,7 +457,7 @@ function renderBrandBadgeInline(d, { size = 42, fontSize = 22, color = '#ffffff'
         border: light ? '1px solid rgba(255,255,255,0.32)' : '1px solid rgba(15,23,42,0.14)'
       })
     : '';
-  return `<span style="display:inline-flex;align-items:center;justify-content:center;gap:12px;">${logo}<span style="font-size:${fontSize}px;font-weight:800;letter-spacing:${letterSpacing};${uppercase ? 'text-transform:uppercase;' : ''}color:${color};">${esc(d.brandName)}</span></span>`;
+  return `<span data-text-role="brand" style="display:inline-flex;align-items:center;justify-content:center;gap:12px;">${logo}<span data-text-role="brand" style="font-size:${fontSize}px;font-weight:800;letter-spacing:${letterSpacing};${uppercase ? 'text-transform:uppercase;' : ''}color:${color};">${esc(d.brandName)}</span></span>`;
 }
 
 function renderBrandMark(d, { light = true, size = 46, showBox = false } = {}) {
@@ -461,41 +466,51 @@ function renderBrandMark(d, { light = true, size = 46, showBox = false } = {}) {
   const effSize = Math.max(26, Math.round(size * sc));
   const textPx = Math.max(18, Math.round(size * 0.50 * Math.min(1.25, Math.max(0.85, sc))));
   if (d?.logoVariant === 'none') {
-    return `<div style="display:inline-flex;align-items:center;gap:10px;">
-      <span style="font-weight:800;font-size:${textPx}px;letter-spacing:0.05em;color:${color};">${esc(d.brandName)}</span>
+    return `<div data-text-role="brand" style="display:inline-flex;align-items:center;gap:10px;">
+      <span data-text-role="brand" style="font-weight:800;font-size:${textPx}px;letter-spacing:0.05em;color:${color};">${esc(d.brandName)}</span>
     </div>`;
   }
   if (d.logoDataUri) {
-    return `<div style="display:inline-flex;align-items:center;gap:12px;">
+    return `<div data-text-role="brand" style="display:inline-flex;align-items:center;gap:12px;">
       <img class="trimix-brand-logo" data-preserve-color="1" src="${esc(d.logoDataUri)}" alt="${esc(d.brandName)}" style="width:${effSize}px;height:${effSize}px;border-radius:${Math.round(effSize * 0.24)}px;object-fit:contain;${showBox ? `background:${light ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.06)'};padding:4px;` : ''}" />
-      <span style="font-weight:800;font-size:${textPx}px;letter-spacing:0.05em;color:${color};">${esc(d.brandName)}</span>
+      <span data-text-role="brand" style="font-weight:800;font-size:${textPx}px;letter-spacing:0.05em;color:${color};">${esc(d.brandName)}</span>
     </div>`;
   }
-  return `<div style="display:inline-flex;align-items:center;gap:12px;">
-    <span style="width:${effSize}px;height:${effSize}px;border-radius:${Math.round(effSize * 0.26)}px;background:linear-gradient(135deg,#ec4899,#6366f1);color:#fff;font-weight:900;font-size:${Math.round(effSize * 0.52)}px;display:inline-flex;align-items:center;justify-content:center;">${esc(d.brandName.charAt(0).toUpperCase())}</span>
-    <span style="font-weight:800;font-size:${textPx}px;letter-spacing:0.05em;color:${color};">${esc(d.brandName)}</span>
+  return `<div data-text-role="brand" style="display:inline-flex;align-items:center;gap:12px;">
+    <span data-preserve-color="1" style="width:${effSize}px;height:${effSize}px;border-radius:${Math.round(effSize * 0.26)}px;background:linear-gradient(135deg,#ec4899,#6366f1);color:#fff;font-weight:900;font-size:${Math.round(effSize * 0.52)}px;display:inline-flex;align-items:center;justify-content:center;">${esc(d.brandName.charAt(0).toUpperCase())}</span>
+    <span data-text-role="brand" style="font-weight:800;font-size:${textPx}px;letter-spacing:0.05em;color:${color};">${esc(d.brandName)}</span>
   </div>`;
 }
 
 function buildAutoFitRuntimeScript(fontScale = 1.0, textSizes = null) {
-  const safeFs = Number.isFinite(Number(fontScale)) ? Math.max(0.75, Math.min(1.45, Number(fontScale))) : 1.0;
+  const safeFs = Number.isFinite(Number(fontScale)) ? Math.max(0.65, Math.min(1.65, Number(fontScale))) : 1.0;
   const ts = (textSizes && typeof textSizes === 'object') ? textSizes : {};
   const clampTs = (v) => {
     const n = Number(v);
-    return Number.isFinite(n) ? Math.max(0.70, Math.min(1.60, Math.round(n * 100) / 100)) : 1.0;
+    return Number.isFinite(n) ? Math.max(0.55, Math.min(1.85, Math.round(n * 100) / 100)) : 1.0;
   };
   const safeTs = {
+    brand: clampTs(ts.brand),
+    tag: clampTs(ts.tag),
     title: clampTs(ts.title),
     accent: clampTs(ts.accent),
+    price: clampTs(ts.price),
     detail: clampTs(ts.detail),
     points: clampTs(ts.points),
-    cta: clampTs(ts.cta)
+    bubble: clampTs(ts.bubble),
+    cta: clampTs(ts.cta),
+    footer: clampTs(ts.footer)
   };
   return `<script>
 (function(){
   var USER_FONT_SCALE = ${safeFs};
   var USER_TEXT_SIZES = ${JSON.stringify(safeTs)};
-  function classifyTextRole(el, fs) {
+  var USER_LOGO_SCALE = 1.0;
+  function classifyTextRole(el, fs, canvasH) {
+    var explicit = el.getAttribute && el.getAttribute('data-text-role');
+    if (explicit) return explicit;
+    var pRole = el.closest && el.closest('[data-text-role]');
+    if (pRole && pRole.getAttribute('data-text-role')) return pRole.getAttribute('data-text-role');
     var chain = '';
     var cur = el;
     for (var depth = 0; cur && depth < 3; depth++) {
@@ -503,28 +518,33 @@ function buildAutoFitRuntimeScript(fontScale = 1.0, textSizes = null) {
       if (cur.tagName) chain += ' ' + cur.tagName.toLowerCase();
       cur = cur.parentElement;
     }
-    if (/\\b(cta|btn|button|action|foot|web|domain|contact|whatsapp|url)\\b/.test(chain)) return 'cta';
-    if (/\\b(af-item|af-points|af-note|pt-|chk-|bullet|step-|card-item|feat|vs-row|li|list)\\b/.test(chain)) return 'points';
-    if (/\\b(accent|price|sub|kicker|tag|pill|badge|ruby-accent|hero-acc|frost-a|emboss-a|h-grad)\\b/.test(chain)) return 'accent';
-    if (/\\b(detail|desc|body|copy|summary|quote|sub-text|p-)\\b/.test(chain)) return 'detail';
-    if (/\\b(h1|h2|hero|title|headline|big-white|emboss-h|frost-h|bolt-headline|head-bold|tower|h-black)\\b/.test(chain) || fs >= 48) return 'title';
+    var txt = (el.textContent || '').trim();
+    var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : { top: 0, bottom: 0 };
+    var relY = canvasH > 0 ? (rect.top / canvasH) : 0.5;
+    if (/\\b(brand|brand-name|logo-txt|top-brand|mark-name|hdr-brand)\\b/.test(chain)) return 'brand';
+    if (/\\b(price|precio|offer-num|valor|cost|monto|discount|promo-num)\\b/.test(chain) || (/^\\$\\s?\\d|\\d+%\\s*off/i.test(txt) && txt.length <= 28)) return 'price';
+    if (/\\b(foot|footer|web|domain|contact|whatsapp|url|handle|bottom-url)\\b/.test(chain) || (relY >= 0.86 && (/\\.[a-z]{2,}|\\+56|@|whatsapp/i.test(txt)))) return 'footer';
+    if (/\\b(cta|btn|button|action|pill-cta)\\b/.test(chain)) return 'cta';
+    if (/\\b(bubble|chat|msg|pain|win|versus|vs-row|vs-col|cmp|quote-card|review|social-card|sign-txt)\\b/.test(chain)) return 'bubble';
+    if (/\\b(af-item|af-points|af-note|pt-|chk-|bullet|step-|card-item|feat|li|list|check-item|item-row)\\b/.test(chain)) return 'points';
+    if (/\\b(tag|kicker|eyebrow|pill-top|badge|cat-badge|date-badge|top-pill|chip)\\b/.test(chain) || (relY <= 0.16 && fs <= 28 && txt.length <= 42)) return 'tag';
+    if (/\\b(accent|sub-h|subtitle|ruby-accent|hero-acc|frost-a|emboss-a|h-grad|head-light|big-white-2)\\b/.test(chain)) return 'accent';
+    if (/\\b(detail|desc|body|copy|summary|quote|sub-text|p-|lead|intro)\\b/.test(chain)) return 'detail';
+    if (/\\b(h1|h2|hero|title|headline|big-white|emboss-h|frost-h|bolt-headline|head-bold|tower|h-black|hero-big)\\b/.test(chain) || fs >= 48) return 'title';
+    if (relY <= 0.12 && fs <= 34) return 'brand';
+    if (relY >= 0.88) return 'footer';
     if (fs >= 32) return 'accent';
-    if (fs >= 22) return 'detail';
+    if (fs >= 21) return 'detail';
     return 'points';
   }
-  function applyUserFontScale() {
-    var anyCustom = Math.abs(USER_FONT_SCALE - 1) >= 0.02 ||
-      Math.abs(USER_TEXT_SIZES.title - 1) >= 0.02 ||
-      Math.abs(USER_TEXT_SIZES.accent - 1) >= 0.02 ||
-      Math.abs(USER_TEXT_SIZES.detail - 1) >= 0.02 ||
-      Math.abs(USER_TEXT_SIZES.points - 1) >= 0.02 ||
-      Math.abs(USER_TEXT_SIZES.cta - 1) >= 0.02;
-    if (!anyCustom) return;
+  function captureBaseMetrics() {
     var canvas = document.querySelector('.canvas');
     if (!canvas) return;
-    var els = canvas.querySelectorAll('h1, h2, h3, p, div, span, strong, small, li, a');
+    var canvasH = canvas.clientHeight || 1920;
+    var els = canvas.querySelectorAll('h1, h2, h3, h4, p, div, span, strong, small, li, a, b, em, button');
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
+      if (el.dataset.baseFs) continue;
       var hasDirectText = false;
       for (var c = 0; c < el.childNodes.length; c++) {
         if (el.childNodes[c].nodeType === 3 && el.childNodes[c].nodeValue.trim().length > 0) {
@@ -534,13 +554,51 @@ function buildAutoFitRuntimeScript(fontScale = 1.0, textSizes = null) {
       if (!hasDirectText) continue;
       var cs = window.getComputedStyle(el);
       var fs = parseFloat(cs.fontSize);
-      if (fs && fs >= 12) {
-        var role = classifyTextRole(el, fs);
-        var roleMult = USER_TEXT_SIZES[role] || 1.0;
-        var combined = Math.max(0.65, Math.min(1.85, USER_FONT_SCALE * roleMult));
-        if (Math.abs(combined - 1) >= 0.02) {
-          el.style.fontSize = Math.max(13, Math.round(fs * combined * 10) / 10) + 'px';
-        }
+      if (fs && fs >= 10) {
+        el.dataset.baseFs = String(fs);
+        el.dataset.resolvedRole = classifyTextRole(el, fs, canvasH);
+      }
+    }
+    var logos = canvas.querySelectorAll('img.trimix-brand-logo');
+    for (var j = 0; j < logos.length; j++) {
+      var lg = logos[j];
+      if (!lg.dataset.baseW) {
+        var lcs = window.getComputedStyle(lg);
+        lg.dataset.baseW = String(parseFloat(lcs.width) || 46);
+        lg.dataset.baseH = String(parseFloat(lcs.height) || 46);
+      }
+    }
+  }
+  function hasExplicitUserScaling() {
+    if (Math.abs(USER_FONT_SCALE - 1) >= 0.02) return true;
+    var keys = Object.keys(USER_TEXT_SIZES);
+    for (var i = 0; i < keys.length; i++) {
+      if (Math.abs((USER_TEXT_SIZES[keys[i]] || 1) - 1) >= 0.02) return true;
+    }
+    return false;
+  }
+  function applyUserFontScale() {
+    captureBaseMetrics();
+    var canvas = document.querySelector('.canvas');
+    if (!canvas) return;
+    var els = canvas.querySelectorAll('[data-base-fs]');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      var baseFs = parseFloat(el.dataset.baseFs);
+      if (!baseFs) continue;
+      var role = el.dataset.resolvedRole || 'detail';
+      var roleMult = USER_TEXT_SIZES[role] || 1.0;
+      var combined = Math.max(0.50, Math.min(2.15, USER_FONT_SCALE * roleMult));
+      el.style.fontSize = Math.max(11, Math.round(baseFs * combined * 10) / 10) + 'px';
+    }
+    if (Math.abs(USER_LOGO_SCALE - 1) >= 0.02) {
+      var logos = canvas.querySelectorAll('img.trimix-brand-logo[data-base-w]');
+      for (var j = 0; j < logos.length; j++) {
+        var lg = logos[j];
+        var bw = parseFloat(lg.dataset.baseW) || 46;
+        var bh = parseFloat(lg.dataset.baseH) || 46;
+        lg.style.width = Math.max(20, Math.round(bw * USER_LOGO_SCALE)) + 'px';
+        lg.style.height = Math.max(20, Math.round(bh * USER_LOGO_SCALE)) + 'px';
       }
     }
   }
@@ -570,55 +628,55 @@ function buildAutoFitRuntimeScript(fontScale = 1.0, textSizes = null) {
       }
     }
   }
-  function runAutoFit() {
+  function runAutoFit(skipShrinkForUser) {
     applyUserFontScale();
     reserveSpaceForProductPhoto();
+    var userTouched = skipShrinkForUser || hasExplicitUserScaling();
     var nodes = document.querySelectorAll('[data-autofit]');
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
       var maxH = Number(el.getAttribute('data-autofit-maxh') || 0);
+      // Si el cliente agrandó textos manualmente, darle más holgura vertical para que SÍ se note el aumento
+      var allowance = userTouched ? 1.24 : 1.0;
       var scale = 1;
-      for (var step = 0; step < 24; step++) {
-        var limitH = maxH > 0 ? maxH : el.clientHeight;
+      for (var step = 0; step < (userTouched ? 10 : 24); step++) {
+        var limitH = (maxH > 0 ? maxH : el.clientHeight) * allowance;
         var limitW = el.clientWidth;
-        var overflowY = limitH > 0 && (el.scrollHeight > limitH + 2);
-        var overflowX = limitW > 0 && (el.scrollWidth > limitW + 2);
+        var overflowY = limitH > 0 && (el.scrollHeight > limitH + 6);
+        var overflowX = limitW > 0 && (el.scrollWidth > limitW + 6);
         if (!overflowY && !overflowX) break;
-        scale = Math.max(0.54, scale * 0.94);
+        scale = Math.max(userTouched ? 0.80 : 0.54, scale * 0.95);
         var kids = el.querySelectorAll('div, p, span, strong, small, li');
         for (var k = 0; k < kids.length; k++) {
           var child = kids[k];
-          if (!child.dataset.origFs) {
-            var cs = window.getComputedStyle(child);
-            child.dataset.origFs = parseFloat(cs.fontSize) || 26;
-            child.dataset.origMt = parseFloat(cs.marginTop) || 0;
-            child.dataset.origGap = parseFloat(cs.gap) || 0;
-            child.dataset.origPadT = parseFloat(cs.paddingTop) || 0;
-            child.dataset.origPadB = parseFloat(cs.paddingBottom) || 0;
-          }
-          var nextFs = Math.max(17, Math.round(Number(child.dataset.origFs) * scale * 10) / 10);
+          var curFs = parseFloat(window.getComputedStyle(child).fontSize) || 24;
+          var nextFs = Math.max(15, Math.round(curFs * 0.95 * 10) / 10);
           child.style.fontSize = nextFs + 'px';
-          if (Number(child.dataset.origMt) > 6) {
-            child.style.marginTop = Math.max(4, Math.round(Number(child.dataset.origMt) * scale)) + 'px';
-          }
-          if (Number(child.dataset.origGap) > 4) {
-            child.style.gap = Math.max(3, Math.round(Number(child.dataset.origGap) * scale)) + 'px';
-          }
-          if (Number(child.dataset.origPadT) > 10) {
-            child.style.paddingTop = Math.max(6, Math.round(Number(child.dataset.origPadT) * scale)) + 'px';
-          }
-          if (Number(child.dataset.origPadB) > 10) {
-            child.style.paddingBottom = Math.max(6, Math.round(Number(child.dataset.origPadB) * scale)) + 'px';
-          }
         }
       }
     }
     window.__TRIMIX_FIT_READY__ = true;
   }
+  window.addEventListener('message', function(ev) {
+    var msg = ev && ev.data;
+    if (!msg || msg.type !== 'trimix-live-style') return;
+    if (typeof msg.fontScale === 'number') USER_FONT_SCALE = Math.max(0.65, Math.min(1.65, msg.fontScale));
+    if (msg.textSizes && typeof msg.textSizes === 'object') {
+      Object.keys(USER_TEXT_SIZES).forEach(function(k) {
+        if (typeof msg.textSizes[k] === 'number') {
+          USER_TEXT_SIZES[k] = Math.max(0.55, Math.min(1.85, msg.textSizes[k]));
+        }
+      });
+    }
+    if (typeof msg.logoScale === 'number') {
+      USER_LOGO_SCALE = Math.max(0.6, Math.min(1.8, msg.logoScale));
+    }
+    applyUserFontScale();
+  });
   if (document.fonts && document.fonts.ready) {
-    document.fonts.ready.then(function(){ requestAnimationFrame(runAutoFit); }).catch(runAutoFit);
+    document.fonts.ready.then(function(){ requestAnimationFrame(function(){ runAutoFit(false); }); }).catch(function(){ runAutoFit(false); });
   } else {
-    requestAnimationFrame(runAutoFit);
+    requestAnimationFrame(function(){ runAutoFit(false); });
   }
 })();
 </script>`;
@@ -680,7 +738,7 @@ function renderProductPhotoShowcaseHtml(d) {
   }
 
   const priceChip = d.priceShort
-    ? `<div data-preserve-color="1" style="position:absolute;top:-14px;right:-10px;padding:10px 20px;border-radius:999px;background:linear-gradient(135deg,${accent},${accent2});color:#ffffff;font-weight:900;font-size:${isStory ? 26 : 22}px;letter-spacing:0.02em;box-shadow:0 12px 28px rgba(0,0,0,0.36);border:2px solid rgba(255,255,255,0.75);">${esc(d.priceShort)}</div>`
+    ? `<div data-preserve-color="1" data-text-role="price" style="position:absolute;top:-14px;right:-10px;padding:10px 20px;border-radius:999px;background:linear-gradient(135deg,${accent},${accent2});color:#ffffff;font-weight:900;font-size:${isStory ? 26 : 22}px;letter-spacing:0.02em;box-shadow:0 12px 28px rgba(0,0,0,0.36);border:2px solid rgba(255,255,255,0.75);">${esc(d.priceShort)}</div>`
     : '';
 
   return `<div class="trimix-product-photo-wrap" data-preserve-color="1" data-photo-pos="${esc(effPos)}" style="position:absolute;${posStyle}z-index:26;pointer-events:none;">
@@ -692,14 +750,23 @@ function renderProductPhotoShowcaseHtml(d) {
 }
 
 function buildColorPaletteRemapRuntimeScript(variation) {
-  if (!variation || variation.mode !== 'random') return '';
+  if (!variation) return '';
+  const isRandom = variation.mode === 'random';
+  const fillMode = variation.fillMode === 'solid' ? 'solid' : 'gradient';
+  if (!isRandom && fillMode !== 'solid') return '';
   const payload = {
-    id: variation.id,
-    name: variation.name,
+    id: variation.id || 'original-solid',
+    name: variation.name || 'Color fijo',
+    mode: isRandom ? 'random' : 'original',
+    fillMode,
     h1: Number(variation.h1 || 218),
     s1: Number(variation.s1 || 0.84),
     h2: Number(variation.h2 || 188),
-    s2: Number(variation.s2 || 0.88)
+    s2: Number(variation.s2 || 0.88),
+    h3: Number(variation.h3 || variation.h2 || 245),
+    s3: Number(variation.s3 || variation.s2 || 0.82),
+    solidDark: variation.solidDark || variation.bgDarkA || '',
+    solidLight: variation.solidLight || variation.bgLightA || ''
   };
   return `<script>
 (function(){
@@ -733,27 +800,36 @@ function buildColorPaletteRemapRuntimeScript(variation) {
     return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
   }
   function shortestHueDiff(a, b) {
-    var d = ((b - a + 540) % 360) - 180;
-    return d;
+    return ((b - a + 540) % 360) - 180;
   }
   function remapRgb(r, g, b, a, dominantHue) {
+    if (PAL_VAR.mode !== 'random') return null;
     var hsl = rgbToHsl(r, g, b);
     var h = hsl[0], s = hsl[1], l = hsl[2];
-    // Conservar blancos puros, negros puros y grises neutros de lectura
     if (s < 0.12 || l > 0.96 || l < 0.04) return null;
-    // Mapear suavemente el rango cromático original (primario -> h1, secundario -> h2)
-    // preservando la luminancia exacta L y la opacidad A para no romper degradados ni contraste
-    var delta = Math.abs(shortestHueDiff(h, dominantHue));
-    var mix = Math.min(1, delta / 115);
-    var targetH = PAL_VAR.h1 + shortestHueDiff(PAL_VAR.h1, PAL_VAR.h2) * mix;
-    var targetS = Math.max(0.18, Math.min(0.96, s * 0.65 + (PAL_VAR.s1 * (1 - mix) + PAL_VAR.s2 * mix) * 0.35));
+    var delta = shortestHueDiff(dominantHue, h);
+    var absDelta = Math.abs(delta);
+    var targetH, targetS;
+    if (PAL_VAR.fillMode === 'solid') {
+      targetH = PAL_VAR.h1;
+      targetS = Math.max(0.18, Math.min(0.92, s * 0.60 + PAL_VAR.s1 * 0.40));
+    } else if (delta < -25 && absDelta > 40) {
+      var m3 = Math.min(1, absDelta / 120);
+      targetH = PAL_VAR.h1 + shortestHueDiff(PAL_VAR.h1, PAL_VAR.h3) * m3;
+      targetS = Math.max(0.18, Math.min(0.96, s * 0.62 + (PAL_VAR.s1 * (1 - m3) + PAL_VAR.s3 * m3) * 0.38));
+    } else {
+      var mix = Math.min(1, absDelta / 110);
+      targetH = PAL_VAR.h1 + shortestHueDiff(PAL_VAR.h1, PAL_VAR.h2) * mix;
+      targetS = Math.max(0.18, Math.min(0.96, s * 0.62 + (PAL_VAR.s1 * (1 - mix) + PAL_VAR.s2 * mix) * 0.38));
+    }
     var rgb = hslToRgb(targetH, targetS, l);
     return a !== undefined && a !== null && a < 0.999
       ? 'rgba(' + rgb[0] + ', ' + rgb[1] + ', ' + rgb[2] + ', ' + a + ')'
       : 'rgb(' + rgb[0] + ', ' + rgb[1] + ', ' + rgb[2] + ')';
   }
   function remapColorString(str, dominantHue) {
-    if (!str || str === 'none' || str === 'transparent') return str;
+    if (!str || str === 'none' || str === 'transparent') return null;
+    if (PAL_VAR.mode !== 'random') return null;
     var changed = false;
     var out = String(str).replace(/rgba?\\(\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)(?:\\s*,\\s*(\\d+(?:\\.\\d+)?))?\\s*\\)/g, function(m, r, g, b, a) {
       var mapped = remapRgb(Number(r), Number(g), Number(b), a !== undefined ? Number(a) : null, dominantHue);
@@ -763,12 +839,24 @@ function buildColorPaletteRemapRuntimeScript(variation) {
     });
     return changed ? out : null;
   }
+  function extractFirstOpaqueColor(bgImg, fallbackBg) {
+    var src = (bgImg && bgImg !== 'none' ? bgImg : '') + ' ' + (fallbackBg || '');
+    var m = src.match(/rgba?\\(\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)(?:\\s*,\\s*(\\d+(?:\\.\\d+)?))?\\s*\\)/g) || [];
+    for (var i = 0; i < m.length; i++) {
+      var nums = m[i].match(/[\\d.]+/g);
+      if (!nums || nums.length < 3) continue;
+      var alpha = nums.length >= 4 ? Number(nums[3]) : 1;
+      if (alpha >= 0.75) return [Number(nums[0]), Number(nums[1]), Number(nums[2])];
+    }
+    return null;
+  }
   function detectDominantHue(canvas) {
     var buckets = new Array(12).fill(0);
-    var all = canvas.querySelectorAll('*');
+    var all = [canvas].concat(Array.prototype.slice.call(canvas.querySelectorAll('*')));
     for (var i = 0; i < Math.min(all.length, 180); i++) {
       var el = all[i];
-      if (el.closest('[data-preserve-color="1"]') || el.tagName === 'IMG') continue;
+      if (el.closest && el.closest('[data-preserve-color="1"]')) continue;
+      if (el.tagName === 'IMG') continue;
       var cs = window.getComputedStyle(el);
       var sample = (cs.backgroundImage && cs.backgroundImage !== 'none' ? cs.backgroundImage : '') + ' ' + cs.backgroundColor + ' ' + cs.color;
       var matches = sample.match(/rgba?\\(\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*\\d+(?:\\s*,\\s*[\\d.]+)?\\s*\\)/g) || [];
@@ -776,7 +864,7 @@ function buildColorPaletteRemapRuntimeScript(variation) {
         var nums = matches[j].match(/[\\d.]+/g);
         if (!nums || nums.length < 3) continue;
         var hsl = rgbToHsl(Number(nums[0]), Number(nums[1]), Number(nums[2]));
-        if (hsl[1] >= 0.20 && hsl[2] > 0.08 && hsl[2] < 0.92) {
+        if (hsl[1] >= 0.18 && hsl[2] > 0.07 && hsl[2] < 0.93) {
           var bIdx = Math.floor(((hsl[0] % 360) + 360) % 360 / 30) % 12;
           buckets[bIdx] += hsl[1];
         }
@@ -800,14 +888,36 @@ function buildColorPaletteRemapRuntimeScript(variation) {
       var tag = (el.tagName || '').toUpperCase();
       if (tag === 'IMG' || tag === 'SCRIPT' || tag === 'STYLE') continue;
       if (tag === 'CANVAS' && el.classList.contains('layer-3d')) {
-        el.style.filter = 'hue-rotate(' + hueDelta + 'deg) saturate(1.06)';
+        if (PAL_VAR.mode === 'random') {
+          el.style.filter = 'hue-rotate(' + hueDelta + 'deg) saturate(1.06)';
+        }
+        if (PAL_VAR.fillMode === 'solid') {
+          el.style.opacity = '0.35';
+        }
         continue;
       }
       var cs = window.getComputedStyle(el);
-      var bgImg = remapColorString(cs.backgroundImage, domHue);
-      if (bgImg) el.style.backgroundImage = bgImg;
-      var bgCol = remapColorString(cs.backgroundColor, domHue);
-      if (bgCol) el.style.backgroundColor = bgCol;
+      if (PAL_VAR.fillMode === 'solid' && cs.backgroundImage && /gradient\\(/i.test(cs.backgroundImage) && !/url\\(/i.test(cs.backgroundImage)) {
+        var firstRgb = extractFirstOpaqueColor(cs.backgroundImage, cs.backgroundColor);
+        if (firstRgb) {
+          var hsl0 = rgbToHsl(firstRgb[0], firstRgb[1], firstRgb[2]);
+          if (el === canvas && PAL_VAR.mode === 'random' && (PAL_VAR.solidDark || PAL_VAR.solidLight)) {
+            el.style.backgroundImage = 'none';
+            el.style.backgroundColor = hsl0[2] < 0.52 ? PAL_VAR.solidDark : PAL_VAR.solidLight;
+          } else {
+            var mappedSolid = PAL_VAR.mode === 'random'
+              ? remapRgb(firstRgb[0], firstRgb[1], firstRgb[2], null, domHue)
+              : null;
+            el.style.backgroundImage = 'none';
+            el.style.backgroundColor = mappedSolid || ('rgb(' + firstRgb[0] + ', ' + firstRgb[1] + ', ' + firstRgb[2] + ')');
+          }
+        }
+      } else {
+        var bgImg = remapColorString(cs.backgroundImage, domHue);
+        if (bgImg) el.style.backgroundImage = bgImg;
+        var bgCol = remapColorString(cs.backgroundColor, domHue);
+        if (bgCol) el.style.backgroundColor = bgCol;
+      }
       var col = remapColorString(cs.color, domHue);
       if (col) el.style.color = col;
       var bCol = remapColorString(cs.borderColor, domHue);
@@ -826,7 +936,7 @@ function buildColorPaletteRemapRuntimeScript(variation) {
         if (st) el.style.stroke = st;
       }
     }
-    window.__TRIMIX_PALETTE_APPLIED__ = PAL_VAR.id;
+    window.__TRIMIX_PALETTE_APPLIED__ = PAL_VAR.id + ':' + PAL_VAR.fillMode;
   }
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', applyPaletteRemap);

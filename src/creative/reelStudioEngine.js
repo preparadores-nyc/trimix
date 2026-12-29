@@ -862,7 +862,7 @@ function buildReelStudioHtml({
       const bg = ctx.createLinearGradient(0, 0, W, H);
       bg.addColorStop(0, PAL.bgA);
       bg.addColorStop(0.55, PAL.bgB);
-      bg.addColorStop(1, '#090d1a');
+      bg.addColorStop(1, PAL.fillMode === 'solid' ? PAL.bgA : '#090d1a');
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, W, H);
 

@@ -21,6 +21,8 @@ const {
 const socialOAuth = require('./oauth/socialOAuth');
 const {
   BATCHES_DIR,
+  ALLOWED_SCHEDULE_HOURS,
+  sanitizeScheduleTime,
   listBrands,
   getBrand,
   upsertBrand,
@@ -53,7 +55,8 @@ const {
   renderBrandKitAsset,
   buildTemplateInfoPreviewHtml,
   renderTemplateThumbnailJpeg,
-  resolveLogoDataUri
+  resolveLogoDataUri,
+  detectChromiumExecutable
 } = require('./creative/trimixRenderer');
 const { getAiEngineStatus } = require('./creative/nanoBananaEngine');
 const {
@@ -80,8 +83,14 @@ const {
 } = require('./creative/copyTonePrefill');
 const {
   COLOR_VARIATION_MODES,
-  COLOR_VARIATION_FREQUENCIES
+  COLOR_VARIATION_FREQUENCIES,
+  COLOR_FILL_MODES,
+  CURATED_RANDOM_PALETTES
 } = require('./creative/colorPaletteEngine');
+const {
+  ALL_TEXT_SLOT_DEFS,
+  inspectTemplateTextSlots
+} = require('./creative/templateTextSlots');
 const {
   PRODUCT_IMAGE_SIZE_OPTIONS,
   PRODUCT_IMAGE_POSITION_OPTIONS,
@@ -723,17 +732,24 @@ app.get('/api/reel-styles', (_req, res) => {
     styles: REEL_STYLE_OPTIONS,
     paces: REEL_PACE_OPTIONS,
     durations: REEL_DURATION_OPTIONS,
-    audioModes: REEL_AUDIO_OPTIONS
+    audioModes: REEL_AUDIO_OPTIONS,
+    colorVariationModes: COLOR_VARIATION_MODES,
+    colorVariationFrequencies: COLOR_VARIATION_FREQUENCIES,
+    colorFillModes: COLOR_FILL_MODES,
+    colorPalettesCount: CURATED_RANDOM_PALETTES.length
   });
 });
 
-// CatÃ¡logo de 22 Plantillas HTML+Canvas 3D Pro (100% Gratis vÃ­a Playwright) + Mis Templates por pÃ¡gina
+// Catálogo de Plantillas HTML+Canvas 3D Pro (100% Gratis vía Playwright) + Mis Plantillas por página
 app.get('/api/templates', (req, res) => {
   const actor = resolveActor(req);
   const category = String(req.query.category || '').trim();
   const q = String(req.query.q || '').trim();
   const brandId = String(req.query.brandId || '').trim() || null;
-  const templates = listTemplates({ category, q, ownerId: actor.ownerId, brandId });
+  const templates = listTemplates({ category, q, ownerId: actor.ownerId, brandId }).map((t) => ({
+    ...t,
+    textSlots: inspectTemplateTextSlots(t)
+  }));
   res.json({
     ok: true,
     total: templates.length,
@@ -746,6 +762,20 @@ app.get('/api/templates', (req, res) => {
     categories: listCategories(actor.ownerId, brandId),
     templates
   });
+});
+
+app.get('/api/templates/:templateId/text-slots', (req, res) => {
+  const actor = resolveActor(req);
+  const tpl = getTemplateById(req.params.templateId, actor.ownerId) || getTemplateById(req.params.templateId, null);
+  if (!tpl) return res.status(404).json({ ok: false, error: 'Plantilla no encontrada' });
+  const brandId = String(req.query.brandId || '').trim();
+  const brand = !actor.isGuest && brandId ? getBrand(brandId, actor.ownerId) : null;
+  const firstProd = Array.isArray(brand?.products) && brand.products.length ? brand.products[0] : null;
+  const slots = inspectTemplateTextSlots(tpl, {
+    hasPrice: true,
+    hasProductImage: Boolean(firstProd?.imageUrl)
+  });
+  return res.json({ ok: true, templateId: tpl.id, templateName: tpl.name, slots });
 });
 
 app.post('/api/templates/custom', uploadTemplateRef.single('image'), async (req, res) => {
@@ -824,54 +854,162 @@ app.get('/api/templates/:templateId/thumb.svg', (req, res) => {
   res.send(svg);
 });
 
+async function buildLivePreviewHtmlForRequest(req, tpl) {
+  const actor = resolveActor(req);
+  const format = req.query.format === 'feed' ? 'feed' : 'story';
+
+  let brand = null;
+  if (actor.isGuest) {
+    // Visitante sin iniciar sesión: JAMÁS mostrar datos de otra cuenta ni páginas guardadas
+    brand = {
+      id: 'guest-preview',
+      name: 'Tu Negocio',
+      website: '',
+      whatsapp: '',
+      logoUrl: '/assets/trimix-symbol.png',
+      logoCustom: false,
+      flyerStyleConfig: { logoVariant: 'auto', logoScale: 1.0, fontScale: 1.0 },
+      products: []
+    };
+  } else {
+    const mine = listBrands(actor.ownerId);
+    const reqBrandId = String(req.query.brandId || '').trim();
+    brand = (reqBrandId ? getBrand(reqBrandId, actor.ownerId) : null) || mine[0];
+  }
+
+  // Overrides opcionales en tiempo real desde la pestaña de Diseño (Web, iOS y Android)
+  const fsc = {
+    ...(brand?.flyerStyleConfig || {}),
+    textSizes: { ...(brand?.flyerStyleConfig?.textSizes || {}) },
+    colorVariation: { ...(brand?.flyerStyleConfig?.colorVariation || {}) },
+    productImageConfig: { ...(brand?.flyerStyleConfig?.productImageConfig || {}) }
+  };
+  if (req.query.logoVariant) fsc.logoVariant = String(req.query.logoVariant);
+  if (req.query.logoScale !== undefined && Number.isFinite(Number(req.query.logoScale))) fsc.logoScale = Number(req.query.logoScale);
+  if (req.query.fontScale !== undefined && Number.isFinite(Number(req.query.fontScale))) fsc.fontScale = Number(req.query.fontScale);
+  if (req.query.textSizes) {
+    try {
+      const parsedTs = JSON.parse(String(req.query.textSizes));
+      if (parsedTs && typeof parsedTs === 'object') {
+        fsc.textSizes = { ...fsc.textSizes, ...parsedTs };
+      }
+    } catch {}
+  }
+  if (req.query.colorMode) fsc.colorVariation.mode = String(req.query.colorMode);
+  if (req.query.colorFreq) fsc.colorVariation.frequency = String(req.query.colorFreq);
+  if (req.query.colorFill) fsc.colorVariation.fillMode = String(req.query.colorFill);
+  if (req.query.prodImgSize) fsc.productImageConfig.size = String(req.query.prodImgSize);
+  if (req.query.prodImgPos) fsc.productImageConfig.position = String(req.query.prodImgPos);
+  if (req.query.prodImgFrame) fsc.productImageConfig.frame = String(req.query.prodImgFrame);
+
+  const effectiveBrand = { ...brand, flyerStyleConfig: fsc };
+
+  const resolveEffectiveBrandLogo = async (b, isDarkTpl) => {
+    const variant = String(b?.flyerStyleConfig?.logoVariant || 'auto').toLowerCase();
+    if (variant === 'none') return '';
+    const lightSrc = b?.logoLightCustom && b?.logoLightUrl ? b.logoLightUrl : (b?.logoCustom && b?.logoUrl ? b.logoUrl : '');
+    const darkSrc = b?.logoDarkCustom && b?.logoDarkUrl ? b.logoDarkUrl : '';
+    let chosen = '';
+    if (variant === 'light') chosen = lightSrc || darkSrc;
+    else if (variant === 'dark') chosen = darkSrc || lightSrc;
+    else chosen = isDarkTpl ? (darkSrc || lightSrc) : (lightSrc || darkSrc);
+    if (!chosen || chosen === '/assets/trimix-symbol.png') return '';
+    return resolveLogoDataUri(chosen);
+  };
+
+  const logoDataUri = await resolveEffectiveBrandLogo(effectiveBrand, tpl.dark !== false);
+  const activeProd = Array.isArray(effectiveBrand?.products) && effectiveBrand.products.length ? effectiveBrand.products[0] : null;
+  const productImageDataUri = activeProd?.imageUrl ? await resolveLogoDataUri(activeProd.imageUrl) : '';
+  const seedSalt = Number(req.query.seedSalt || 0);
+  const html = buildTemplateInfoPreviewHtml(
+    effectiveBrand,
+    tpl,
+    format,
+    logoDataUri,
+    productImageDataUri,
+    { seedSalt, productImageConfig: fsc.productImageConfig }
+  );
+  return { html, format };
+}
+
+// Pool ligero de Chromium compartido para renders rápidos de vista previa en vivo (iOS / Android)
+let livePreviewBrowser = null;
+let livePreviewIdleTimer = null;
+let livePreviewQueue = Promise.resolve();
+
+async function renderLivePreviewJpegBuffer(html, format = 'story') {
+  const { chromium } = require('playwright-core');
+  const task = async () => {
+    if (livePreviewIdleTimer) {
+      clearTimeout(livePreviewIdleTimer);
+      livePreviewIdleTimer = null;
+    }
+    if (!livePreviewBrowser || !livePreviewBrowser.isConnected()) {
+      const execPath = detectChromiumExecutable();
+      livePreviewBrowser = await chromium.launch({
+        headless: true,
+        ...(execPath ? { executablePath: execPath } : {}),
+        args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
+      });
+    }
+    const page = await livePreviewBrowser.newPage({
+      viewport: { width: 1080, height: format === 'feed' ? 1080 : 1920 },
+      deviceScaleFactor: 0.45
+    });
+    try {
+      await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 15000 });
+      await page.evaluate(async () => {
+        const t0 = Date.now();
+        while (!(window.__TRIMIX_3D_READY__ && window.__TRIMIX_FIT_READY__) && Date.now() - t0 < 2200) {
+          await new Promise((r) => setTimeout(r, 30));
+        }
+        if (document.fonts && document.fonts.ready) {
+          await Promise.race([document.fonts.ready.catch(() => {}), new Promise((r) => setTimeout(r, 800))]);
+        }
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      });
+      return await page.screenshot({ type: 'jpeg', quality: 82 });
+    } finally {
+      await page.close().catch(() => {});
+      livePreviewIdleTimer = setTimeout(() => {
+        if (livePreviewBrowser) {
+          livePreviewBrowser.close().catch(() => {});
+          livePreviewBrowser = null;
+        }
+      }, 45000);
+    }
+  };
+  const next = livePreviewQueue.then(task, task);
+  livePreviewQueue = next.catch(() => {});
+  return next;
+}
+
 app.get('/api/templates/:templateId/preview', async (req, res) => {
   try {
     const actor = resolveActor(req);
     const tpl = getTemplateById(req.params.templateId, actor.ownerId) || getTemplateById(req.params.templateId, null);
     if (!tpl) return res.status(404).send('Plantilla no encontrada');
-    const format = req.query.format === 'feed' ? 'feed' : 'story';
-
-    let brand = null;
-    if (actor.isGuest) {
-      // Visitante sin iniciar sesión: JAMÁS mostrar datos de otra cuenta ni páginas guardadas
-      brand = {
-        id: 'guest-preview',
-        name: 'Tu Negocio',
-        website: '',
-        whatsapp: '',
-        logoUrl: '/assets/trimix-symbol.png',
-        logoCustom: false,
-        flyerStyleConfig: { logoVariant: 'auto', logoScale: 1.0, fontScale: 1.0 },
-        products: []
-      };
-    } else {
-      const mine = listBrands(actor.ownerId);
-      const reqBrandId = String(req.query.brandId || '').trim();
-      brand = (reqBrandId ? getBrand(reqBrandId, actor.ownerId) : null) || mine[0];
-    }
-
-    const resolveEffectiveBrandLogo = async (b, isDarkTpl) => {
-      const variant = String(b?.flyerStyleConfig?.logoVariant || 'auto').toLowerCase();
-      if (variant === 'none') return '';
-      const lightSrc = b?.logoLightCustom && b?.logoLightUrl ? b.logoLightUrl : (b?.logoCustom && b?.logoUrl ? b.logoUrl : '');
-      const darkSrc = b?.logoDarkCustom && b?.logoDarkUrl ? b.logoDarkUrl : '';
-      let chosen = '';
-      if (variant === 'light') chosen = lightSrc || darkSrc;
-      else if (variant === 'dark') chosen = darkSrc || lightSrc;
-      else chosen = isDarkTpl ? (darkSrc || lightSrc) : (lightSrc || darkSrc);
-      if (!chosen || chosen === '/assets/trimix-symbol.png') return '';
-      return resolveLogoDataUri(chosen);
-    };
-
-    const logoDataUri = await resolveEffectiveBrandLogo(brand, tpl.dark !== false);
-    const activeProd = Array.isArray(brand?.products) && brand.products.length ? brand.products[0] : null;
-    const productImageDataUri = activeProd?.imageUrl ? await resolveLogoDataUri(activeProd.imageUrl) : '';
-    const html = buildTemplateInfoPreviewHtml(brand, tpl, format, logoDataUri, productImageDataUri);
+    const { html } = await buildLivePreviewHtmlForRequest(req, tpl);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
     return res.send(html);
   } catch (err) {
     return res.status(500).send(String(err.message || 'Error generando vista previa'));
+  }
+});
+
+app.get('/api/templates/:templateId/preview-image', async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const tpl = getTemplateById(req.params.templateId, actor.ownerId) || getTemplateById(req.params.templateId, null);
+    if (!tpl) return res.status(404).json({ ok: false, error: 'Plantilla no encontrada' });
+    const { html, format } = await buildLivePreviewHtmlForRequest(req, tpl);
+    const jpegBuf = await renderLivePreviewJpegBuffer(html, format);
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(jpegBuf);
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: String(err.message || 'Error renderizando vista previa en vivo') });
   }
 });
 
@@ -1635,7 +1773,11 @@ app.get('/api/flyer-customization-options', (_req, res) => {
     productImagePositions: PRODUCT_IMAGE_POSITION_OPTIONS,
     productImageFrames: PRODUCT_IMAGE_FRAME_OPTIONS,
     colorVariationModes: COLOR_VARIATION_MODES,
-    colorVariationFrequencies: COLOR_VARIATION_FREQUENCIES
+    colorVariationFrequencies: COLOR_VARIATION_FREQUENCIES,
+    colorFillModes: COLOR_FILL_MODES,
+    colorPalettesCount: CURATED_RANDOM_PALETTES.length,
+    scheduleHours: ALLOWED_SCHEDULE_HOURS,
+    allTextSlots: ALL_TEXT_SLOT_DEFS
   });
 });
 
@@ -2112,7 +2254,7 @@ app.post('/api/brands/:brandId/schedule', (req, res) => {
     id: brand.id,
     schedule: {
       enabled: enable,
-      time: String(req.body?.time || brand.schedule?.time || '11:00'),
+      time: sanitizeScheduleTime(req.body?.time || brand.schedule?.time || '11:00'),
       timezone: String(req.body?.timezone || 'America/Santiago'),
       targets
     }

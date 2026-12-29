@@ -4,7 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const DATA_DIR = path.join(__dirname, '..', '..', 'data');
+const DATA_DIR = process.env.TRIMIX_DATA_DIR
+  ? path.resolve(process.env.TRIMIX_DATA_DIR)
+  : path.join(__dirname, '..', '..', 'data');
 const SESSIONS_DIR = path.join(DATA_DIR, 'sessions');
 const VAULT_FILE = path.join(DATA_DIR, 'trimix-vault.enc.json');
 const KEY_FILE = path.join(DATA_DIR, '.vault.key');

@@ -224,6 +224,45 @@ class TrimixApiClient {
     );
   }
 
+  String buildLivePreviewImageUrl({
+    required String templateId,
+    required String brandId,
+    String format = 'story',
+    String logoVariant = 'auto',
+    double logoScale = 1.0,
+    double fontScale = 1.0,
+    Map<String, double> textSizes = const {},
+    String colorMode = 'original',
+    String colorFreq = 'per_piece',
+    String colorFill = 'gradient',
+    int seedSalt = 0,
+    String prodImgSize = 'medium',
+    String prodImgPos = 'auto',
+    String prodImgFrame = 'card_glass',
+    int revision = 0,
+  }) {
+    final qp = <String, String>{
+      'format': format,
+      'brandId': brandId,
+      'logoVariant': logoVariant,
+      'logoScale': logoScale.toStringAsFixed(2),
+      'fontScale': fontScale.toStringAsFixed(2),
+      'textSizes': jsonEncode(textSizes),
+      'colorMode': colorMode,
+      'colorFreq': colorFreq,
+      'colorFill': colorFill,
+      'seedSalt': '$seedSalt',
+      'prodImgSize': prodImgSize,
+      'prodImgPos': prodImgPos,
+      'prodImgFrame': prodImgFrame,
+      'rev': '$revision',
+      if (_token.isNotEmpty) 'token': _token,
+    };
+    final uri = Uri.parse(resolveUrl('/api/templates/${Uri.encodeComponent(templateId)}/preview-image'))
+        .replace(queryParameters: qp);
+    return uri.toString();
+  }
+
   // ---- Marcas / Páginas ----
   Future<Map<String, dynamic>> listBrands() => _request('GET', '/api/brands');
   Future<Map<String, dynamic>> saveBrand(Map<String, dynamic> patch) =>

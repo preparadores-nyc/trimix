@@ -64,6 +64,30 @@ class _StepPublishViewState extends State<StepPublishView> {
   String _selectedCopyTplId = '';
   List<Map<String, dynamic>> _copyTemplates = [];
 
+  static const List<Map<String, String>> _scheduleHourOptions = [
+    {'value': '05:00', 'label': '05:00 AM'},
+    {'value': '06:00', 'label': '06:00 AM'},
+    {'value': '07:00', 'label': '07:00 AM'},
+    {'value': '08:00', 'label': '08:00 AM'},
+    {'value': '09:00', 'label': '09:00 AM'},
+    {'value': '10:00', 'label': '10:00 AM'},
+    {'value': '11:00', 'label': '11:00 AM'},
+    {'value': '12:00', 'label': '12:00 PM'},
+    {'value': '13:00', 'label': '13:00 (1:00 PM)'},
+    {'value': '14:00', 'label': '14:00 (2:00 PM)'},
+    {'value': '15:00', 'label': '15:00 (3:00 PM)'},
+    {'value': '16:00', 'label': '16:00 (4:00 PM)'},
+    {'value': '17:00', 'label': '17:00 (5:00 PM)'},
+    {'value': '18:00', 'label': '18:00 (6:00 PM)'},
+  ];
+
+  String _clampScheduleHour(String raw) {
+    final parts = raw.split(':');
+    final h = int.tryParse(parts.isNotEmpty ? parts[0] : '11') ?? 11;
+    final clamped = h.clamp(5, 18);
+    return '${clamped.toString().padLeft(2, '0')}:00';
+  }
+
   static const List<Map<String, String>> _toneOptions = [
     {'id': 'moderno', 'label': 'Moderno y Fresco'},
     {'id': 'atrevido', 'label': 'Atrevido y Disruptivo'},
@@ -97,7 +121,7 @@ class _StepPublishViewState extends State<StepPublishView> {
     if (b == null) return;
     _loadedBrandId = (b['id'] ?? '').toString();
     final sc = (b['schedule'] as Map<String, dynamic>?) ?? {};
-    _schedTime = (sc['time'] ?? '11:00').toString();
+    _schedTime = _clampScheduleHour((sc['time'] ?? '11:00').toString());
     _loadLatestJob(_loadedBrandId);
   }
 
@@ -1470,12 +1494,10 @@ class _StepPublishViewState extends State<StepPublishView> {
           children: [
             Expanded(
               child: DropdownButtonFormField<String>(
-                initialValue: const ['09:00', '10:00', '11:00', '12:00', '15:00', '18:00', '20:00'].contains(_schedTime)
-                    ? _schedTime
-                    : '11:00',
-                decoration: const InputDecoration(labelText: 'Hora diaria (Chile)'),
-                items: const ['09:00', '10:00', '11:00', '12:00', '15:00', '18:00', '20:00']
-                    .map((h) => DropdownMenuItem(value: h, child: Text('$h hrs', style: const TextStyle(fontSize: 14))))
+                initialValue: _clampScheduleHour(_schedTime),
+                decoration: const InputDecoration(labelText: 'Hora diaria (5:00 AM a 18:00 PM · Chile)'),
+                items: _scheduleHourOptions
+                    .map((h) => DropdownMenuItem(value: h['value'], child: Text(h['label']!, style: const TextStyle(fontSize: 13.5))))
                     .toList(),
                 onChanged: (v) {
                   if (v != null) setState(() => _schedTime = v);

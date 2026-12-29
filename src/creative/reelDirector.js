@@ -9,7 +9,7 @@
  */
 
 const { cleanPublicWebsite, cleanPublicWhatsapp, stripEmojis } = require('./templateUtils');
-const { buildReelPaletteFromVariation } = require('./colorPaletteEngine');
+const { buildReelPaletteFromVariation, sanitizeColorVariationConfig } = require('./colorPaletteEngine');
 
 const REEL_STYLE_OPTIONS = [
   {
@@ -182,7 +182,8 @@ function sanitizeReelConfig(raw = {}) {
   const prompt = String(src.prompt || '').replace(/\s+/g, ' ').trim().slice(0, 600);
   const showCaptions = src.showCaptions !== false;
   const rotation = sanitizeReelRotation(src.rotation);
-  return { style, pace, durationSec, audioMode, prompt, showCaptions, rotation };
+  const colorVariation = sanitizeColorVariationConfig(src.colorVariation);
+  return { style, pace, durationSec, audioMode, prompt, showCaptions, rotation, colorVariation };
 }
 
 function resolveReelStyleForDay(brandOrReelConfig = {}, dayOffset = 0, timezone = '') {
@@ -301,7 +302,20 @@ function buildLocalStoryboard({ brand, productOfTheDay, featuredProduct, feedTop
   const website = cleanPublicWebsite(feedTopic?.ctaUrl || productOfTheDay?.ctaUrl || brand?.website || '');
   const whatsapp = cleanPublicWhatsapp(brand?.whatsapp || '');
   const ctaLabel = stripEmojis(feedTopic?.ctaLabel || 'SOLICITAR AHORA').toUpperCase();
-  const palette = buildReelPaletteFromVariation(colorPaletteVariation, cfg.style) || detectMoodPalette(cfg.prompt, cfg.style);
+  const basePalette = detectMoodPalette(cfg.prompt, cfg.style);
+  const varPalette = buildReelPaletteFromVariation(colorPaletteVariation, cfg.style);
+  const palette = varPalette
+    ? (varPalette.preserveBaseColors
+      ? {
+          ...basePalette,
+          bgB: varPalette.fillMode === 'solid' ? basePalette.bgA : basePalette.bgB,
+          fillMode: varPalette.fillMode
+        }
+      : varPalette)
+    : { ...basePalette, fillMode: cfg.colorVariation?.fillMode === 'solid' ? 'solid' : 'gradient' };
+  if (palette.fillMode === 'solid') {
+    palette.bgB = palette.bgA;
+  }
 
   const clauses = splitPromptClauses(cfg.prompt);
   const feat0 = stripEmojis(productOfTheDay?.features?.[0] || storyTopics?.[0]?.cards?.[0]?.desc || feedTopic?.detailDescription || `Conoce ${productName} en ${brandName}.`);

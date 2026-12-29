@@ -106,6 +106,13 @@ function navigateTo(viewId, pushHash = true) {
     }
   }
 
+  if (target === 'paso-estilo') {
+    requestAnimationFrame(() => {
+      if (typeof fitLiveDesignIframeScale === 'function') fitLiveDesignIframeScale();
+      if (typeof scheduleLiveDesignPreviewReload === 'function') scheduleLiveDesignPreviewReload(false);
+    });
+  }
+
   if (target === 'paso-publicar') {
     updateLaunchSummary();
   }
@@ -1424,35 +1431,31 @@ function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
   if ($('flyerLogoScaleVal')) $('flyerLogoScaleVal').textContent = `${Math.round((Number(fsc.logoScale) || 1.0) * 100)}%`;
   if ($('flyerFontScale')) $('flyerFontScale').value = String(Math.round((Number(fsc.fontScale) || 1.0) * 100));
   if ($('flyerFontScaleVal')) $('flyerFontScaleVal').textContent = `${Math.round((Number(fsc.fontScale) || 1.0) * 100)}%`;
-  const sizePairs = [
-    ['flyerSizeTitle', 'flyerSizeTitleVal', ts.title],
-    ['flyerSizeAccent', 'flyerSizeAccentVal', ts.accent],
-    ['flyerSizeDetail', 'flyerSizeDetailVal', ts.detail],
-    ['flyerSizePoints', 'flyerSizePointsVal', ts.points],
-    ['flyerSizeCta', 'flyerSizeCtaVal', ts.cta]
-  ];
-  for (const [inpId, valId, rawVal] of sizePairs) {
-    const pct = Math.round((Number(rawVal) || 1.0) * 100);
-    if ($(inpId)) $(inpId).value = String(pct);
-    if ($(valId)) $(valId).textContent = `${pct}%`;
-  }
-  const cv = fsc.colorVariation || { mode: 'original', frequency: 'per_piece', applyToReel: true };
+  renderDynamicTextSlotsForActiveTemplate(activeTplId, ts);
+  const cv = fsc.colorVariation || { mode: 'original', frequency: 'per_piece', fillMode: 'gradient', applyToReel: true };
   if ($('colorVariationModeSelect')) $('colorVariationModeSelect').value = cv.mode === 'random' ? 'random' : 'original';
+  if ($('colorVariationFillSelect')) $('colorVariationFillSelect').value = cv.fillMode === 'solid' ? 'solid' : 'gradient';
   if ($('colorVariationFreqSelect')) $('colorVariationFreqSelect').value = cv.frequency === 'daily' ? 'daily' : 'per_piece';
   if ($('chkColorApplyReel')) $('chkColorApplyReel').checked = cv.applyToReel !== false;
   const isRandColor = cv.mode === 'random';
-  if ($('colorVariationFreqWrap')) $('colorVariationFreqWrap').style.display = isRandColor ? 'flex' : 'none';
+  const fillLbl = cv.fillMode === 'solid' ? 'Color fijo' : 'Degradado';
+  if ($('colorVariationFreqWrap')) $('colorVariationFreqWrap').style.display = isRandColor ? 'grid' : 'none';
   if ($('colorVariationExtraWrap')) $('colorVariationExtraWrap').style.display = isRandColor ? 'block' : 'none';
+  if ($('btnShuffleLivePalette')) $('btnShuffleLivePalette').style.display = isRandColor ? 'inline-flex' : 'none';
   if ($('colorVariationBadge')) {
     $('colorVariationBadge').textContent = !isRandColor
-      ? 'Original'
-      : (cv.frequency === 'daily' ? 'Random · 1 cambio/día' : 'Random · Cada pieza');
-    $('colorVariationBadge').className = `badge ${isRandColor ? 'ok' : ''}`;
+      ? `Original · ${fillLbl}`
+      : (cv.frequency === 'daily' ? `Random 1/día · ${fillLbl}` : `Random c/pieza · ${fillLbl}`);
+    $('colorVariationBadge').className = `badge ${(isRandColor || cv.fillMode === 'solid') ? 'ok' : ''}`;
+  }
+  if ($('tplRotPillBadge')) {
+    $('tplRotPillBadge').textContent = rotEnabled ? `Activo (${rotIds.length || myTemplates.length})` : 'Opcional';
   }
   const pic = fsc.productImageConfig || { size: 'medium', position: 'auto', frame: 'card_glass' };
   if ($('prodImgSizeSelect')) $('prodImgSizeSelect').value = pic.size || 'medium';
   if ($('prodImgPosSelect')) $('prodImgPosSelect').value = pic.position || 'auto';
   if ($('prodImgFrameSelect')) $('prodImgFrameSelect').value = pic.frame || 'card_glass';
+  scheduleLiveDesignPreviewReload(false);
 
   grid.innerHTML = filtered.map((t) => {
     const isSel = !rotEnabled && activeTplId === t.id;
@@ -1558,6 +1561,9 @@ function collectReelConfigFromDom(overrideStyle = null, overrideRotation = null)
     styles: Array.isArray(prevRot.styles) ? prevRot.styles : []
   };
   const durVal = Number($('reelDurationSelect')?.value || b?.reelConfig?.durationSec || 12);
+  const reelColorMode = $('reelColorModeSelect')?.value === 'random' ? 'random' : 'original';
+  const reelColorFill = $('reelColorFillSelect')?.value === 'solid' ? 'solid' : 'gradient';
+  const reelColorFreq = $('reelColorFreqSelect')?.value === 'daily' ? 'daily' : 'per_piece';
   return {
     style: activeStyle,
     prompt: $('reelCustomPrompt')?.value?.trim() || '',
@@ -1568,6 +1574,12 @@ function collectReelConfigFromDom(overrideStyle = null, overrideRotation = null)
     rotation: {
       enabled: Boolean(nextRot.enabled),
       styles: [...new Set((Array.isArray(nextRot.styles) ? nextRot.styles : []).map(String).filter(Boolean))]
+    },
+    colorVariation: {
+      mode: reelColorMode,
+      frequency: reelColorFreq,
+      fillMode: reelColorFill,
+      applyToReel: true
     }
   };
 }
@@ -1646,6 +1658,19 @@ function renderReelCustomizer(b) {
     $('reelAudioSelect').value = mappedAudio;
   }
   if ($('chkReelCaptions')) $('chkReelCaptions').checked = rc.showCaptions !== false;
+  const rcv = rc.colorVariation || { mode: 'original', frequency: 'per_piece', fillMode: 'gradient' };
+  const rRand = rcv.mode === 'random';
+  const rFillLbl = rcv.fillMode === 'solid' ? 'Color fijo' : 'Degradado';
+  if ($('reelColorModeSelect')) $('reelColorModeSelect').value = rRand ? 'random' : 'original';
+  if ($('reelColorFillSelect')) $('reelColorFillSelect').value = rcv.fillMode === 'solid' ? 'solid' : 'gradient';
+  if ($('reelColorFreqSelect')) $('reelColorFreqSelect').value = rcv.frequency === 'daily' ? 'daily' : 'per_piece';
+  if ($('reelColorFreqWrap')) $('reelColorFreqWrap').style.display = rRand ? 'flex' : 'none';
+  if ($('reelColorBadge')) {
+    $('reelColorBadge').textContent = !rRand
+      ? `Original · ${rFillLbl}`
+      : (rcv.frequency === 'daily' ? `Random 1/día · ${rFillLbl}` : `Random c/Reel · ${rFillLbl}`);
+    $('reelColorBadge').className = `badge ${(rRand || rcv.fillMode === 'solid') ? 'ok' : ''}`;
+  }
 
   grid.innerHTML = reelStyleOptions.map((opt) => {
     const isSel = !rotEnabled && opt.id === activeStyle;
@@ -1812,27 +1837,67 @@ $('btnReelRotClear')?.addEventListener('click', () => {
 
 $('btnSaveReelConfig')?.addEventListener('click', () => persistReelConfig(null, true));
 $('reelStyleSelect')?.addEventListener('change', () => persistReelConfig($('reelStyleSelect').value, true));
-['reelDurationSelect', 'reelPaceSelect', 'reelAudioSelect', 'chkReelCaptions'].forEach((id) => {
+['reelDurationSelect', 'reelPaceSelect', 'reelAudioSelect', 'chkReelCaptions', 'reelColorModeSelect', 'reelColorFillSelect', 'reelColorFreqSelect'].forEach((id) => {
   $(id)?.addEventListener('change', () => persistReelConfig(null, true));
 });
 
-let flyerStyleSavePromise = Promise.resolve();
-function persistFlyerStyleConfig() {
-  if (!activeBrandId) return Promise.resolve();
-  const cfg = {
+const ALL_TEXT_SLOTS_FALLBACK = [
+  { id: 'brand', label: 'Nombre de marca / Encabezado' },
+  { id: 'tag', label: 'Etiqueta / Categoría superior' },
+  { id: 'title', label: 'Titular principal' },
+  { id: 'accent', label: 'Subtítulo / Destacado' },
+  { id: 'price', label: 'Precio / Chip de oferta' },
+  { id: 'detail', label: 'Descripción / Texto principal' },
+  { id: 'points', label: 'Puntos destacados / Pasos' },
+  { id: 'bubble', label: 'Mensajes / Comparativa / Tarjetas' },
+  { id: 'cta', label: 'Botón de acción (CTA)' },
+  { id: 'footer', label: 'Pie / Sitio web / Contacto' }
+];
+
+let liveDesignFormat = 'story';
+let liveDesignSeedSalt = 0;
+let livePreviewTimer = null;
+let lastLivePreviewUrl = '';
+
+function fitLiveDesignIframeScale() {
+  const vp = $('liveDesignViewport');
+  const ifr = $('liveDesignIframe');
+  if (!vp || !ifr) return;
+  const vw = vp.clientWidth || 300;
+  const scale = vw / 1080;
+  ifr.style.transform = `scale(${scale})`;
+}
+
+window.addEventListener('resize', fitLiveDesignIframeScale);
+
+function collectFlyerStyleConfigFromDom() {
+  const b = getActiveBrandObj();
+  const prevTs = b?.flyerStyleConfig?.textSizes || {};
+  const textSizes = {
+    brand: Number(prevTs.brand || 1.0),
+    tag: Number(prevTs.tag || 1.0),
+    title: Number(prevTs.title || 1.0),
+    accent: Number(prevTs.accent || 1.0),
+    price: Number(prevTs.price || 1.0),
+    detail: Number(prevTs.detail || 1.0),
+    points: Number(prevTs.points || 1.0),
+    bubble: Number(prevTs.bubble || 1.0),
+    cta: Number(prevTs.cta || 1.0),
+    footer: Number(prevTs.footer || 1.0)
+  };
+  document.querySelectorAll('[data-text-slot-slider]').forEach((inp) => {
+    const slotId = inp.dataset.textSlotSlider;
+    if (slotId) textSizes[slotId] = Number(inp.value || 100) / 100;
+  });
+  return {
     logoVariant: $('flyerLogoVariant')?.value || 'auto',
     logoScale: Number($('flyerLogoScale')?.value || 100) / 100,
     fontScale: Number($('flyerFontScale')?.value || 100) / 100,
-    textSizes: {
-      title: Number($('flyerSizeTitle')?.value || 100) / 100,
-      accent: Number($('flyerSizeAccent')?.value || 100) / 100,
-      detail: Number($('flyerSizeDetail')?.value || 100) / 100,
-      points: Number($('flyerSizePoints')?.value || 100) / 100,
-      cta: Number($('flyerSizeCta')?.value || 100) / 100
-    },
+    textSizes,
     colorVariation: {
       mode: $('colorVariationModeSelect')?.value === 'random' ? 'random' : 'original',
       frequency: $('colorVariationFreqSelect')?.value === 'daily' ? 'daily' : 'per_piece',
+      fillMode: $('colorVariationFillSelect')?.value === 'solid' ? 'solid' : 'gradient',
       applyToReel: $('chkColorApplyReel') ? Boolean($('chkColorApplyReel').checked) : true
     },
     productImageConfig: {
@@ -1841,24 +1906,130 @@ function persistFlyerStyleConfig() {
       frame: $('prodImgFrameSelect')?.value || 'card_glass'
     }
   };
+}
+
+function pushInstantLiveStyleToIframe() {
+  const ifr = $('liveDesignIframe');
+  if (!ifr || !ifr.contentWindow) return;
+  const cfg = collectFlyerStyleConfigFromDom();
+  try {
+    ifr.contentWindow.postMessage({
+      type: 'trimix-live-style',
+      fontScale: cfg.fontScale,
+      logoScale: cfg.logoScale,
+      textSizes: cfg.textSizes
+    }, '*');
+  } catch {}
+}
+
+function buildLiveDesignPreviewUrl() {
+  const b = getActiveBrandObj();
+  const activeTplId = b?.storyTemplateId && b.storyTemplateId !== 'ai-auto' ? b.storyTemplateId : 'glass-pink';
+  const cfg = collectFlyerStyleConfigFromDom();
+  const params = new URLSearchParams({
+    format: liveDesignFormat,
+    brandId: activeBrandId || '',
+    logoVariant: cfg.logoVariant,
+    logoScale: String(cfg.logoScale),
+    fontScale: String(cfg.fontScale),
+    textSizes: JSON.stringify(cfg.textSizes),
+    colorMode: cfg.colorVariation.mode,
+    colorFreq: cfg.colorVariation.frequency,
+    colorFill: cfg.colorVariation.fillMode,
+    seedSalt: String(liveDesignSeedSalt),
+    prodImgSize: cfg.productImageConfig.size,
+    prodImgPos: cfg.productImageConfig.position,
+    prodImgFrame: cfg.productImageConfig.frame
+  });
+  if (authToken) params.set('token', authToken);
+  return `${API_BASE}/api/templates/${encodeURIComponent(activeTplId)}/preview?${params.toString()}`;
+}
+
+function scheduleLiveDesignPreviewReload(force = false) {
+  clearTimeout(livePreviewTimer);
+  livePreviewTimer = setTimeout(() => {
+    const ifr = $('liveDesignIframe');
+    const vp = $('liveDesignViewport');
+    if (!ifr || !vp) return;
+    const b = getActiveBrandObj();
+    const activeTplId = b?.storyTemplateId && b.storyTemplateId !== 'ai-auto' ? b.storyTemplateId : 'glass-pink';
+    const tplObj = myTemplates.find((x) => x.id === activeTplId);
+    if ($('liveDesignTitle')) $('liveDesignTitle').textContent = tplObj?.name || activeTplId;
+    vp.classList.toggle('is-story', liveDesignFormat === 'story');
+    vp.classList.toggle('is-feed', liveDesignFormat === 'feed');
+    fitLiveDesignIframeScale();
+    const nextUrl = buildLiveDesignPreviewUrl();
+    if ($('liveDesignOpenLink')) $('liveDesignOpenLink').href = nextUrl;
+    if (!force && nextUrl === lastLivePreviewUrl) return;
+    lastLivePreviewUrl = nextUrl;
+    if ($('liveDesignLoader')) $('liveDesignLoader').classList.add('visible');
+    ifr.onload = () => {
+      if ($('liveDesignLoader')) $('liveDesignLoader').classList.remove('visible');
+      fitLiveDesignIframeScale();
+    };
+    ifr.src = nextUrl;
+  }, force ? 40 : 220);
+}
+
+function renderDynamicTextSlotsForActiveTemplate(activeTplId, savedTextSizes = {}) {
+  const container = $('dynamicTextSlotsGrid');
+  if (!container) return;
+  const tplObj = myTemplates.find((x) => x.id === activeTplId);
+  const slots = Array.isArray(tplObj?.textSlots) && tplObj.textSlots.length
+    ? tplObj.textSlots
+    : ALL_TEXT_SLOTS_FALLBACK;
+  if ($('accTextsCountBadge')) {
+    $('accTextsCountBadge').textContent = `${slots.length} textos detectados · Opcional`;
+  }
+  if ($('tplSlotsHint')) {
+    $('tplSlotsHint').textContent = `Plantilla "${tplObj?.name || activeTplId}": ${slots.length} bloques de texto editables en vivo.`;
+  }
+  container.innerHTML = slots.map((s) => {
+    const pct = Math.round((Number(savedTextSizes?.[s.id]) || 1.0) * 100);
+    return `
+      <div class="field-clean">
+        <label for="slotSlider_${escHtml(s.id)}">${escHtml(s.label)}: <strong id="slotVal_${escHtml(s.id)}">${pct}%</strong></label>
+        <input id="slotSlider_${escHtml(s.id)}" type="range" min="55" max="185" step="5" value="${pct}" data-text-slot-slider="${escHtml(s.id)}" />
+      </div>
+    `;
+  }).join('');
+
+  container.querySelectorAll('[data-text-slot-slider]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const sid = inp.dataset.textSlotSlider;
+      if ($(`slotVal_${sid}`)) $(`slotVal_${sid}`).textContent = `${inp.value}%`;
+      pushInstantLiveStyleToIframe();
+    });
+    inp.addEventListener('change', () => {
+      persistFlyerStyleConfig(false);
+    });
+  });
+}
+
+let flyerStyleSavePromise = Promise.resolve();
+function persistFlyerStyleConfig(reloadPreview = true) {
+  if (!activeBrandId) return Promise.resolve();
+  const cfg = collectFlyerStyleConfigFromDom();
   const isRandColor = cfg.colorVariation.mode === 'random';
-  if ($('colorVariationFreqWrap')) $('colorVariationFreqWrap').style.display = isRandColor ? 'flex' : 'none';
+  const fillLbl = cfg.colorVariation.fillMode === 'solid' ? 'Color fijo' : 'Degradado';
+  if ($('colorVariationFreqWrap')) $('colorVariationFreqWrap').style.display = isRandColor ? 'grid' : 'none';
   if ($('colorVariationExtraWrap')) $('colorVariationExtraWrap').style.display = isRandColor ? 'block' : 'none';
+  if ($('btnShuffleLivePalette')) $('btnShuffleLivePalette').style.display = isRandColor ? 'inline-flex' : 'none';
   if ($('colorVariationBadge')) {
     $('colorVariationBadge').textContent = !isRandColor
-      ? 'Original'
-      : (cfg.colorVariation.frequency === 'daily' ? 'Random · 1 cambio/día' : 'Random · Cada pieza');
-    $('colorVariationBadge').className = `badge ${isRandColor ? 'ok' : ''}`;
+      ? `Original · ${fillLbl}`
+      : (cfg.colorVariation.frequency === 'daily' ? `Random 1/día · ${fillLbl}` : `Random c/pieza · ${fillLbl}`);
+    $('colorVariationBadge').className = `badge ${(isRandColor || cfg.colorVariation.fillMode === 'solid') ? 'ok' : ''}`;
   }
   if ($('flyerLogoScaleVal')) $('flyerLogoScaleVal').textContent = `${Math.round(cfg.logoScale * 100)}%`;
   if ($('flyerFontScaleVal')) $('flyerFontScaleVal').textContent = `${Math.round(cfg.fontScale * 100)}%`;
-  if ($('flyerSizeTitleVal')) $('flyerSizeTitleVal').textContent = `${Math.round(cfg.textSizes.title * 100)}%`;
-  if ($('flyerSizeAccentVal')) $('flyerSizeAccentVal').textContent = `${Math.round(cfg.textSizes.accent * 100)}%`;
-  if ($('flyerSizeDetailVal')) $('flyerSizeDetailVal').textContent = `${Math.round(cfg.textSizes.detail * 100)}%`;
-  if ($('flyerSizePointsVal')) $('flyerSizePointsVal').textContent = `${Math.round(cfg.textSizes.points * 100)}%`;
-  if ($('flyerSizeCtaVal')) $('flyerSizeCtaVal').textContent = `${Math.round(cfg.textSizes.cta * 100)}%`;
   const idx = brands.findIndex((x) => x.id === activeBrandId);
   if (idx >= 0) brands[idx] = { ...brands[idx], flyerStyleConfig: cfg };
+  if (reloadPreview) {
+    scheduleLiveDesignPreviewReload(true);
+  } else {
+    pushInstantLiveStyleToIframe();
+  }
   const req = api('/api/brands', {
     method: 'POST',
     body: JSON.stringify({ id: activeBrandId, flyerStyleConfig: cfg })
@@ -1866,32 +2037,53 @@ function persistFlyerStyleConfig() {
   flyerStyleSavePromise = req;
   return req;
 }
-[
-  ['flyerLogoVariant', null],
-  ['flyerLogoScale', 'flyerLogoScaleVal'],
-  ['flyerFontScale', 'flyerFontScaleVal'],
-  ['flyerSizeTitle', 'flyerSizeTitleVal'],
-  ['flyerSizeAccent', 'flyerSizeAccentVal'],
-  ['flyerSizeDetail', 'flyerSizeDetailVal'],
-  ['flyerSizePoints', 'flyerSizePointsVal'],
-  ['flyerSizeCta', 'flyerSizeCtaVal'],
-  ['colorVariationModeSelect', null],
-  ['colorVariationFreqSelect', null],
-  ['chkColorApplyReel', null],
-  ['prodImgSizeSelect', null],
-  ['prodImgPosSelect', null],
-  ['prodImgFrameSelect', null]
-].forEach(([id, valId]) => {
+
+['flyerLogoScale', 'flyerFontScale'].forEach((id) => {
   $(id)?.addEventListener('input', () => {
-    if (valId && $(valId) && $(id)) $(valId).textContent = `${$(id).value}%`;
+    if ($(`${id}Val`) && $(id)) $(`${id}Val`).textContent = `${$(id).value}%`;
+    pushInstantLiveStyleToIframe();
   });
-  $(id)?.addEventListener('change', persistFlyerStyleConfig);
+  $(id)?.addEventListener('change', () => persistFlyerStyleConfig(false));
 });
+
+[
+  'flyerLogoVariant',
+  'colorVariationModeSelect',
+  'colorVariationFillSelect',
+  'colorVariationFreqSelect',
+  'chkColorApplyReel',
+  'prodImgSizeSelect',
+  'prodImgPosSelect',
+  'prodImgFrameSelect'
+].forEach((id) => {
+  $(id)?.addEventListener('change', () => persistFlyerStyleConfig(true));
+});
+
 $('btnResetTextSizes')?.addEventListener('click', () => {
-  ['flyerFontScale', 'flyerSizeTitle', 'flyerSizeAccent', 'flyerSizeDetail', 'flyerSizePoints', 'flyerSizeCta'].forEach((id) => {
-    if ($(id)) $(id).value = '100';
+  if ($('flyerFontScale')) $('flyerFontScale').value = '100';
+  if ($('flyerFontScaleVal')) $('flyerFontScaleVal').textContent = '100%';
+  document.querySelectorAll('[data-text-slot-slider]').forEach((inp) => {
+    inp.value = '100';
+    const sid = inp.dataset.textSlotSlider;
+    if ($(`slotVal_${sid}`)) $(`slotVal_${sid}`).textContent = '100%';
   });
-  persistFlyerStyleConfig();
+  persistFlyerStyleConfig(true);
+});
+
+['btnLiveFmtStory', 'btnLiveFmtFeed'].forEach((id) => {
+  $(id)?.addEventListener('click', () => {
+    liveDesignFormat = $(id).dataset.liveFmt || 'story';
+    $('btnLiveFmtStory')?.classList.toggle('active', liveDesignFormat === 'story');
+    $('btnLiveFmtFeed')?.classList.toggle('active', liveDesignFormat === 'feed');
+    scheduleLiveDesignPreviewReload(true);
+  });
+});
+
+['btnShuffleLivePalette', 'btnPreviewNextPalette'].forEach((id) => {
+  $(id)?.addEventListener('click', () => {
+    liveDesignSeedSalt += 1;
+    scheduleLiveDesignPreviewReload(true);
+  });
 });
 $('dailyStoriesCountSelect')?.addEventListener('change', async () => {
   if (!activeBrandId) return;
@@ -2021,7 +2213,9 @@ async function refreshSessionAndBrands() {
     if ($('chkAnalyzePdf')) $('chkAnalyzePdf').checked = b.analysisOptions?.usePdf !== false;
     syncAnalysisSourcePanels();
     const scEnabled = Boolean(b.schedule?.enabled);
-    const scTime = b.schedule?.time || '11:00';
+    const rawScTime = String(b.schedule?.time || '11:00');
+    const scHourNum = Math.max(5, Math.min(18, parseInt(rawScTime.split(':')[0] || '11', 10) || 11));
+    const scTime = `${String(scHourNum).padStart(2, '0')}:00`;
     if ($('schedEnabled')) $('schedEnabled').value = String(scEnabled);
     if ($('schedTime')) $('schedTime').value = scTime;
     if ($('schedBrandTitle')) {
@@ -3703,9 +3897,22 @@ $('btnDlAndroid')?.addEventListener('click', () => {
 });
 
 (async () => {
+  const qsInit = new URLSearchParams(window.location.search);
+  const splashEl = $('trimixSplashIntro');
+  if (splashEl) {
+    if (qsInit.get('nosplash') === '1') {
+      splashEl.remove();
+    } else {
+      setTimeout(() => {
+        splashEl.classList.add('done');
+        setTimeout(() => splashEl.remove(), 480);
+      }, 1050);
+    }
+  }
   const initialHash = window.location.hash.replace(/^#/, '');
   navigateTo(VIEW_META[initialHash] ? initialHash : 'inicio', false);
   await refreshSessionAndBrands().catch(() => {});
+  if (initialHash === 'paso-estilo') fitLiveDesignIframeScale();
   const qs = new URLSearchParams(window.location.search);
   if (qs.get('mp_status') && authToken) {
     const preId = qs.get('preapproval_id') || '';
