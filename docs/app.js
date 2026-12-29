@@ -1370,7 +1370,7 @@ function renderExpandedCalendarDayPanel() {
   const storyPrevUrl = d.previewUrls?.story1 ? `${API_BASE}${d.previewUrls.story1}${tokQs}` : '';
   const feedPrevUrl = d.previewUrls?.feed ? `${API_BASE}${d.previewUrls.feed}${tokQs}` : '';
 
-  const allTpls = Array.isArray(templatesCatalog) ? templatesCatalog : [];
+  const allTpls = Array.isArray(myTemplates) ? myTemplates : [];
   const textPresets = [
     ...(Array.isArray(accountCopyTemplates) ? accountCopyTemplates.map((t) => ({ id: `copy:${t.id}`, name: t.name, copy: t.copy })) : []),
     ...(Array.isArray(accountPresetTemplates) ? accountPresetTemplates.filter((p) => p.section === 'full_page' && p.config?.copy).map((p) => ({ id: `preset:${p.id}`, name: p.name, copy: p.config.copy })) : [])
