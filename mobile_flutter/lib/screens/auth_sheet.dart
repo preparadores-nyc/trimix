@@ -243,11 +243,28 @@ class _AuthAccountSheetState extends State<AuthAccountSheet> {
               ),
             ),
             const SizedBox(height: 16),
-            Text(
-              widget.isGuest ? 'Inicia sesión en Trimix' : 'Mi cuenta',
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+            Row(
+              children: [
+                const TrimixBrandEmblem(size: 40),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.isGuest ? 'Inicia sesión en Trimix' : 'Mi cuenta Trimix',
+                        style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+                      ),
+                      Text(
+                        widget.isGuest ? 'Sincroniza tus páginas, plantillas y Reels' : 'Perfil, plan y configuración de cuenta',
+                        style: const TextStyle(fontSize: 12, color: TrimixColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
 
             if (!widget.isGuest) ...[
               ListTile(

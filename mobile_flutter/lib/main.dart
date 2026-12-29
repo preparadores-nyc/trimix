@@ -327,25 +327,66 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
     return Scaffold(
       key: _scaffoldKey,
       appBar: AppBar(
+        centerTitle: false,
+        titleSpacing: 4,
         leading: IconButton(
           tooltip: 'Menú',
           icon: const Icon(Icons.menu_rounded),
           onPressed: () => _scaffoldKey.currentState?.openDrawer(),
         ),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        title: Row(
           children: [
-            Text(
-              navTitle,
-              style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, letterSpacing: -0.2),
-            ),
-            if (activeB != null)
-              Text(
-                (activeB['name'] ?? 'Mi Página').toString(),
-                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: TrimixColors.muted),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+            const TrimixBrandEmblem(size: 34),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      const Text(
+                        'Trimix',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3,
+                          color: Color(0xFF18181B),
+                        ),
+                      ),
+                      const Text(
+                        ' · ',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w400,
+                          color: TrimixColors.muted,
+                        ),
+                      ),
+                      Flexible(
+                        child: Text(
+                          navTitle,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                            letterSpacing: -0.1,
+                            color: TrimixColors.inkSoft,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (activeB != null)
+                    Text(
+                      (activeB['name'] ?? 'Mi Página').toString(),
+                      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: TrimixColors.muted),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                ],
               ),
+            ),
           ],
         ),
         actions: [
@@ -386,23 +427,17 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
         child: SafeArea(
           child: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
-                child: Row(
-                  children: [
-                    Image.asset('assets/logo_trimix.png', width: 34, height: 34),
-                    const SizedBox(width: 10),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Trimix', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-                          Text('Estudio Creativo IA', style: TextStyle(fontSize: 11.5, color: TrimixColors.muted)),
-                        ],
-                      ),
-                    ),
-                  ],
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0xFFFFFFFF), Color(0xFFFCF6FA)],
+                  ),
                 ),
+                child: const TrimixBrandLockup(emblemSize: 44),
               ),
               const Divider(height: 1, color: TrimixColors.border),
               Expanded(
@@ -452,8 +487,14 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  CircularProgressIndicator(color: TrimixColors.pink),
-                  SizedBox(height: 14),
+                  TrimixBrandEmblem(size: 64),
+                  SizedBox(height: 18),
+                  SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2.4, color: TrimixColors.pink),
+                  ),
+                  SizedBox(height: 12),
                   Text('Cargando tu estudio Trimix...', style: TextStyle(color: TrimixColors.muted)),
                 ],
               ),
@@ -465,8 +506,8 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Image.asset('assets/logo_trimix.png', width: 64, height: 64),
-                        const SizedBox(height: 14),
+                        const TrimixBrandEmblem(size: 68),
+                        const SizedBox(height: 16),
                         const Text('Sin conexión con Trimix', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 17)),
                         const SizedBox(height: 6),
                         Text(_loadError, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, color: TrimixColors.muted)),

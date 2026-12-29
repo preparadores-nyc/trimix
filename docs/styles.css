@@ -56,17 +56,63 @@ body {
 }
 
 .sidebar-top {
-  height: 64px;
-  padding: 0 20px;
+  height: 70px;
+  padding: 0 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  border-bottom: 1px solid var(--hairline);
+  background: linear-gradient(180deg, #ffffff 0%, #fcf8fa 100%);
 }
-.sidebar-brand { display: inline-flex; align-items: center; text-decoration: none; }
-.sidebar-brand img { height: 28px; width: auto; object-fit: contain; }
+.sidebar-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  text-decoration: none;
+  color: var(--ink);
+  transition: opacity .15s ease;
+}
+.sidebar-brand:hover { opacity: 0.92; }
+.brand-mark-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: linear-gradient(145deg, #ffffff 0%, #fdf2f8 100%);
+  border: 1px solid rgba(236, 72, 153, 0.20);
+  box-shadow: 0 4px 12px rgba(236, 72, 153, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px;
+  flex-shrink: 0;
+}
+.brand-mark-icon {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.brand-wordmark-stack {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+}
+.brand-wordmark-name {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: #18181b;
+}
+.brand-wordmark-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  margin-top: 2px;
+}
 
 .sidebar-workspace {
-  padding: 6px 16px 18px;
+  padding: 14px 16px 18px;
   border-bottom: 1px solid var(--hairline);
 }
 .sidebar-micro-label {
@@ -83,10 +129,11 @@ body {
   gap: 8px;
 }
 .sidebar-brand-thumb {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  object-fit: cover;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  object-fit: contain;
+  padding: 4px;
   background: #ffffff;
   border: 1px solid var(--hairline-strong);
   flex-shrink: 0;
@@ -282,14 +329,14 @@ body {
 }
 
 .workspace-topbar {
-  height: 64px;
-  padding: 0 36px;
+  height: 70px;
+  padding: 0 clamp(28px, 6.5vw, 136px);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   border-bottom: 1px solid var(--hairline);
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.90);
   backdrop-filter: blur(12px);
   position: sticky;
   top: 0;
@@ -307,9 +354,21 @@ body {
   gap: 8px;
   font-size: 13.5px;
 }
-.crumb-root { color: var(--muted); font-weight: 500; }
+.topbar-brand-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+}
+.topbar-brand-icon {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  display: block;
+}
+.crumb-root { color: var(--ink); font-weight: 600; letter-spacing: -0.01em; }
 .crumb-sep { color: #cbd5e1; }
-.crumb-current { color: var(--ink); font-weight: 600; }
+.crumb-current { color: var(--muted); font-weight: 500; }
 
 .status-pill {
   font-size: 12px;
@@ -331,7 +390,7 @@ body {
   background: rgba(15, 23, 42, 0.05);
   width: 100%;
   position: sticky;
-  top: 64px;
+  top: 70px;
   z-index: 29;
 }
 .wizard-progress-fill {
@@ -342,7 +401,7 @@ body {
 
 .page-viewport {
   flex: 1;
-  padding: 44px 40px 72px;
+  padding: 36px clamp(28px, 6.5vw, 136px) 72px;
 }
 
 .page-view { display: none; animation: fadeUp .2s ease; }
@@ -353,11 +412,13 @@ body {
 }
 
 .step-container {
-  max-width: 780px;
+  width: 100%;
+  max-width: 1460px;
   margin: 0 auto;
 }
 .step-container.wide {
-  max-width: 980px;
+  width: 100%;
+  max-width: 1540px;
 }
 
 /* ========================================================================= */
@@ -397,7 +458,7 @@ body {
   font-size: 15px;
   line-height: 1.6;
   color: var(--muted);
-  max-width: 62ch;
+  max-width: 82ch;
 }
 
 h3 {
@@ -442,11 +503,12 @@ h3 {
 /* WELCOME VIEW (MODERN SAAS HERO INSIDE DASHBOARD)                          */
 /* ========================================================================= */
 .welcome-layout {
-  max-width: 1060px;
-  margin: 18px auto 0;
+  width: 100%;
+  max-width: 1500px;
+  margin: 12px auto 0;
   display: grid;
-  grid-template-columns: 1.25fr 0.75fr;
-  gap: 56px;
+  grid-template-columns: 1.32fr 0.68fr;
+  gap: clamp(32px, 4vw, 68px);
   align-items: center;
 }
 @media (max-width: 960px) {
@@ -466,7 +528,7 @@ h3 {
   font-size: 16px;
   line-height: 1.65;
   color: var(--ink-soft);
-  max-width: 54ch;
+  max-width: 66ch;
 }
 
 .hero-actions {
@@ -516,11 +578,36 @@ h3 {
     radial-gradient(circle at 60% 35%, rgba(236, 72, 153, 0.22) 0%, rgba(139, 92, 246, 0.14) 45%, transparent 72%),
     linear-gradient(155deg, #0f172a 0%, #171329 58%, #251026 100%);
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 14px;
   perspective: 1100px;
   overflow: hidden;
   box-shadow: 0 28px 64px rgba(15, 23, 42, 0.18);
+}
+.ambient-stage-caption {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.ambient-stage-caption strong {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: #ffffff;
+  text-indent: 0.22em;
+}
+.ambient-stage-caption span {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  color: rgba(244, 114, 182, 0.88);
+  text-indent: 0.18em;
 }
 .ambient-orb {
   position: absolute;
@@ -532,8 +619,8 @@ h3 {
 }
 .scene-3d-stage {
   position: relative;
-  width: 200px;
-  height: 200px;
+  width: 176px;
+  height: 176px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -546,10 +633,10 @@ h3 {
   50% { transform: rotateY(7deg) rotateX(-4deg) translateY(-10px); }
 }
 .hero-symbol-3d {
-  width: 176px;
-  height: 176px;
+  width: 162px;
+  height: 162px;
   object-fit: contain;
-  filter: drop-shadow(0 24px 36px rgba(236, 72, 153, 0.4));
+  filter: drop-shadow(0 20px 32px rgba(236, 72, 153, 0.42));
 }
 
 /* ========================================================================= */
@@ -2167,11 +2254,23 @@ input:focus, select:focus, textarea:focus {
   border-radius: 18px;
   background: linear-gradient(135deg, rgba(236, 72, 153, 0.08) 0%, rgba(139, 92, 246, 0.06) 100%);
 }
+.android-emblem-frame {
+  width: 92px;
+  height: 92px;
+  border-radius: 22px;
+  background: linear-gradient(145deg, #ffffff 0%, #fdf2f8 100%);
+  border: 1px solid rgba(236, 72, 153, 0.18);
+  box-shadow: 0 12px 28px rgba(236, 72, 153, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  flex-shrink: 0;
+}
 .android-emblem {
-  width: 96px;
-  height: 96px;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
-  filter: drop-shadow(0 14px 24px rgba(236, 72, 153, 0.28));
 }
 
 /* ========================================================================= */
@@ -2235,7 +2334,7 @@ input:focus, select:focus, textarea:focus {
 /* ========================================================================= */
 .reel-styles-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 12px;
   margin-top: 12px;
 }

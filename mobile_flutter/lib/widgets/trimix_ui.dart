@@ -17,6 +17,106 @@ class TrimixColors {
   static const Color danger = Color(0xFFD93025);
 }
 
+/// Emblema oficial Trimix en contenedor squircle armónico (Android Material 3 & iOS Cupertino).
+class TrimixBrandEmblem extends StatelessWidget {
+  final double size;
+  final double? radius;
+
+  const TrimixBrandEmblem({
+    super.key,
+    this.size = 34,
+    this.radius,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final r = radius ?? (size * 0.28);
+    final pad = (size * 0.15).clamp(4.0, 12.0);
+    return Container(
+      width: size,
+      height: size,
+      padding: EdgeInsets.all(pad),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFFFFFFF), Color(0xFFFDF2F8)],
+        ),
+        borderRadius: BorderRadius.circular(r),
+        border: Border.all(
+          color: TrimixColors.pink.withValues(alpha: 0.20),
+          width: 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: TrimixColors.pink.withValues(alpha: 0.13),
+            blurRadius: size * 0.28,
+            offset: Offset(0, size * 0.08),
+          ),
+        ],
+      ),
+      child: Image.asset(
+        'assets/logo_trimix.png',
+        fit: BoxFit.contain,
+      ),
+    );
+  }
+}
+
+/// Lockup completo de marca Trimix (emblema + tipografía) para Drawer, Auth y cabeceras.
+class TrimixBrandLockup extends StatelessWidget {
+  final double emblemSize;
+  final String? subtitle;
+
+  const TrimixBrandLockup({
+    super.key,
+    this.emblemSize = 42,
+    this.subtitle = 'Estudio Creativo IA',
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TrimixBrandEmblem(size: emblemSize),
+        const SizedBox(width: 12),
+        Flexible(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Trimix',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.4,
+                  color: Color(0xFF18181B),
+                  height: 1.1,
+                ),
+              ),
+              if (subtitle != null && subtitle!.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  subtitle!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: TrimixColors.muted,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class TrimixSectionHeader extends StatelessWidget {
   final String kicker;
   final String title;
