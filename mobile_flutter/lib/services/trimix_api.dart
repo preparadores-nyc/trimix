@@ -704,4 +704,88 @@ class TrimixApiClient {
     );
     return (res['url'] ?? '').toString();
   }
+
+  // ---- Calendario: Edición completa por día y replicar estilo al mes ----
+  Future<Map<String, dynamic>> saveCalendarDayPlan(
+    String brandId, {
+    required String dateKey,
+    required int dayOffset,
+    required Map<String, dynamic> dayPlan,
+  }) =>
+      _request(
+        'PUT',
+        '/api/brands/${Uri.encodeComponent(brandId)}/calendar/day-plan',
+        body: {
+          'dateKey': dateKey,
+          'dayOffset': dayOffset,
+          'dayPlan': dayPlan,
+        },
+      );
+
+  Future<Map<String, dynamic>> deleteCalendarDayPlan(String brandId, String dateKey) =>
+      _request(
+        'DELETE',
+        '/api/brands/${Uri.encodeComponent(brandId)}/calendar/day-plan/${Uri.encodeComponent(dateKey)}',
+      );
+
+  Future<Map<String, dynamic>> applyCalendarDayStyleToMonth(
+    String brandId, {
+    required String dateKey,
+    required int dayOffset,
+    required Map<String, dynamic> dayPlan,
+    bool useAi = true,
+    bool includeVisualDesign = true,
+  }) =>
+      _request(
+        'POST',
+        '/api/brands/${Uri.encodeComponent(brandId)}/calendar/apply-style-to-month',
+        body: {
+          'dateKey': dateKey,
+          'dayOffset': dayOffset,
+          'dayPlan': dayPlan,
+          'useAi': useAi,
+          'includeVisualDesign': includeVisualDesign,
+        },
+        timeout: const Duration(seconds: 45),
+      );
+
+  // ---- Anuncios Meta (Beta) por página ----
+  Future<Map<String, dynamic>> listBrandAds(String brandId) =>
+      _request('GET', '/api/brands/${Uri.encodeComponent(brandId)}/ads');
+
+  Future<Map<String, dynamic>> saveBrandAdsConfig(String brandId, String adAccountId) =>
+      _request(
+        'PUT',
+        '/api/brands/${Uri.encodeComponent(brandId)}/ads/config',
+        body: {'adAccountId': adAccountId},
+      );
+
+  Future<Map<String, dynamic>> createBrandAd(String brandId, Map<String, dynamic> payload) =>
+      _request(
+        'POST',
+        '/api/brands/${Uri.encodeComponent(brandId)}/ads',
+        body: payload,
+      );
+
+  Future<Map<String, dynamic>> setBrandAdStatus(String brandId, String adId, String status) =>
+      _request(
+        'PATCH',
+        '/api/brands/${Uri.encodeComponent(brandId)}/ads/${Uri.encodeComponent(adId)}/status',
+        body: {'status': status},
+      );
+
+  Future<Map<String, dynamic>> deleteBrandAd(String brandId, String adId) =>
+      _request(
+        'DELETE',
+        '/api/brands/${Uri.encodeComponent(brandId)}/ads/${Uri.encodeComponent(adId)}',
+      );
+
+  Future<String> getAdsOAuthStartUrl(String brandId, {bool mobileChannel = true}) async {
+    final ch = mobileChannel ? 'mobile' : 'web';
+    final res = await _request(
+      'GET',
+      '/api/brands/${Uri.encodeComponent(brandId)}/ads/oauth/start?json=1&channel=$ch',
+    );
+    return (res['url'] ?? '').toString();
+  }
 }

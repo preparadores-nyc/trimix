@@ -46,6 +46,7 @@ const VIEW_META = {
   'paso-estilo': { title: 'Paso 4 · Plantilla de flyer', stepIndex: 4 },
   'paso-publicar': { title: 'Paso 5 · Generar y publicar', stepIndex: 5 },
   chatbot: { title: 'Chat Bot IA (Beta)', stepIndex: 0 },
+  anuncios: { title: 'Anuncios Meta (Beta)', stepIndex: 0 },
   planes: { title: 'Planes', stepIndex: 0 },
   android: { title: 'App Android', stepIndex: 0 }
 };
@@ -120,6 +121,10 @@ function navigateTo(viewId, pushHash = true) {
 
   if (target === 'chatbot') {
     renderChatbotSection();
+  }
+
+  if (target === 'anuncios') {
+    loadAdsSection();
   }
 
   closeMobileSidebar();
@@ -1001,65 +1006,139 @@ function renderExpandedCalendarDayPanel() {
     panel.innerHTML = '';
     return;
   }
+  const b = getActiveBrandObj();
   const d = expandedCalendarDayData;
   const day = d.day || {};
+  const dateKey = String(d.dateKey || day.date || '').trim();
   const draft = d.draft || {};
   const stories = Array.isArray(draft.stories) ? draft.stories : [];
   const feed = draft.feed || {};
   const reel = draft.reel || {};
   const scenes = Array.isArray(reel.scenes) ? reel.scenes : [];
   const caption = String(draft.caption || '');
+  const savedPlan = d.dayPlan || {};
+  const styleOv = savedPlan.flyerStyleOverrides || {};
+  const prods = Array.isArray(b?.products) ? b.products : [];
+  const selectedProdId = savedPlan.productId || day.product?.id || '';
   const dayTitle = `${day.isToday ? 'HOY' : (day.isTomorrow ? 'MAÑANA' : (day.weekday || 'Día'))} · ${day.dayLabel || day.date || ''}`;
   const tokQs = authToken ? `&token=${encodeURIComponent(authToken)}` : '';
   const storyPrevUrl = d.previewUrls?.story1 ? `${API_BASE}${d.previewUrls.story1}${tokQs}` : '';
   const feedPrevUrl = d.previewUrls?.feed ? `${API_BASE}${d.previewUrls.feed}${tokQs}` : '';
 
+  const allTpls = Array.isArray(templatesCatalog) ? templatesCatalog : [];
+  const textPresets = (Array.isArray(presetTemplates) ? presetTemplates : []).filter((p) => p.scope === 'copy' || p.scope === 'full_page');
+  const curStoryTplId = savedPlan.storyTemplateId || d.template?.storyId || '';
+  const curFeedTplId = savedPlan.feedTemplateId || d.template?.feedId || curStoryTplId;
+  const curReelStyleId = savedPlan.reelStyle || d.reel?.styleId || 'flyer_sync';
+
+  const s0 = stories[0] || {};
+  const s1 = stories[1] || {};
+  const s2 = stories[2] || {};
+  const r0 = scenes[0] || {};
+
   let tabContentHtml = '';
   if (expandedCalendarDayTab === 'stories') {
     tabContentHtml = `
-      <div class="cal-exp-cards-grid">
-        ${stories.map((st, idx) => `
-          <div class="cal-exp-piece">
-            <h5>Historia ${idx + 1}/${stories.length}${st.tag ? ` · ${escHtml(st.tag)}` : ''}</h5>
-            <strong>${escHtml(st.headline || '')}${st.accent ? ` — ${escHtml(st.accent)}` : ''}</strong>
-            ${st.detailDescription ? `<p>${escHtml(st.detailDescription)}</p>` : ''}
-            ${Array.isArray(st.cards) && st.cards.length ? `<ul>${st.cards.map((c) => `<li><b>${escHtml(c.title || '')}:</b> ${escHtml(c.desc || '')}</li>`).join('')}</ul>` : ''}
-            ${st.ctaLabel ? `<span class="badge ok">CTA: ${escHtml(st.ctaLabel)}</span>` : ''}
+      <div class="cal-day-editor-grid">
+        ${[s0, s1, s2].map((st, idx) => `
+          <div class="cal-day-editor-card">
+            <h5 style="font-size:12px;color:var(--pink-deep);text-transform:uppercase;">Historia ${idx + 1} de 3</h5>
+            <div><label>Etiqueta / Kicker</label><input type="text" data-cal-st-field="tag" data-cal-st-idx="${idx}" value="${escHtml(st.tag || '')}" /></div>
+            <div><label>Titular principal</label><input type="text" data-cal-st-field="headline" data-cal-st-idx="${idx}" value="${escHtml(st.headline || '')}" /></div>
+            <div><label>Subtítulo / Acento</label><input type="text" data-cal-st-field="accent" data-cal-st-idx="${idx}" value="${escHtml(st.accent || '')}" /></div>
+            <div><label>Texto descriptivo</label><textarea rows="2" data-cal-st-field="detailDescription" data-cal-st-idx="${idx}">${escHtml(st.detailDescription || '')}</textarea></div>
+            <div><label>Botón / CTA</label><input type="text" data-cal-st-field="ctaLabel" data-cal-st-idx="${idx}" value="${escHtml(st.ctaLabel || '')}" /></div>
           </div>
         `).join('')}
       </div>
     `;
   } else if (expandedCalendarDayTab === 'feed') {
     tabContentHtml = `
-      <div class="cal-exp-piece">
-        <h5>Post Cuadrado 1:1 · ${escHtml(d.template?.feedName || 'Plantilla')}</h5>
-        <strong>${escHtml(feed.headline || '')}${feed.accent ? ` — ${escHtml(feed.accent)}` : ''}</strong>
-        ${feed.detailDescription ? `<p>${escHtml(feed.detailDescription)}</p>` : ''}
-        ${Array.isArray(feed.cards) && feed.cards.length ? `<ul>${feed.cards.map((c) => `<li><b>${escHtml(c.title || '')}:</b> ${escHtml(c.desc || '')}</li>`).join('')}</ul>` : ''}
-        ${feed.ctaLabel ? `<span class="badge ok">CTA: ${escHtml(feed.ctaLabel)}</span>` : ''}
+      <div class="cal-day-editor-card" style="margin-top:10px;">
+        <h5 style="font-size:12px;color:var(--pink-deep);text-transform:uppercase;">Post Cuadrado 1:1</h5>
+        <div class="cal-day-editor-grid" style="margin-top:0;">
+          <div><label>Etiqueta / Kicker</label><input type="text" id="calEditFeedTag" value="${escHtml(feed.tag || '')}" /></div>
+          <div><label>Botón / CTA</label><input type="text" id="calEditFeedCta" value="${escHtml(feed.ctaLabel || '')}" /></div>
+          <div><label>Titular principal</label><input type="text" id="calEditFeedHeadline" value="${escHtml(feed.headline || '')}" /></div>
+          <div><label>Subtítulo / Acento</label><input type="text" id="calEditFeedAccent" value="${escHtml(feed.accent || '')}" /></div>
+        </div>
+        <div><label>Texto descriptivo del Post</label><textarea rows="3" id="calEditFeedDetail">${escHtml(feed.detailDescription || '')}</textarea></div>
       </div>
     `;
   } else if (expandedCalendarDayTab === 'reel') {
     tabContentHtml = `
-      <div class="cal-exp-cards-grid">
-        ${scenes.map((sc, idx) => `
-          <div class="cal-exp-piece">
-            <h5>Escena ${idx + 1} · ${escHtml(sc.kicker || d.reel?.styleName || 'Video Reel')}</h5>
-            <strong>${escHtml(sc.headline || '')}</strong>
-            ${sc.body ? `<p>${escHtml(sc.body)}</p>` : ''}
-            ${sc.captionText ? `<span class="badge">Subtítulo: ${escHtml(sc.captionText)}</span>` : ''}
+      <div class="cal-day-editor-card" style="margin-top:10px;">
+        <h5 style="font-size:12px;color:var(--pink-deep);text-transform:uppercase;">Video Reel del día</h5>
+        <div class="cal-day-editor-grid" style="margin-top:0;">
+          <div>
+            <label>Estilo visual del Reel</label>
+            <select id="calEditReelStyle">
+              <option value="flyer_sync" ${curReelStyleId === 'flyer_sync' ? 'selected' : ''}>Sincronizado con tus Flyers</option>
+              <option value="cinema_3d" ${curReelStyleId === 'cinema_3d' ? 'selected' : ''}>Animación 3D Cinematográfica</option>
+              <option value="presenter_hd" ${curReelStyleId === 'presenter_hd' ? 'selected' : ''}>Presentador explicando producto HD</option>
+              <option value="animation_2d" ${curReelStyleId === 'animation_2d' ? 'selected' : ''}>Animación 2D Explicativa</option>
+              <option value="energetic_sport" ${curReelStyleId === 'energetic_sport' ? 'selected' : ''}>Energético / Alto impacto</option>
+              <option value="corporate_exec" ${curReelStyleId === 'corporate_exec' ? 'selected' : ''}>Corporativo elegante</option>
+              <option value="luxury_editorial" ${curReelStyleId === 'luxury_editorial' ? 'selected' : ''}>Editorial de lujo</option>
+            </select>
           </div>
-        `).join('')}
+          <div><label>CTA de cierre del Reel</label><input type="text" id="calEditReelCta" value="${escHtml(reel.ctaLabel || 'SOLICITAR AHORA')}" /></div>
+          <div><label>Titular apertura (Escena 1)</label><input type="text" id="calEditReelTitle" value="${escHtml(r0.headline || '')}" /></div>
+          <div><label>Hook / mensaje central</label><input type="text" id="calEditReelHook" value="${escHtml(r0.body || '')}" /></div>
+        </div>
       </div>
-      <div style="margin-top:8px;font-size:12px;color:var(--muted);">
-        <strong>Estilo Reel:</strong> ${escHtml(d.reel?.styleName || 'Sincronizado')} · <strong>Duración:</strong> ${escHtml(d.reel?.durationSec || 12)}s · <strong>CTA cierre:</strong> ${escHtml(reel.ctaLabel || 'SOLICITAR AHORA')}
+    `;
+  } else if (expandedCalendarDayTab === 'design') {
+    tabContentHtml = `
+      <div class="cal-day-editor-card" style="margin-top:10px;">
+        <h5 style="font-size:12px;color:var(--pink-deep);text-transform:uppercase;">Plantilla y ajustes profundos exclusivos para este día</h5>
+        <div class="cal-day-editor-grid" style="margin-top:0;">
+          <div>
+            <label>Plantilla para Historias</label>
+            <select id="calEditStoryTpl">
+              <option value="">Usar plantilla por defecto de la página</option>
+              ${allTpls.map((t) => `<option value="${escHtml(t.id)}" ${curStoryTplId === t.id ? 'selected' : ''}>${escHtml(t.name || t.id)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>Plantilla para Post Cuadrado 1:1</label>
+            <select id="calEditFeedTpl">
+              <option value="">Igual a Historias / defecto</option>
+              ${allTpls.map((t) => `<option value="${escHtml(t.id)}" ${curFeedTplId === t.id ? 'selected' : ''}>${escHtml(t.name || t.id)}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label>Versión de Logo</label>
+            <select id="calEditLogoVariant">
+              <option value="auto" ${(styleOv.logoVariant || 'auto') === 'auto' ? 'selected' : ''}>Automático</option>
+              <option value="light" ${styleOv.logoVariant === 'light' ? 'selected' : ''}>Claro (Light)</option>
+              <option value="dark" ${styleOv.logoVariant === 'dark' ? 'selected' : ''}>Oscuro (Dark)</option>
+              <option value="none" ${styleOv.logoVariant === 'none' ? 'selected' : ''}>Sin logo</option>
+            </select>
+          </div>
+          <div>
+            <label>Paleta de colores del día</label>
+            <select id="calEditColorMode">
+              <option value="original" ${(styleOv.colorMode || 'original') === 'original' ? 'selected' : ''}>Color original de la plantilla</option>
+              <option value="random" ${styleOv.colorMode === 'random' ? 'selected' : ''}>Paleta profesional aleatoria</option>
+            </select>
+          </div>
+          <div>
+            <label>Escala de Logo (${Math.round((styleOv.logoScale || 1) * 100)}%)</label>
+            <input type="range" id="calEditLogoScale" min="0.6" max="1.6" step="0.05" value="${styleOv.logoScale || 1}" />
+          </div>
+          <div>
+            <label>Escala de Textos (${Math.round((styleOv.fontScale || 1) * 100)}%)</label>
+            <input type="range" id="calEditFontScale" min="0.7" max="1.5" step="0.05" value="${styleOv.fontScale || 1}" />
+          </div>
+        </div>
       </div>
     `;
   } else {
     tabContentHtml = `
-      <div class="cal-exp-piece">
-        <h5>Descripción de Post Cuadrado y Video Reel</h5>
-        <pre class="caption-pre" style="margin:6px 0 0;">${escHtml(caption || 'Sin descripción generada.')}</pre>
+      <div class="cal-day-editor-card" style="margin-top:10px;">
+        <h5 style="font-size:12px;color:var(--pink-deep);text-transform:uppercase;">Descripción completa para Post Cuadrado y Reel de este día</h5>
+        <textarea id="calEditCaption" rows="5">${escHtml(caption)}</textarea>
       </div>
     `;
   }
@@ -1068,35 +1147,190 @@ function renderExpandedCalendarDayPanel() {
   panel.innerHTML = `
     <div class="cal-exp-head">
       <div>
-        <strong style="font-size:15.5px;color:var(--ink);">Contenido multimedia del día · ${escHtml(dayTitle)}</strong>
+        <strong style="font-size:15.5px;color:var(--ink);">Editar día completo · ${escHtml(dayTitle)} ${d.hasCustomDayPlan ? '<span class="badge ok" style="margin-left:6px;">Personalizado</span>' : ''}</strong>
         <div class="cal-exp-meta-pills">
-          <span class="badge ok">${escHtml(formatProductWithPrice(day.product) || draft.featuredProduct?.name || 'Tema del día')}</span>
           <span class="badge">Flyer: ${escHtml(d.template?.storyName || 'Plantilla')}</span>
-          <span class="badge">Reel: ${escHtml(d.reel?.styleName || 'Sincronizado')} (${escHtml(d.reel?.durationSec || 12)}s)</span>
-          <span class="badge">${stories.length} Historias + 1 Post 1:1 + 1 Reel</span>
+          <span class="badge">Reel: ${escHtml(d.reel?.styleName || 'Sincronizado')}</span>
+          ${savedPlan.philosophyTag ? `<span class="badge ok">${escHtml(savedPlan.philosophyTag)}</span>` : ''}
         </div>
       </div>
       <div class="inline-actions">
-        ${storyPrevUrl ? `<a href="${escHtml(storyPrevUrl)}" target="_blank" rel="noopener" class="btn-subtle btn-sm">Ver Historia 9:16 ↗</a>` : ''}
-        ${feedPrevUrl ? `<a href="${escHtml(feedPrevUrl)}" target="_blank" rel="noopener" class="btn-subtle btn-sm">Ver Post 1:1 ↗</a>` : ''}
+        ${storyPrevUrl ? `<a href="${escHtml(storyPrevUrl)}" target="_blank" rel="noopener" class="btn-subtle btn-sm">Ver Historia ↗</a>` : ''}
+        ${feedPrevUrl ? `<a href="${escHtml(feedPrevUrl)}" target="_blank" rel="noopener" class="btn-subtle btn-sm">Ver Post ↗</a>` : ''}
         <button type="button" id="btnCloseCalDayExpanded" class="btn-ghost btn-sm">Cerrar ✕</button>
       </div>
     </div>
-    <div class="cal-exp-tabs">
-      <button type="button" class="cal-exp-tab ${expandedCalendarDayTab === 'stories' ? 'active' : ''}" data-cal-exp-tab="stories">Historias (${stories.length})</button>
-      <button type="button" class="cal-exp-tab ${expandedCalendarDayTab === 'feed' ? 'active' : ''}" data-cal-exp-tab="feed">Post Cuadrado 1:1</button>
-      <button type="button" class="cal-exp-tab ${expandedCalendarDayTab === 'reel' ? 'active' : ''}" data-cal-exp-tab="reel">Video Reel (${scenes.length} escenas)</button>
-      <button type="button" class="cal-exp-tab ${expandedCalendarDayTab === 'caption' ? 'active' : ''}" data-cal-exp-tab="caption">Descripción</button>
+
+    <div class="cal-day-editor-grid" style="margin-bottom:10px;">
+      <div class="cal-day-editor-card">
+        <label for="calEditDayProduct">Producto destacado para este día</label>
+        <select id="calEditDayProduct">
+          <option value="">Automático según rotación</option>
+          ${prods.map((p) => `<option value="${escHtml(p.id)}" ${selectedProdId === p.id ? 'selected' : ''}>${escHtml(formatProductWithPrice(p))}</option>`).join('')}
+        </select>
+      </div>
+      <div class="cal-day-editor-card">
+        <label for="calEditDayTextPreset">Aplicar plantilla guardada de textos de flyers</label>
+        <div style="display:flex;gap:6px;">
+          <select id="calEditDayTextPreset" style="flex:1;">
+            <option value="">Elegir plantilla guardada...</option>
+            ${textPresets.map((p) => `<option value="${escHtml(p.id)}" ${savedPlan.appliedTextPresetId === p.id ? 'selected' : ''}>${escHtml(p.name)}</option>`).join('')}
+          </select>
+          <button type="button" id="btnCalApplyTextPreset" class="btn-subtle btn-sm">Cargar</button>
+        </div>
+      </div>
     </div>
+
+    <div class="cal-exp-tabs">
+      <button type="button" class="cal-exp-tab ${expandedCalendarDayTab === 'stories' ? 'active' : ''}" data-cal-exp-tab="stories">Historias (3)</button>
+      <button type="button" class="cal-exp-tab ${expandedCalendarDayTab === 'feed' ? 'active' : ''}" data-cal-exp-tab="feed">Post 1:1</button>
+      <button type="button" class="cal-exp-tab ${expandedCalendarDayTab === 'reel' ? 'active' : ''}" data-cal-exp-tab="reel">Video Reel</button>
+      <button type="button" class="cal-exp-tab ${expandedCalendarDayTab === 'caption' ? 'active' : ''}" data-cal-exp-tab="caption">Descripción</button>
+      <button type="button" class="cal-exp-tab ${expandedCalendarDayTab === 'design' ? 'active' : ''}" data-cal-exp-tab="design">Plantilla y diseño</button>
+    </div>
+
     ${tabContentHtml}
+
+    <div class="cal-day-actions-footer">
+      <div class="inline-actions">
+        <button type="button" id="btnCalSaveDayPlan" class="btn-primary btn-sm">Guardar este día</button>
+        <button type="button" id="btnCalReplicateMonth" class="btn-dark btn-sm">✨ Replicar formato y filosofía al resto del mes</button>
+        ${d.hasCustomDayPlan ? '<button type="button" id="btnCalResetDayPlan" class="text-btn danger">Restaurar día</button>' : ''}
+      </div>
+      <span id="calDayEditorMsg" class="feedback-line" style="margin:0;"></span>
+    </div>
   `;
+
+  const collectCurrentDayEdits = () => {
+    const nextPlan = JSON.parse(JSON.stringify(d.dayPlan || {}));
+    nextPlan.copyDraft = nextPlan.copyDraft || {};
+    nextPlan.flyerStyleOverrides = nextPlan.flyerStyleOverrides || {};
+    if ($('calEditDayProduct')) nextPlan.productId = $('calEditDayProduct').value || '';
+    if ($('calEditDayTextPreset') && $('calEditDayTextPreset').value) {
+      nextPlan.appliedTextPresetId = $('calEditDayTextPreset').value;
+    }
+
+    if (expandedCalendarDayTab === 'stories') {
+      const stArr = [0, 1, 2].map((idx) => ({ ...(stories[idx] || {}), ...(nextPlan.copyDraft.stories?.[idx] || {}) }));
+      panel.querySelectorAll('[data-cal-st-field]').forEach((inp) => {
+        const idx = Number(inp.dataset.calStIdx);
+        const f = inp.dataset.calStField;
+        if (stArr[idx]) stArr[idx][f] = inp.value;
+      });
+      nextPlan.copyDraft.stories = stArr;
+    } else if (expandedCalendarDayTab === 'feed') {
+      nextPlan.copyDraft.feed = {
+        ...(feed || {}),
+        tag: $('calEditFeedTag')?.value || '',
+        headline: $('calEditFeedHeadline')?.value || '',
+        accent: $('calEditFeedAccent')?.value || '',
+        detailDescription: $('calEditFeedDetail')?.value || '',
+        ctaLabel: $('calEditFeedCta')?.value || ''
+      };
+    } else if (expandedCalendarDayTab === 'reel') {
+      nextPlan.reelStyle = $('calEditReelStyle')?.value || '';
+      nextPlan.copyDraft.reel = {
+        title: $('calEditReelTitle')?.value || '',
+        hook: $('calEditReelHook')?.value || '',
+        ctaLabel: $('calEditReelCta')?.value || ''
+      };
+    } else if (expandedCalendarDayTab === 'caption') {
+      nextPlan.postDescription = $('calEditCaption')?.value || '';
+    } else if (expandedCalendarDayTab === 'design') {
+      nextPlan.storyTemplateId = $('calEditStoryTpl')?.value || '';
+      nextPlan.feedTemplateId = $('calEditFeedTpl')?.value || '';
+      nextPlan.flyerStyleOverrides = {
+        logoVariant: $('calEditLogoVariant')?.value || 'auto',
+        colorMode: $('calEditColorMode')?.value || 'original',
+        logoScale: Number($('calEditLogoScale')?.value || 1),
+        fontScale: Number($('calEditFontScale')?.value || 1)
+      };
+    }
+    d.dayPlan = nextPlan;
+    return nextPlan;
+  };
 
   panel.querySelectorAll('[data-cal-exp-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      collectCurrentDayEdits();
       expandedCalendarDayTab = btn.dataset.calExpTab || 'stories';
       renderExpandedCalendarDayPanel();
     });
   });
+
+  $('btnCalApplyTextPreset')?.addEventListener('click', () => {
+    const pid = $('calEditDayTextPreset')?.value || '';
+    const preset = textPresets.find((p) => p.id === pid);
+    if (!preset) return;
+    const snap = preset.payload || preset.data || {};
+    const nextPlan = collectCurrentDayEdits();
+    nextPlan.appliedTextPresetId = pid;
+    if (snap.copyDraft) nextPlan.copyDraft = { ...nextPlan.copyDraft, ...snap.copyDraft };
+    if (snap.caption) nextPlan.postDescription = snap.caption;
+    if (snap.storyTemplateId) nextPlan.storyTemplateId = snap.storyTemplateId;
+    if (snap.feedTemplateId) nextPlan.feedTemplateId = snap.feedTemplateId;
+    d.dayPlan = nextPlan;
+    if (snap.copyDraft?.stories) d.draft.stories = snap.copyDraft.stories;
+    if (snap.copyDraft?.feed) d.draft.feed = snap.copyDraft.feed;
+    if (snap.caption) d.draft.caption = snap.caption;
+    renderExpandedCalendarDayPanel();
+    if ($('calDayEditorMsg')) $('calDayEditorMsg').textContent = `Plantilla "${preset.name}" cargada en este día. Guarda o replícala al mes.`;
+  });
+
+  $('btnCalSaveDayPlan')?.addEventListener('click', async () => {
+    const plan = collectCurrentDayEdits();
+    if ($('calDayEditorMsg')) $('calDayEditorMsg').textContent = 'Guardando día...';
+    try {
+      await api(`/api/brands/${encodeURIComponent(activeBrandId)}/calendar/day-plan`, {
+        method: 'PUT',
+        body: JSON.stringify({ dateKey, dayOffset: expandedCalendarDayOffset, dayPlan: plan })
+      });
+      await refreshSessionAndBrands();
+      expandedCalendarDayData = await api(`/api/brands/${encodeURIComponent(activeBrandId)}/calendar/day-preview?dayOffset=${expandedCalendarDayOffset}`);
+      renderExpandedCalendarDayPanel();
+      if ($('calDayEditorMsg')) $('calDayEditorMsg').textContent = '✓ Día guardado con todos tus textos, plantilla y ajustes.';
+    } catch (err) {
+      if ($('calDayEditorMsg')) $('calDayEditorMsg').textContent = err.message;
+    }
+  });
+
+  $('btnCalReplicateMonth')?.addEventListener('click', async () => {
+    const plan = collectCurrentDayEdits();
+    if ($('calDayEditorMsg')) $('calDayEditorMsg').textContent = 'Analizando filosofía de escritura y replicando a los 30 días del mes...';
+    try {
+      const res = await api(`/api/brands/${encodeURIComponent(activeBrandId)}/calendar/apply-style-to-month`, {
+        method: 'POST',
+        body: JSON.stringify({
+          dateKey,
+          dayOffset: expandedCalendarDayOffset,
+          dayPlan: plan,
+          useAi: true,
+          includeVisualDesign: true
+        })
+      });
+      await refreshSessionAndBrands();
+      expandedCalendarDayData = await api(`/api/brands/${encodeURIComponent(activeBrandId)}/calendar/day-preview?dayOffset=${expandedCalendarDayOffset}`);
+      renderExpandedCalendarDayPanel();
+      if ($('calDayEditorMsg')) {
+        $('calDayEditorMsg').textContent = `✓ Replicado a ${res.replicatedCount || 29} días del mes (${res.philosophy?.label || 'Análisis gratuito'}).`;
+      }
+    } catch (err) {
+      if ($('calDayEditorMsg')) $('calDayEditorMsg').textContent = err.message;
+    }
+  });
+
+  $('btnCalResetDayPlan')?.addEventListener('click', async () => {
+    if (!dateKey) return;
+    try {
+      await api(`/api/brands/${encodeURIComponent(activeBrandId)}/calendar/day-plan/${encodeURIComponent(dateKey)}`, { method: 'DELETE' });
+      await refreshSessionAndBrands();
+      expandedCalendarDayData = await api(`/api/brands/${encodeURIComponent(activeBrandId)}/calendar/day-preview?dayOffset=${expandedCalendarDayOffset}`);
+      renderExpandedCalendarDayPanel();
+    } catch (err) {
+      if ($('calDayEditorMsg')) $('calDayEditorMsg').textContent = err.message;
+    }
+  });
+
   $('btnCloseCalDayExpanded')?.addEventListener('click', () => {
     expandedCalendarDayOffset = null;
     expandedCalendarDayData = null;
@@ -3222,6 +3456,7 @@ async function refreshSessionAndBrands() {
     renderMyTemplatesGallery();
     renderReelCustomizer(b);
     renderChatbotSection();
+    if (activeView === 'anuncios') loadAdsSection();
     updateSidebarStepCompletion(b);
     updateLaunchSummary();
     if (brandSwitched || !tabSavedBrandSnapshots[b.id]) {
@@ -6383,5 +6618,173 @@ $('cbTestInput')?.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     e.preventDefault();
     runChatbotSimulatorTest();
+  }
+});
+
+// =========================================================================
+// ANUNCIOS META (BETA) — CAMPAÑAS PAGADAS POR PÁGINA ACTIVA
+// =========================================================================
+function renderAdCardHtml(ad) {
+  const isAct = ad.status === 'ACTIVE';
+  const budgetTxt = Number(ad.dailyBudgetClp || 0).toLocaleString('es-CL');
+  const ins = ad.insights || {};
+  return `
+    <div class="ad-item-card ${isAct ? 'is-active' : ''}">
+      <div class="ad-item-info">
+        <div class="ad-item-title-row">
+          <strong>${escHtml(ad.name)}</strong>
+          <span class="badge ${isAct ? 'ok' : ''}">${isAct ? 'Activo' : 'Pausado'}</span>
+          <span class="badge">${ad.source === 'meta' ? 'Meta Ads' : 'Borrador Beta'}</span>
+        </div>
+        ${ad.headline ? `<div style="font-size:13px;color:var(--ink-soft);margin-bottom:2px;">${escHtml(ad.headline)}</div>` : ''}
+        ${ad.primaryText ? `<div class="muted-sub" style="font-size:12.5px;">${escHtml(ad.primaryText)}</div>` : ''}
+        <div class="ad-item-metrics">
+          <span>Presupuesto: <strong>$${escHtml(budgetTxt)} ${escHtml(ad.currency || 'CLP')}/día</strong></span>
+          <span>Impresiones: <strong>${Number(ins.impressions || 0).toLocaleString('es-CL')}</strong></span>
+          <span>Clics: <strong>${Number(ins.clicks || 0).toLocaleString('es-CL')}</strong></span>
+          <span>Gasto: <strong>$${Number(ins.spend || 0).toLocaleString('es-CL')}</strong></span>
+        </div>
+      </div>
+      <div class="inline-actions">
+        <button type="button" class="${isAct ? 'btn-subtle' : 'btn-primary'} btn-sm" data-ad-toggle="${escHtml(ad.id)}" data-ad-next="${isAct ? 'PAUSED' : 'ACTIVE'}">
+          ${isAct ? 'Desactivar' : 'Activar'}
+        </button>
+        <button type="button" class="text-btn danger" data-ad-delete="${escHtml(ad.id)}">Eliminar</button>
+      </div>
+    </div>
+  `;
+}
+
+async function loadAdsSection() {
+  const b = getActiveBrandObj();
+  if (!b) return;
+  const bName = b.credentials?.facebook?.oauthPageName || b.name || 'tu página';
+  if ($('adsCurrentBrandName')) $('adsCurrentBrandName').textContent = bName;
+  if ($('adsFeedbackMsg')) $('adsFeedbackMsg').textContent = 'Cargando anuncios de esta página...';
+  try {
+    const res = await api(`/api/brands/${encodeURIComponent(b.id)}/ads`);
+    const activeAds = Array.isArray(res.activeAds) ? res.activeAds : [];
+    const inactiveAds = Array.isArray(res.inactiveAds) ? res.inactiveAds : [];
+    const total = activeAds.length + inactiveAds.length;
+
+    if ($('adsCountPill')) $('adsCountPill').textContent = `${total} anuncios`;
+    if ($('adsActiveCountBadge')) $('adsActiveCountBadge').textContent = String(activeAds.length);
+    if ($('adsInactiveCountBadge')) $('adsInactiveCountBadge').textContent = String(inactiveAds.length);
+    if ($('adsMetaStatusSub')) {
+      $('adsMetaStatusSub').textContent = res.metaError
+        ? `Modo Beta (${res.metaError})`
+        : (res.metaConnected
+            ? `Conectado a Meta Ads para "${bName}".`
+            : `Conecta tu cuenta Meta Ads para sincronizar anuncios reales de "${bName}".`);
+    }
+
+    const sel = $('adsAccountSelect');
+    const accs = Array.isArray(res.adAccounts) ? res.adAccounts : [];
+    if (sel) {
+      if (accs.length) {
+        sel.style.display = 'inline-block';
+        sel.innerHTML = accs.map((a) => `<option value="${escHtml(a.id)}" ${res.adsConfig?.adAccountId === a.id ? 'selected' : ''}>${escHtml(a.name)} (${escHtml(a.currency)})</option>`).join('');
+      } else {
+        sel.style.display = 'none';
+      }
+    }
+
+    if ($('adsActiveList')) {
+      $('adsActiveList').innerHTML = activeAds.length
+        ? activeAds.map(renderAdCardHtml).join('')
+        : '<p class="muted-sub">No hay anuncios activos actualmente para esta página.</p>';
+    }
+    if ($('adsInactiveList')) {
+      $('adsInactiveList').innerHTML = inactiveAds.length
+        ? inactiveAds.map(renderAdCardHtml).join('')
+        : '<p class="muted-sub">No hay anuncios pausados ni borradores en esta página.</p>';
+    }
+
+    ['adsActiveList', 'adsInactiveList'].forEach((lid) => {
+      $(lid)?.querySelectorAll('[data-ad-toggle]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            await api(`/api/brands/${encodeURIComponent(b.id)}/ads/${encodeURIComponent(btn.dataset.adToggle)}/status`, {
+              method: 'PATCH',
+              body: JSON.stringify({ status: btn.dataset.adNext })
+            });
+            await loadAdsSection();
+          } catch (err) {
+            if ($('adsFeedbackMsg')) $('adsFeedbackMsg').textContent = err.message;
+          }
+        });
+      });
+      $(lid)?.querySelectorAll('[data-ad-delete]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          if (!confirm('¿Eliminar este anuncio definitivamente?')) return;
+          try {
+            await api(`/api/brands/${encodeURIComponent(b.id)}/ads/${encodeURIComponent(btn.dataset.adDelete)}`, { method: 'DELETE' });
+            await loadAdsSection();
+          } catch (err) {
+            if ($('adsFeedbackMsg')) $('adsFeedbackMsg').textContent = err.message;
+          }
+        });
+      });
+    });
+
+    if ($('adsFeedbackMsg')) $('adsFeedbackMsg').textContent = '';
+  } catch (err) {
+    if ($('adsFeedbackMsg')) $('adsFeedbackMsg').textContent = err.message;
+  }
+}
+
+$('adsAccountSelect')?.addEventListener('change', async (e) => {
+  const b = getActiveBrandObj();
+  if (!b) return;
+  await api(`/api/brands/${encodeURIComponent(b.id)}/ads/config`, {
+    method: 'PUT',
+    body: JSON.stringify({ adAccountId: e.target.value })
+  }).catch(() => {});
+  await loadAdsSection();
+});
+
+$('btnAdsRefresh')?.addEventListener('click', loadAdsSection);
+
+$('btnAdsConnectMeta')?.addEventListener('click', () => {
+  if (!activeBrandId) return;
+  const url = `${API_BASE}/api/brands/${encodeURIComponent(activeBrandId)}/ads/oauth/start?channel=web${authToken ? `&token=${encodeURIComponent(authToken)}` : ''}`;
+  const pop = window.open(url, 'trimix_ads_oauth', 'width=540,height=720,menubar=no,toolbar=no,status=no');
+  if (!pop) window.location.href = url;
+});
+
+$('btnCreateNewAd')?.addEventListener('click', async () => {
+  const b = getActiveBrandObj();
+  if (!b) return;
+  const name = String($('adNewName')?.value || '').trim();
+  if (!name) {
+    if ($('adsFeedbackMsg')) $('adsFeedbackMsg').textContent = 'Escribe un nombre para el anuncio.';
+    return;
+  }
+  if ($('adsFeedbackMsg')) $('adsFeedbackMsg').textContent = 'Creando anuncio...';
+  try {
+    const res = await api(`/api/brands/${encodeURIComponent(b.id)}/ads`, {
+      method: 'POST',
+      body: JSON.stringify({
+        name,
+        objective: $('adNewObjective')?.value || 'OUTCOME_TRAFFIC',
+        dailyBudgetClp: Number($('adNewBudget')?.value || 5000),
+        status: $('adNewStatus')?.value || 'PAUSED',
+        headline: $('adNewHeadline')?.value || '',
+        destinationUrl: $('adNewUrl')?.value || b.website || '',
+        primaryText: $('adNewPrimaryText')?.value || ''
+      })
+    });
+    if ($('adNewName')) $('adNewName').value = '';
+    if ($('adNewHeadline')) $('adNewHeadline').value = '';
+    if ($('adNewPrimaryText')) $('adNewPrimaryText').value = '';
+    if ($('accCreateNewAd')) $('accCreateNewAd').open = false;
+    await loadAdsSection();
+    if ($('adsFeedbackMsg')) {
+      $('adsFeedbackMsg').textContent = res.syncedToMeta
+        ? '✓ Anuncio creado y sincronizado con Meta Ads.'
+        : `✓ Anuncio creado en Trimix (${res.metaNote || 'listo para Meta Ads'}).`;
+    }
+  } catch (err) {
+    if ($('adsFeedbackMsg')) $('adsFeedbackMsg').textContent = err.message;
   }
 });

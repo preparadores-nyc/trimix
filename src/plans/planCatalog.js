@@ -18,13 +18,13 @@ function isUnlimitedAdminEmail(email) {
 const PLANS = {
   trial: {
     id: 'trial',
-    name: 'Cuenta Gratuita (Sin tarjeta)',
-    badge: 'ACTIVA 10 DÍAS GRATIS CON TARJETA',
+    name: 'Cuenta Gratuita (Explorar)',
+    badge: 'PRUEBA SIN RIESGO · $0 HOY',
     priceClp: 0,
     priceUsd: 0,
-    trialDays: 10,
+    trialDays: 7,
     requiresCardForTrial: true,
-    billingLabel: 'Activa tu prueba de 10 días gratis ($0 hoy)',
+    billingLabel: 'Explora gratis y activa 7–10 días sin cobro hoy',
     accent: '#ec4899',
     maxChannels: 1,
     maxBrands: 1,
@@ -34,22 +34,22 @@ const PLANS = {
     allowLivePublish: false,
     allowedPlatforms: ['instagram', 'facebook'],
     features: [
-      'Explora el estudio y genera hasta 2 vistas previas de prueba',
-      'Ingresa tu tarjeta/medio de pago para activar 10 días gratis ($0 hoy)',
-      'Publicación automática y lotes completos al iniciar tus 10 días gratis',
-      'Cancela online antes del día 10 sin ningún cobro'
+      'Explora el estudio creativo y genera hasta 2 vistas previas de prueba',
+      'Prueba el simulador en vivo de Chat Bot IA con tu PDF antes de suscribirte',
+      'Planificador mensual de contenido editable día por día',
+      'Activa cualquier plan con días gratis ($0 hoy) y cancela online cuando quieras'
     ]
   },
   starter: {
     id: 'starter',
     name: 'Plan Emprende',
-    badge: '10 DÍAS GRATIS · $0 HOY',
-    priceClp: 19990,
-    priceUsd: 22,
-    trialDays: 10,
+    badge: 'IDEAL PARA PARTIR · 7 DÍAS GRATIS',
+    priceClp: 12990,
+    priceUsd: 14,
+    trialDays: 7,
     requiresCardForTrial: true,
-    trialNote: '10 días gratis ingresando tu tarjeta · Luego $19.990 CLP/mes · Cancela cuando quieras',
-    billingLabel: '10 días gratis · Luego $19.990 CLP / mes',
+    trialNote: '7 días gratis ($0 hoy) · Luego $12.990 CLP/mes · Cancela cuando quieras',
+    billingLabel: '7 días gratis · Luego $12.990 CLP / mes',
     accent: '#f43f5e',
     maxChannels: 1,
     maxBrands: 1,
@@ -59,22 +59,22 @@ const PLANS = {
     allowLivePublish: true,
     allowedPlatforms: ['facebook', 'instagram'],
     features: [
-      '10 días 100% gratis ingresando tu tarjeta ($0 hoy · cancela antes del día 10)',
       '1 página conectada (Instagram Profesional o Página de Facebook)',
-      '15 lotes mensuales: Historias 9:16 + Post 1:1 + Video Reel MP4 30fps',
-      '41 plantillas Pro + 48 paletas (degradado/fijo) + fotos de producto + plantillas guardables'
+      '15 lotes/mes: Historias 9:16 + Post 1:1 + Video Reel MP4 + 41 plantillas Pro',
+      'Calendario editable día por día + plantillas de texto y clonación de estilo al mes',
+      'Incluye acceso a Chat Bot IA (Beta · 1 canal + PDF) y Panel de Anuncios Meta (Beta)'
     ]
   },
   pro: {
     id: 'pro',
     name: 'Plan Negocio Pro',
     badge: 'MÁS POPULAR · 10 DÍAS GRATIS',
-    priceClp: 34990,
-    priceUsd: 39,
+    priceClp: 24990,
+    priceUsd: 27,
     trialDays: 10,
     requiresCardForTrial: true,
-    trialNote: '10 días gratis ingresando tu tarjeta · Luego $34.990 CLP/mes · Cancela cuando quieras',
-    billingLabel: '10 días gratis · Luego $34.990 CLP / mes',
+    trialNote: '10 días gratis ($0 hoy) · Luego $24.990 CLP/mes · Cancela cuando quieras',
+    billingLabel: '10 días gratis · Luego $24.990 CLP / mes',
     accent: '#ec4899',
     maxChannels: 2,
     maxBrands: 2,
@@ -84,22 +84,22 @@ const PLANS = {
     allowLivePublish: true,
     allowedPlatforms: ['facebook', 'instagram'],
     features: [
-      '10 días 100% gratis ingresando tu tarjeta ($0 hoy · cancela antes del día 10)',
-      'Hasta 2 marcas/páginas en simultáneo (Instagram + Facebook)',
-      'Publicación diaria automática (05:00–18:00) · 1 a 20 productos/día en Historias + Post + Reel',
-      'Flyer Rotativo + Reel Rotativo (13 estilos incl. Presentador HD y 3D) + Mis Plantillas 1-a-1'
+      'Hasta 2 páginas en simultáneo (Instagram + Facebook) con publicación diaria automática',
+      '30 lotes/mes: 1 a 20 productos/día en Historias + Post 1:1 + Reels MP4 (13 estilos + 3D)',
+      'Calendario mensual 100% editable día por día + replicar filosofía de escritura al mes con IA',
+      'Chat Bot IA (Beta · Facebook, Instagram, WhatsApp y comentarios con PDF) + Anuncios Meta (Beta)'
     ]
   },
   agency: {
     id: 'agency',
-    name: 'Plan Agencia 360°',
-    badge: 'MULTI-MARCA · 10 DÍAS GRATIS',
-    priceClp: 69990,
-    priceUsd: 75,
+    name: 'Plan Agencia / Multi-Marca',
+    badge: 'HASTA 8 PÁGINAS · 10 DÍAS GRATIS',
+    priceClp: 49990,
+    priceUsd: 54,
     trialDays: 10,
     requiresCardForTrial: true,
-    trialNote: '10 días gratis ingresando tu tarjeta · Luego $69.990 CLP/mes · Cancela cuando quieras',
-    billingLabel: '10 días gratis · Luego $69.990 CLP / mes',
+    trialNote: '10 días gratis ($0 hoy) · Luego $49.990 CLP/mes · Cancela cuando quieras',
+    billingLabel: '10 días gratis · Luego $49.990 CLP / mes',
     accent: '#8b5cf6',
     maxChannels: 2,
     maxBrands: 8,
@@ -109,10 +109,10 @@ const PLANS = {
     allowLivePublish: true,
     allowedPlatforms: ['facebook', 'instagram'],
     features: [
-      '10 días 100% gratis ingresando tu tarjeta ($0 hoy · cancela antes del día 10)',
-      'Hasta 8 marcas/páginas con configuración aislada y plantillas compartidas a nivel cuenta',
-      'Lotes diarios ilimitados (1–20 Historias + Post 1:1 + Reels MP4) en Instagram y Facebook',
-      'Programación automática prioritaria + catálogos PDF ilimitados + plantillas completas de página'
+      'Hasta 8 páginas/marcas organizadas por portafolio con configuración 100% aislada',
+      'Lotes diarios ilimitados: Historias + Post 1:1 + Video Reels MP4 + Mis Plantillas 1-a-1',
+      'Chat Bot IA (Beta) independiente con PDF propio por cada página (FB, IG, WhatsApp + comentarios)',
+      'Gestor de Anuncios Meta (Beta) por página + programación prioritaria y plantillas compartidas'
     ]
   }
 };

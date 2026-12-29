@@ -19,6 +19,7 @@ const { sanitizeTemplateRotation } = require('../creative/templateCatalog');
 const { sanitizeColorVariationConfig } = require('../creative/colorPaletteEngine');
 const { normalizeProductImageConfig } = require('../creative/templateUtils');
 const { sanitizeChatbotConfig } = require('../chatbot/chatbotEngine');
+const { sanitizeAdsConfig } = require('../ads/metaAdsManager');
 
 const STATE_FILE = path.join(DATA_DIR, 'trimix-state.json');
 const BATCHES_DIR = path.join(DATA_DIR, 'batches');
@@ -132,9 +133,11 @@ function defaultBrands(ownerId = 'guest') {
       calendarConfig: {
         startDate: null,
         disabledProductIds: [],
-        dateOverrides: {}
+        dateOverrides: {},
+        dayPlans: {}
       },
       chatbot: sanitizeChatbotConfig({}),
+      adsConfig: sanitizeAdsConfig({}),
       schedule: {
         enabled: false,
         time: '11:00',
@@ -565,9 +568,11 @@ function normalizeBrandRecord(b) {
         ? String(b.calendarConfig.viewMode)
         : 'two_weeks',
       disabledProductIds: Array.isArray(b.calendarConfig?.disabledProductIds) ? b.calendarConfig.disabledProductIds : [],
-      dateOverrides: (b.calendarConfig?.dateOverrides && typeof b.calendarConfig.dateOverrides === 'object') ? b.calendarConfig.dateOverrides : {}
+      dateOverrides: (b.calendarConfig?.dateOverrides && typeof b.calendarConfig.dateOverrides === 'object') ? b.calendarConfig.dateOverrides : {},
+      dayPlans: (b.calendarConfig?.dayPlans && typeof b.calendarConfig.dayPlans === 'object') ? b.calendarConfig.dayPlans : {}
     },
-    chatbot: sanitizeChatbotConfig(b.chatbot)
+    chatbot: sanitizeChatbotConfig(b.chatbot),
+    adsConfig: sanitizeAdsConfig(b.adsConfig)
   };
 }
 
@@ -603,6 +608,31 @@ function isBlankPlaceholderBrand(b, credSummary) {
     String(b.website || '').trim()
   );
   return isDefaultName && !hasOAuth && !hasMetaPage && !hasData;
+}
+
+function normalizeWebsiteDomainKey(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .trim()
+    .replace(/^https?:\/\//, '')
+    .replace(/^www\./, '')
+    .split('/')[0]
+    .trim();
+}
+
+const GENERIC_BRAND_SUFFIXES = new Set([
+  'app', 'chile', 'cl', 'oficial', 'official', 'boletas', 'sii', 'spa', 'ltda',
+  'sa', 'store', 'tienda', 'web', 'online', 'pro', '2', '3', 'nuevo', 'nueva',
+  'copia', 'test', 'prueba', 'pagina', 'page', 'fb', 'ig', 'com'
+]);
+
+function extractBrandCoreRoot(normName) {
+  const tokens = String(normName || '').split(/\s+/).filter(Boolean);
+  if (!tokens.length) return '';
+  if (tokens.length === 1) return tokens[0].length >= 4 ? tokens[0] : '';
+  const nonGeneric = tokens.filter((t) => !GENERIC_BRAND_SUFFIXES.has(t));
+  if (nonGeneric.length === 1 && nonGeneric[0].length >= 4) return nonGeneric[0];
+  return '';
 }
 
 function normalizeBrandNameKey(name) {
@@ -765,7 +795,41 @@ function deduplicateOwnerBrands(ownerId = 'guest') {
     }
   }
 
-  // 3) Consolidar duplicados con el mismo nombre visible (oauthPageName o name — ej. 3 "Zarate" en Meta)
+  // 2.7) Agrupar duplicados que compartan exactamente el mismo sitio web oficial (ej. zarateapp.cl)
+  const afterIg = ownerIndexes.filter((idx) => !removedIds.has(state.brands[idx].id));
+  const byDomain = new Map();
+  for (const idx of afterIg) {
+    const b = state.brands[idx];
+    const dom = normalizeWebsiteDomainKey(b.website);
+    if (!dom || dom.length < 4 || /facebook\.com|instagram\.com|linktr\.ee|wa\.me/i.test(dom)) continue;
+    if (!byDomain.has(dom)) byDomain.set(dom, []);
+    byDomain.get(dom).push(idx);
+  }
+  for (const groupIdxs of byDomain.values()) {
+    if (groupIdxs.length < 2) continue;
+    const sorted = [...groupIdxs].sort((ia, ib) => {
+      const ba = state.brands[ia];
+      const bb = state.brands[ib];
+      const sa = getSummary(ba.id);
+      const sb = getSummary(bb.id);
+      const readyDiff = ((sb?.facebook?.oauthConnected && sb?.instagram?.oauthConnected) ? 1 : 0)
+        - ((sa?.facebook?.oauthConnected && sa?.instagram?.oauthConnected) ? 1 : 0);
+      if (readyDiff !== 0) return readyDiff;
+      return brandRichnessScore(bb, sb) - brandRichnessScore(ba, sa);
+    });
+    const winner = state.brands[sorted[0]];
+    const wIg = normalizeBrandNameKey(getSummary(winner.id)?.instagram?.oauthUsername);
+    for (let k = 1; k < sorted.length; k++) {
+      const loser = state.brands[sorted[k]];
+      const lIg = normalizeBrandNameKey(getSummary(loser.id)?.instagram?.oauthUsername);
+      if (wIg && lIg && wIg !== lIg) continue;
+      mergeLoserIntoWinner(winner, loser);
+      removedIds.add(loser.id);
+      mutated = true;
+    }
+  }
+
+  // 3) Consolidar duplicados con el mismo nombre visible (oauthPageName o name — ej. 2-3 "Zarate" en Meta)
   // Solo se mantienen separados si representan cuentas Instagram reales distintas.
   const remainingIndexes = ownerIndexes.filter((idx) => !removedIds.has(state.brands[idx].id));
   const byName = new Map();
@@ -791,6 +855,54 @@ function deduplicateOwnerBrands(ownerId = 'guest') {
       const scoreDiff = brandRichnessScore(bb, sb) - brandRichnessScore(ba, sa);
       if (scoreDiff !== 0) return scoreDiff;
       return (bb.metaPageId ? 1 : 0) - (ba.metaPageId ? 1 : 0);
+    });
+    const keptIdxs = [];
+    for (const idx of sorted) {
+      const cand = state.brands[idx];
+      const candSum = getSummary(cand.id);
+      const candIg = normalizeBrandNameKey(candSum?.instagram?.oauthUsername);
+      const conflictIdx = keptIdxs.find((kIdx) => {
+        const kSum = getSummary(state.brands[kIdx].id);
+        const kIg = normalizeBrandNameKey(kSum?.instagram?.oauthUsername);
+        if (candIg && kIg && candIg !== kIg) return false;
+        return true;
+      });
+      if (conflictIdx !== undefined) {
+        mergeLoserIntoWinner(state.brands[conflictIdx], cand);
+        removedIds.add(cand.id);
+        mutated = true;
+      } else {
+        keptIdxs.push(idx);
+      }
+    }
+  }
+
+  // 3.5) Consolidar variantes de la misma marca (ej. "Zarate" vs "Zarate App" / "Zarate Boletas" / "Zarate Chile")
+  // cuando comparten la misma raíz de marca y NO tienen dos cuentas de Instagram distintas.
+  const afterExactName = ownerIndexes.filter((idx) => !removedIds.has(state.brands[idx].id));
+  const byCoreRoot = new Map();
+  for (const idx of afterExactName) {
+    const b = state.brands[idx];
+    const sum = getSummary(b.id);
+    const displayName = String(sum?.facebook?.oauthPageName || b.name || '').trim();
+    const root = extractBrandCoreRoot(normalizeBrandNameKey(displayName));
+    if (!root) continue;
+    if (!byCoreRoot.has(root)) byCoreRoot.set(root, []);
+    byCoreRoot.get(root).push(idx);
+  }
+  for (const groupIdxs of byCoreRoot.values()) {
+    if (groupIdxs.length < 2) continue;
+    const sorted = [...groupIdxs].sort((ia, ib) => {
+      const ba = state.brands[ia];
+      const bb = state.brands[ib];
+      const sa = getSummary(ba.id);
+      const sb = getSummary(bb.id);
+      const readyDiff = ((sb?.facebook?.oauthConnected && sb?.instagram?.oauthConnected) ? 1 : 0)
+        - ((sa?.facebook?.oauthConnected && sa?.instagram?.oauthConnected) ? 1 : 0);
+      if (readyDiff !== 0) return readyDiff;
+      const fbDiff = (sb?.facebook?.oauthConnected ? 1 : 0) - (sa?.facebook?.oauthConnected ? 1 : 0);
+      if (fbDiff !== 0) return fbDiff;
+      return brandRichnessScore(bb, sb) - brandRichnessScore(ba, sa);
     });
     const keptIdxs = [];
     for (const idx of sorted) {
@@ -875,14 +987,21 @@ function upsertBrand(payload, ownerId = 'guest') {
 
   const baseId = payload.id ? rawId : `${ownerId.slice(-4)}-${rawId}`;
   let id = baseId;
-  // Evitar duplicados por metaPageId al crear sin payload.id: si ya existe un espacio para esta Página Meta, reutilizarlo
-  if (!payload.id && payload.metaPageId) {
-    const pid = String(payload.metaPageId).trim();
-    const existingByMeta = state.brands.find(
-      (b) => (b.ownerId || 'guest') === ownerId && String(b.metaPageId || '').trim() === pid
-    );
-    if (existingByMeta) {
-      id = existingByMeta.id;
+  // Evitar duplicados por metaPageId, dominio o mismo nombre/raíz al crear sin payload.id
+  if (!payload.id) {
+    const pid = String(payload.metaPageId || '').trim();
+    const normNm = normalizeBrandNameKey(payload.name);
+    const coreRoot = extractBrandCoreRoot(normNm);
+    const existingMatch = state.brands.find((b) => {
+      if ((b.ownerId || 'guest') !== ownerId) return false;
+      if (pid && String(b.metaPageId || '').trim() === pid) return true;
+      const bNorm = normalizeBrandNameKey(b.name);
+      if (normNm && bNorm && bNorm === normNm) return true;
+      if (coreRoot && extractBrandCoreRoot(bNorm) === coreRoot) return true;
+      return false;
+    });
+    if (existingMatch) {
+      id = existingMatch.id;
     }
   }
   // Si es creación nueva (sin payload.id) y el slug ya existe para otra página distinta, evitar sobrescribirla
@@ -934,9 +1053,21 @@ function upsertBrand(payload, ownerId = 'guest') {
     products: mergedProducts,
     businessDocs: Array.isArray(payload.businessDocs) ? payload.businessDocs : (Array.isArray(prev.businessDocs) ? prev.businessDocs : []),
     calendarConfig: {
-      ...(prev.calendarConfig || { startDate: null, disabledProductIds: [], dateOverrides: {} }),
-      ...(payload.calendarConfig || {})
+      ...(prev.calendarConfig || { startDate: null, disabledProductIds: [], dateOverrides: {}, dayPlans: {} }),
+      ...(payload.calendarConfig || {}),
+      dayPlans: payload.calendarConfig?.dayPlans !== undefined
+        ? payload.calendarConfig.dayPlans
+        : (prev.calendarConfig?.dayPlans || {})
     },
+    adsConfig: sanitizeAdsConfig(
+      payload.adsConfig !== undefined
+        ? {
+            ...(prev.adsConfig || {}),
+            ...(payload.adsConfig || {}),
+            localAds: payload.adsConfig.localAds !== undefined ? payload.adsConfig.localAds : prev.adsConfig?.localAds
+          }
+        : prev.adsConfig
+    ),
     chatbot: sanitizeChatbotConfig(
       payload.chatbot !== undefined
         ? {

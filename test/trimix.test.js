@@ -3127,3 +3127,134 @@ test('v3.15.0: Chat Bot IA (Beta) in sidebar/drawer, per-page ON/OFF, FB/IG/What
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('v3.16.0: Meta Ads (Anuncios Beta), Full Day Calendar Editor + Free AI Month Replication, 2x Zarate Core-Root Dedupe & New Startup Plans', async () => {
+  const { upsertBrand, listBrands } = require('../src/jobs/scheduler');
+  const { PLANS, getPlan } = require('../src/plans/planCatalog');
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const reg = registerUser({ name: 'V316 Tester', email: `v316_${Date.now()}@trimix.cl`, password: 'Password123!' });
+  const ownerId = reg.user.id;
+  activatePlanForUser(ownerId, 'agency', { paymentRef: `REF-V316-${Date.now()}`, billingType: 'subscription', autoRenew: true, amountClp: 49990 });
+  const hdrAuth = { Authorization: `Bearer ${reg.token}` };
+  const hdrJson = { ...hdrAuth, 'Content-Type': 'application/json' };
+  const prevGem = process.env.GEMINI_API_KEY;
+  const prevGroq = process.env.GROQ_API_KEY;
+  try {
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GROQ_API_KEY;
+
+    // 1) Startup-aligned plans + untouched admin unlimited
+    assert.equal(PLANS.starter.priceClp, 12990);
+    assert.equal(PLANS.pro.priceClp, 24990);
+    assert.equal(PLANS.agency.priceClp, 49990);
+    const adminPlan = getPlan('trial', { email: 'msepulvedavargass@gmail.com' });
+    assert.equal(adminPlan.isUnlimited, true);
+    assert.equal(adminPlan.priceClp, 0);
+
+    // 2) Core-root & domain deduplication eliminates 2x Zarate variants ("Zarate" + "Zarate App" sharing zarateapp.cl)
+    upsertBrand({ id: `zar-main-${Date.now()}`, name: 'Zarate', website: 'https://zarateapp.cl', metaPageId: 'pg_zar_main', logoCustom: true, logoUrl: '/api/logos/z.png' }, ownerId);
+    upsertBrand({ id: `zar-var-${Date.now()}`, name: 'Zarate App', website: 'zarateapp.cl', metaPageId: 'pg_zar_old' }, ownerId);
+    const clean = listBrands(ownerId);
+    assert.equal(clean.filter((b) => /zarate/i.test(b.name)).length, 1, '2x Zarate variants sharing root/domain must consolidate to 1');
+
+    // 3) Full Day Calendar Editor + Free AI / Standard Free Month Replication
+    const br = await fetch(`${base}/api/brands`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({
+        name: 'Studio Norte',
+        website: 'studionorte.cl',
+        products: [
+          { id: 'sn_1', name: 'Corte Premium', price: '$15.000', summary: 'Corte + lavado + styling.' },
+          { id: 'sn_2', name: 'Coloración Global', price: '$39.990', summary: 'Tinte profesional sin amoníaco.' }
+        ]
+      })
+    }).then((r) => r.json());
+    assert.equal(br.ok, true);
+
+    const saveDay = await fetch(`${base}/api/brands/${br.brand.id}/calendar/day-plan`, {
+      method: 'PUT',
+      headers: hdrJson,
+      body: JSON.stringify({
+        dayOffset: 1,
+        dayPlan: {
+          productId: 'sn_1',
+          postDescription: 'DESCUBRE Corte Premium ($15.000) hoy en Studio Norte. Agenda por DM.',
+          storyTemplateId: 'glass-pink',
+          reelStyle: 'cinema_3d',
+          flyerStyleOverrides: { logoVariant: 'dark', colorMode: 'random', logoScale: 1.15, fontScale: 1.1 },
+          copyDraft: {
+            stories: [{ tag: 'PROMO HOY', headline: 'CORTE PREMIUM', accent: 'Solo $15.000', detailDescription: 'Atención el mismo día.', ctaLabel: 'AGENDAR YA' }],
+            feed: { tag: 'PROMO HOY', headline: 'CORTE PREMIUM', accent: 'Solo $15.000', detailDescription: 'Corte + lavado.', ctaLabel: 'AGENDAR YA' }
+          }
+        }
+      })
+    }).then((r) => r.json());
+    assert.equal(saveDay.ok, true);
+
+    const rep = await fetch(`${base}/api/brands/${br.brand.id}/calendar/apply-style-to-month`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({ dayOffset: 1, useAi: true, includeVisualDesign: true })
+    }).then((r) => r.json());
+    assert.equal(rep.ok, true);
+    assert.ok(rep.replicatedCount >= 28, 'Must replicate day philosophy across remaining days of month');
+    assert.equal(rep.philosophy.engine, 'standard_free_analyzer');
+
+    const day2Prev = await fetch(`${base}/api/brands/${br.brand.id}/calendar/day-preview?dayOffset=2`, { headers: hdrAuth }).then((r) => r.json());
+    assert.equal(day2Prev.ok, true);
+    assert.equal(day2Prev.hasCustomDayPlan, true);
+    assert.equal(day2Prev.reel.styleId, 'cinema_3d');
+
+    // 4) Meta Ads (Anuncios Beta) CRUD per page: create, list active/inactive, toggle status, delete
+    const createdAd = await fetch(`${base}/api/brands/${br.brand.id}/ads`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({
+        name: 'Campaña Lanzamiento Corte',
+        objective: 'OUTCOME_TRAFFIC',
+        dailyBudgetClp: 6000,
+        status: 'ACTIVE',
+        headline: 'Corte Premium $15.000',
+        primaryText: 'Reserva tu hora hoy en Studio Norte.'
+      })
+    }).then((r) => r.json());
+    assert.equal(createdAd.ok, true);
+    assert.equal(createdAd.ad.status, 'ACTIVE');
+
+    const adsList1 = await fetch(`${base}/api/brands/${br.brand.id}/ads`, { headers: hdrAuth }).then((r) => r.json());
+    assert.equal(adsList1.ok, true);
+    assert.equal(adsList1.activeAds.length, 1);
+
+    const paused = await fetch(`${base}/api/brands/${br.brand.id}/ads/${createdAd.ad.id}/status`, {
+      method: 'PATCH',
+      headers: hdrJson,
+      body: JSON.stringify({ status: 'PAUSED' })
+    }).then((r) => r.json());
+    assert.equal(paused.ok, true);
+    assert.equal(paused.status, 'PAUSED');
+
+    const adsList2 = await fetch(`${base}/api/brands/${br.brand.id}/ads`, { headers: hdrAuth }).then((r) => r.json());
+    assert.equal(adsList2.activeAds.length, 0);
+    assert.equal(adsList2.inactiveAds.length, 1);
+
+    const delAd = await fetch(`${base}/api/brands/${br.brand.id}/ads/${createdAd.ad.id}`, {
+      method: 'DELETE',
+      headers: hdrAuth
+    }).then((r) => r.json());
+    assert.equal(delAd.ok, true);
+
+    // 5) Web & Flutter UI verification for 3rd sidebar/drawer section "Anuncios"
+    const html = fs.readFileSync(path.join(__dirname, '..', 'docs', 'index.html'), 'utf8');
+    const mainDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'main.dart'), 'utf8');
+    assert.ok(html.includes('data-view="anuncios"') && html.includes('id="view-anuncios"') && html.includes('$12.990'), 'Web must have Anuncios section & new $12.990 starter plan');
+    assert.ok(mainDart.includes('AdsView') && mainDart.includes("'Anuncios'") && mainDart.includes('ESTUDIO CONTENIDO'), 'Flutter Drawer must have 3rd section Anuncios');
+  } finally {
+    if (prevGem !== undefined) process.env.GEMINI_API_KEY = prevGem;
+    if (prevGroq !== undefined) process.env.GROQ_API_KEY = prevGroq;
+    deleteUserAccount(ownerId);
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

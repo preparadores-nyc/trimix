@@ -230,13 +230,23 @@ function dedupeMetaPages(rawPages = []) {
     }
   }
 
-  // Segundo pase: si Meta devuelve varias páginas duplicadas con el mismo nombre exacto
-  // (p. ej. páginas clones/borrador sin Instagram o del mismo portafolio), conservar la mejor
-  // y solo mantener varias si representan cuentas Instagram distintas o portafolios comerciales distintos.
+  // Segundo pase: si Meta devuelve varias páginas duplicadas con el mismo nombre exacto o misma raíz + sufijo genérico
+  // (p. ej. "Zarate" y "Zarate App" / "Zarate Boletas" / borrador sin Instagram), conservar la mejor
+  // y solo mantener varias si representan cuentas Instagram distintas.
+  const genericSuffixes = new Set(['app', 'chile', 'cl', 'oficial', 'official', 'boletas', 'sii', 'spa', 'ltda', 'sa', '2', '3', 'nuevo', 'copia', 'test']);
+  const rootKeyOf = (rawName) => {
+    const norm = normalizeMetaKey(rawName);
+    const toks = norm.split(/\s+/).filter(Boolean);
+    if (!toks.length) return '';
+    if (toks.length === 1) return toks[0].length >= 4 ? toks[0] : norm;
+    const core = toks.filter((t) => !genericSuffixes.has(t));
+    if (core.length === 1 && core[0].length >= 4) return core[0];
+    return norm;
+  };
   const list = Array.from(byId.values());
   const byName = new Map();
   for (const p of list) {
-    const nameKey = normalizeMetaKey(p.name);
+    const nameKey = rootKeyOf(p.name);
     if (!nameKey) continue;
     if (!byName.has(nameKey)) byName.set(nameKey, []);
     byName.get(nameKey).push(p);

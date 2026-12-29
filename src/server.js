@@ -56,6 +56,23 @@ const {
   buildChatbotOAuthUrl,
   markEventIfNew
 } = require('./chatbot/chatbotEngine');
+const {
+  AD_OBJECTIVES,
+  getAdsMetaAppConfig,
+  sanitizeLocalAd,
+  sanitizeAdsConfig,
+  buildAdsOAuthUrl,
+  fetchMetaAdAccounts,
+  fetchMetaPageAds,
+  setMetaAdStatus,
+  deleteMetaAd,
+  createMetaCampaignSimple
+} = require('./ads/metaAdsManager');
+const {
+  sanitizeDayPlan,
+  applyDayPlanToDraft,
+  replicateDayPhilosophyToMonth
+} = require('./analyzer/calendarDayStyleEngine');
 const { listPlans, getPlan, recommendPlanForSelection, assertPlanAllowsAction } = require('./plans/planCatalog');
 const userStore = require('./auth/userStore');
 const mercadoPago = require('./billing/mercadoPago');
@@ -178,7 +195,7 @@ function readMobileAppVersion() {
       if (m) return m[1].trim();
     }
   } catch {}
-  return '3.15.0';
+  return '3.16.0';
 }
 const MOBILE_APP_VERSION = readMobileAppVersion();
 
@@ -1211,6 +1228,7 @@ function sanitizeBrandForClient(b, includeOwnerHandles = false) {
     businessDocs: docs,
     calendar: buildProductCalendar(b, 30),
     chatbot: sanitizeChatbotForClient(b.chatbot),
+    adsConfig: sanitizeAdsConfig(b.adsConfig),
     credentials
   };
 }
@@ -1861,38 +1879,61 @@ app.get('/api/brands/:brandId/calendar/day-preview', async (req, res) => {
     const dayOffset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.min(30, Math.floor(rawOffset)) : 0;
     const cal = buildProductCalendar(brand, Math.max(dayOffset + 1, 7));
     const dayInfo = cal[dayOffset] || cal[0] || null;
-    const draft = await buildBatchCopyDraft({
-      brand,
+    const dateKey = String(dayInfo?.date || '').trim();
+    const savedDayPlan = (dateKey && brand.calendarConfig?.dayPlans && brand.calendarConfig.dayPlans[dateKey])
+      ? sanitizeDayPlan(brand.calendarConfig.dayPlans[dateKey])
+      : null;
+    const effectiveBrand = savedDayPlan?.productId
+      ? {
+          ...brand,
+          calendarConfig: {
+            ...(brand.calendarConfig || {}),
+            dateOverrides: {
+              ...(brand.calendarConfig?.dateOverrides || {}),
+              ...(dateKey ? { [dateKey]: savedDayPlan.productId } : {})
+            }
+          }
+        }
+      : brand;
+    const rawDraft = await buildBatchCopyDraft({
+      brand: effectiveBrand,
       dayOffset,
       dailyStoriesProductCount: brand.dailyStoriesProductCount || 1
     });
+    const draft = applyDayPlanToDraft(rawDraft, savedDayPlan);
     const { resolveTemplateForDay } = require('./creative/templateCatalog');
     const { resolveReelStyleForDay } = require('./creative/reelDirector');
-    const storyRot = resolveTemplateForDay(brand, { format: 'story', dayOffset });
-    const feedRot = resolveTemplateForDay(brand, { format: 'feed', dayOffset });
-    const reelRot = resolveReelStyleForDay(brand, dayOffset);
-    const prefTplId = String(dayInfo?.product?.preferredTemplateId || '').trim();
-    const prefTpl = prefTplId ? (getTemplateById(prefTplId, actor.ownerId) || getTemplateById(prefTplId, null)) : null;
-    const activeStoryTpl = prefTpl || storyRot.template;
-    const activeFeedTpl = prefTpl || feedRot.template;
+    const storyRot = resolveTemplateForDay(effectiveBrand, { format: 'story', dayOffset });
+    const feedRot = resolveTemplateForDay(effectiveBrand, { format: 'feed', dayOffset });
+    const reelRot = resolveReelStyleForDay(effectiveBrand, dayOffset);
+    const dayStoryTplId = String(savedDayPlan?.storyTemplateId || dayInfo?.product?.preferredTemplateId || '').trim();
+    const dayFeedTplId = String(savedDayPlan?.feedTemplateId || dayStoryTplId || '').trim();
+    const prefStoryTpl = dayStoryTplId ? (getTemplateById(dayStoryTplId, actor.ownerId) || getTemplateById(dayStoryTplId, null)) : null;
+    const prefFeedTpl = dayFeedTplId ? (getTemplateById(dayFeedTplId, actor.ownerId) || getTemplateById(dayFeedTplId, null)) : null;
+    const activeStoryTpl = prefStoryTpl || storyRot.template;
+    const activeFeedTpl = prefFeedTpl || feedRot.template;
+    const effectiveReelStyleId = String(savedDayPlan?.reelStyle || reelRot.style || 'flyer_sync');
 
     return res.json({
       ok: true,
       dayOffset,
+      dateKey,
       day: dayInfo,
+      dayPlan: savedDayPlan,
+      hasCustomDayPlan: Boolean(savedDayPlan),
       template: {
         storyId: activeStoryTpl?.id || 'glass-pink',
         storyName: activeStoryTpl?.name || 'Glass Neon Pink',
         feedId: activeFeedTpl?.id || 'glass-pink',
         feedName: activeFeedTpl?.name || 'Glass Neon Pink',
-        isRotating: Boolean(storyRot.isRotating)
+        isRotating: Boolean(!savedDayPlan?.storyTemplateId && storyRot.isRotating)
       },
       reel: {
-        styleId: reelRot.style || 'flyer_sync',
-        styleName: reelRot.styleOption?.name || 'Sincronizado con tus Flyers',
+        styleId: effectiveReelStyleId,
+        styleName: savedDayPlan?.reelStyle ? effectiveReelStyleId : (reelRot.styleOption?.name || 'Sincronizado con tus Flyers'),
         durationSec: reelRot.effectiveReelConfig?.durationSec || 12,
         audioMode: reelRot.effectiveReelConfig?.audioMode || 'upbeat_pop',
-        isRotating: Boolean(reelRot.isRotating)
+        isRotating: Boolean(!savedDayPlan?.reelStyle && reelRot.isRotating)
       },
       previewUrls: {
         story1: `/api/templates/${encodeURIComponent(activeStoryTpl?.id || 'glass-pink')}/preview?format=story&slideIndex=0&dayOffset=${dayOffset}&brandId=${encodeURIComponent(brand.id)}`,
@@ -1901,6 +1942,135 @@ app.get('/api/brands/:brandId/calendar/day-preview', async (req, res) => {
         feedImage: `/api/templates/${encodeURIComponent(activeFeedTpl?.id || 'glass-pink')}/preview-image?format=feed&dayOffset=${dayOffset}&brandId=${encodeURIComponent(brand.id)}`
       },
       draft
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+// Guardar plan completo personalizado para un día concreto del calendario (producto, textos, plantilla y ajustes profundos)
+app.put('/api/brands/:brandId/calendar/day-plan', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    const body = req.body || {};
+    const cal = buildProductCalendar(brand, 30);
+    let dateKey = String(body.dateKey || '').trim();
+    if (!dateKey && body.dayOffset !== undefined) {
+      const idx = Math.max(0, Math.min(29, Math.floor(Number(body.dayOffset || 0))));
+      dateKey = String(cal[idx]?.date || '').trim();
+    }
+    if (!dateKey) return res.status(400).json({ ok: false, error: 'Debes indicar la fecha o día del calendario.' });
+
+    const cleanPlan = sanitizeDayPlan(body.dayPlan || body);
+    const nextDateOverrides = { ...(brand.calendarConfig?.dateOverrides || {}) };
+    if (cleanPlan.productId) nextDateOverrides[dateKey] = cleanPlan.productId;
+    const nextDayPlans = {
+      ...(brand.calendarConfig?.dayPlans || {}),
+      [dateKey]: cleanPlan
+    };
+    const updated = upsertBrand({
+      id: brand.id,
+      calendarConfig: {
+        ...(brand.calendarConfig || {}),
+        dateOverrides: nextDateOverrides,
+        dayPlans: nextDayPlans
+      }
+    }, actor.ownerId);
+
+    return res.json({
+      ok: true,
+      dateKey,
+      dayPlan: cleanPlan,
+      brand: sanitizeBrandForClient(updated, !actor.isGuest),
+      calendar: buildProductCalendar(updated, 30)
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete('/api/brands/:brandId/calendar/day-plan/:dateKey', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    const dateKey = String(req.params.dateKey || '').trim();
+    const nextDayPlans = { ...(brand.calendarConfig?.dayPlans || {}) };
+    delete nextDayPlans[dateKey];
+    const updated = upsertBrand({
+      id: brand.id,
+      calendarConfig: {
+        ...(brand.calendarConfig || {}),
+        dayPlans: nextDayPlans
+      }
+    }, actor.ownerId);
+    return res.json({
+      ok: true,
+      dateKey,
+      brand: sanitizeBrandForClient(updated, !actor.isGuest),
+      calendar: buildProductCalendar(updated, 30)
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+// Analizar la filosofía de escritura, plantilla y formato de un día editado (IA gratuita / estándar gratis) y replicarla al resto del mes
+app.post('/api/brands/:brandId/calendar/apply-style-to-month', async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+
+    const body = req.body || {};
+    const cal = buildProductCalendar(brand, 30);
+    const dayOffset = Math.max(0, Math.min(29, Math.floor(Number(body.dayOffset || 0))));
+    const dayInfo = cal[dayOffset] || cal[0];
+    const sourceDateKey = String(body.dateKey || dayInfo?.date || '').trim();
+    const sourceDayPlan = sanitizeDayPlan(
+      body.dayPlan || (brand.calendarConfig?.dayPlans && brand.calendarConfig.dayPlans[sourceDateKey]) || {}
+    );
+    const baseDraft = await buildBatchCopyDraft({
+      brand,
+      dayOffset,
+      dailyStoriesProductCount: brand.dailyStoriesProductCount || 1
+    });
+    const sourceDraft = applyDayPlanToDraft(baseDraft, sourceDayPlan);
+    const sourceProduct = (brand.products || []).find((p) => String(p.id) === String(sourceDayPlan.productId))
+      || dayInfo?.product
+      || (brand.products || [])[0]
+      || { name: brand.name, price: '' };
+
+    const result = await replicateDayPhilosophyToMonth({
+      brand,
+      sourceDateKey,
+      sourceDayPlan,
+      sourceDraft,
+      sourceProduct,
+      calendar: cal,
+      useAi: body.useAi !== false,
+      includeVisualDesign: body.includeVisualDesign !== false
+    });
+
+    // Asegurar que el día origen también quede guardado
+    if (sourceDateKey) result.dayPlans[sourceDateKey] = sourceDayPlan;
+
+    const updated = upsertBrand({
+      id: brand.id,
+      calendarConfig: {
+        ...(brand.calendarConfig || {}),
+        dayPlans: result.dayPlans
+      }
+    }, actor.ownerId);
+
+    return res.json({
+      ok: true,
+      replicatedCount: result.replicatedCount,
+      philosophy: result.philosophy,
+      brand: sanitizeBrandForClient(updated, !actor.isGuest),
+      calendar: buildProductCalendar(updated, 30)
     });
   } catch (err) {
     return res.status(400).json({ ok: false, error: err.message });
@@ -3394,6 +3564,236 @@ app.get('/api/brands/:brandId/chatbot/oauth/start', (req, res) => {
     const brand = getBrand(req.params.brandId, actor.ownerId);
     if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
     const authUrl = buildChatbotOAuthUrl({
+      brandId: brand.id,
+      ownerId: actor.ownerId,
+      channel: req.query.channel === 'mobile' ? 'mobile' : 'web',
+      publicBaseUrl: PUBLIC_BASE_URL,
+      signStateFn: socialOAuth.signOAuthState
+    });
+    if (req.query.json === '1') return res.json({ ok: true, url: authUrl });
+    return res.redirect(302, authUrl);
+  } catch (err) {
+    if (req.query.json === '1' || req.headers.accept?.includes('application/json')) {
+      return res.status(400).json({ ok: false, error: err.message });
+    }
+    return res.status(400).send(err.message);
+  }
+});
+
+// =========================================================================
+// TRIMIX ANUNCIOS META (BETA) — CAMPAÑAS PAGADAS POR PÁGINA (ACTIVAS / INACTIVAS)
+// =========================================================================
+app.get('/api/brands/:brandId/ads', async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+
+    const adsCfg = sanitizeAdsConfig(brand.adsConfig);
+    const dec = getDecryptedBrandCredentials(brand.id);
+    const userToken = dec?.oauth?.facebook?.userAccessToken || '';
+    const pageId = String(dec?.oauth?.facebook?.pageId || brand.metaPageId || '').trim();
+    const creds = getBrandCredentialSummary(brand.id, { includeOwnerHandles: !actor.isGuest });
+
+    let adAccounts = [];
+    let metaAds = [];
+    let metaError = '';
+    if (userToken) {
+      const accRes = await fetchMetaAdAccounts({ userAccessToken: userToken });
+      adAccounts = accRes.accounts || [];
+      if (!accRes.ok) metaError = accRes.error || '';
+      const activeActId = adsCfg.adAccountId || adAccounts[0]?.id || '';
+      if (activeActId) {
+        const adsRes = await fetchMetaPageAds({ userAccessToken: userToken, adAccountId: activeActId, pageId });
+        if (adsRes.ok) metaAds = adsRes.ads || [];
+        else if (!metaError) metaError = adsRes.error || '';
+      }
+    }
+
+    const metaIds = new Set(metaAds.map((a) => a.metaAdId).filter(Boolean));
+    const combined = [
+      ...metaAds,
+      ...(adsCfg.localAds || []).filter((la) => !la.metaAdId || !metaIds.has(la.metaAdId))
+    ];
+    const activeAds = combined.filter((a) => a.status === 'ACTIVE');
+    const inactiveAds = combined.filter((a) => a.status !== 'ACTIVE');
+
+    return res.json({
+      ok: true,
+      beta: true,
+      brandId: brand.id,
+      brandName: creds?.facebook?.oauthPageName || brand.name,
+      pageId,
+      objectives: AD_OBJECTIVES,
+      adsConfig: adsCfg,
+      adAccounts,
+      metaConnected: Boolean(userToken),
+      metaError,
+      ads: combined,
+      activeAds,
+      inactiveAds
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.put('/api/brands/:brandId/ads/config', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    const prev = sanitizeAdsConfig(brand.adsConfig);
+    const next = sanitizeAdsConfig({
+      ...prev,
+      adAccountId: req.body?.adAccountId !== undefined ? req.body.adAccountId : prev.adAccountId,
+      adAccountName: req.body?.adAccountName !== undefined ? req.body.adAccountName : prev.adAccountName,
+      currency: req.body?.currency !== undefined ? req.body.currency : prev.currency
+    });
+    const updated = upsertBrand({ id: brand.id, adsConfig: next }, actor.ownerId);
+    return res.json({ ok: true, adsConfig: sanitizeAdsConfig(updated.adsConfig) });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/brands/:brandId/ads', async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+
+    const body = req.body || {};
+    const name = String(body.name || '').trim();
+    if (!name) return res.status(400).json({ ok: false, error: 'Escribe un nombre para el anuncio.' });
+
+    const adsCfg = sanitizeAdsConfig(brand.adsConfig);
+    const dec = getDecryptedBrandCredentials(brand.id);
+    const userToken = dec?.oauth?.facebook?.userAccessToken || '';
+
+    let metaResult = { ok: false, metaCampaignId: '', error: '' };
+    if (userToken && adsCfg.adAccountId) {
+      metaResult = await createMetaCampaignSimple({
+        userAccessToken: userToken,
+        adAccountId: adsCfg.adAccountId,
+        adInput: body
+      });
+    }
+
+    const newAd = sanitizeLocalAd({
+      ...body,
+      metaCampaignId: metaResult.metaCampaignId || '',
+      metaAdId: metaResult.metaCampaignId || '',
+      source: metaResult.ok ? 'meta' : 'local',
+      status: String(body.status || 'PAUSED').toUpperCase() === 'ACTIVE' ? 'ACTIVE' : 'PAUSED',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    });
+
+    const nextLocal = [newAd, ...(adsCfg.localAds || [])].slice(0, 50);
+    const updated = upsertBrand({
+      id: brand.id,
+      adsConfig: {
+        ...adsCfg,
+        lastError: metaResult.ok ? '' : (metaResult.error || adsCfg.lastError),
+        localAds: nextLocal
+      }
+    }, actor.ownerId);
+
+    return res.status(201).json({
+      ok: true,
+      ad: newAd,
+      syncedToMeta: Boolean(metaResult.ok),
+      metaNote: metaResult.error || '',
+      adsConfig: sanitizeAdsConfig(updated.adsConfig)
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.patch('/api/brands/:brandId/ads/:adId/status', async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+
+    const adId = String(req.params.adId || '').trim();
+    const nextStatus = String(req.body?.status || '').toUpperCase() === 'ACTIVE' ? 'ACTIVE' : 'PAUSED';
+    const adsCfg = sanitizeAdsConfig(brand.adsConfig);
+    const dec = getDecryptedBrandCredentials(brand.id);
+    const userToken = dec?.oauth?.facebook?.userAccessToken || '';
+
+    const localTarget = (adsCfg.localAds || []).find((a) => a.id === adId || a.metaAdId === adId);
+    const metaIdToCall = localTarget?.metaAdId || (adId.startsWith('ad_') ? '' : adId);
+    let metaSync = { ok: false, error: '' };
+    if (userToken && metaIdToCall) {
+      metaSync = await setMetaAdStatus({ userAccessToken: userToken, metaAdId: metaIdToCall, status: nextStatus });
+    }
+
+    const nextLocal = (adsCfg.localAds || []).map((a) =>
+      (a.id === adId || a.metaAdId === adId)
+        ? { ...a, status: nextStatus, effectiveStatus: nextStatus, updatedAt: new Date().toISOString() }
+        : a
+    );
+    upsertBrand({
+      id: brand.id,
+      adsConfig: { ...adsCfg, localAds: nextLocal }
+    }, actor.ownerId);
+
+    return res.json({
+      ok: true,
+      adId,
+      status: nextStatus,
+      syncedToMeta: Boolean(metaSync.ok),
+      metaNote: metaSync.error || ''
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete('/api/brands/:brandId/ads/:adId', async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+
+    const adId = String(req.params.adId || '').trim();
+    const adsCfg = sanitizeAdsConfig(brand.adsConfig);
+    const dec = getDecryptedBrandCredentials(brand.id);
+    const userToken = dec?.oauth?.facebook?.userAccessToken || '';
+    const localTarget = (adsCfg.localAds || []).find((a) => a.id === adId || a.metaAdId === adId);
+    const metaIdToCall = localTarget?.metaAdId || (adId.startsWith('ad_') ? '' : adId);
+
+    let metaSync = { ok: false, error: '' };
+    if (userToken && metaIdToCall) {
+      metaSync = await deleteMetaAd({ userAccessToken: userToken, metaAdId: metaIdToCall });
+    }
+
+    const nextLocal = (adsCfg.localAds || []).filter((a) => a.id !== adId && a.metaAdId !== adId);
+    upsertBrand({
+      id: brand.id,
+      adsConfig: { ...adsCfg, localAds: nextLocal }
+    }, actor.ownerId);
+
+    return res.json({
+      ok: true,
+      adId,
+      syncedToMeta: Boolean(metaSync.ok),
+      metaNote: metaSync.error || ''
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/brands/:brandId/ads/oauth/start', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    const authUrl = buildAdsOAuthUrl({
       brandId: brand.id,
       ownerId: actor.ownerId,
       channel: req.query.channel === 'mobile' ? 'mobile' : 'web',

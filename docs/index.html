@@ -69,7 +69,7 @@
           <span class="nav-label">Inicio</span>
         </button>
 
-        <div class="nav-group-label">Flujo guiado</div>
+        <div class="nav-group-label">Estudio Contenido</div>
 
         <button type="button" class="nav-item step-item" data-view="paso-conectar">
           <span class="step-num" id="stepNum-conectar">1</span>
@@ -96,11 +96,17 @@
           <span class="nav-label">Generar y publicar</span>
         </button>
 
-        <div class="nav-group-label" style="margin-top:22px;">Atención automática</div>
+        <div class="nav-group-label" style="margin-top:22px;">Herramientas de página</div>
 
         <button type="button" class="nav-item" data-view="chatbot">
           <span class="nav-glyph">💬</span>
           <span class="nav-label">Chat Bot</span>
+          <span class="nav-beta-pill">Beta</span>
+        </button>
+
+        <button type="button" class="nav-item" data-view="anuncios">
+          <span class="nav-glyph">📣</span>
+          <span class="nav-label">Anuncios</span>
           <span class="nav-beta-pill">Beta</span>
         </button>
 
@@ -1812,20 +1818,134 @@
         </section>
 
         <!-- ============================================================= -->
-        <!-- SECCIÓN EXCLUSIVA DE PLANES (10 DÍAS GRATIS CON TARJETA)      -->
+        <!-- SECCIÓN ANUNCIOS META (BETA) — CAMPAÑAS PAGADAS POR PÁGINA    -->
+        <!-- ============================================================= -->
+        <section id="view-anuncios" class="page-view">
+          <div class="step-container wide">
+            <header class="page-header">
+              <div class="page-header-top">
+                <span class="step-kicker">Meta Ads por página</span>
+                <span class="beta-status-badge">Beta</span>
+              </div>
+              <h2>Anuncios pagados de <span id="adsCurrentBrandName">tu página</span></h2>
+              <p>Visualiza los anuncios activos e inactivos de la página que estás trabajando, actívalos o páusalos en un toque, elimínalos o lanza una nueva campaña de forma sencilla.</p>
+            </header>
+
+            <div class="cb-master-bar" style="margin-bottom:16px;">
+              <div class="cb-master-left">
+                <div>
+                  <div class="cb-master-title-row">
+                    <strong id="adsAccountHeadline">Cuenta publicitaria Meta</strong>
+                    <span id="adsCountPill" class="badge">0 anuncios</span>
+                  </div>
+                  <p id="adsMetaStatusSub" class="muted-sub" style="margin:2px 0 0;">Se muestran solo los anuncios correspondientes a la página activa.</p>
+                </div>
+              </div>
+              <div class="inline-actions">
+                <select id="adsAccountSelect" aria-label="Cuenta publicitaria" style="display:none;padding:7px 10px;border-radius:8px;border:1px solid var(--hairline-strong);background:#fff;font-size:12.5px;"></select>
+                <button type="button" id="btnAdsConnectMeta" class="btn-dark btn-sm">Conectar Meta Ads</button>
+                <button type="button" id="btnAdsRefresh" class="btn-subtle btn-sm">Actualizar</button>
+              </div>
+            </div>
+            <p id="adsFeedbackMsg" class="feedback-line" style="margin-bottom:12px;"></p>
+
+            <!-- CREAR NUEVO ANUNCIO (COLAPSABLE Y SENCILLO) -->
+            <div class="section-block">
+              <details id="accCreateNewAd" class="trimix-accordion">
+                <summary class="trimix-accordion-summary">
+                  <span class="trimix-acc-left">
+                    <strong>+ Crear nuevo anuncio para esta página</strong>
+                    <span class="trimix-opt-badge">Sencillo y guiado</span>
+                  </span>
+                  <span class="trimix-acc-chevron" aria-hidden="true">▾</span>
+                </summary>
+                <div class="trimix-accordion-body">
+                  <div class="cb-subpanel-grid">
+                    <div class="field-clean">
+                      <label for="adNewName">Nombre del anuncio / campaña</label>
+                      <input id="adNewName" type="text" placeholder="Ej: Promo semana · Servicio estrella" />
+                    </div>
+                    <div class="field-clean">
+                      <label for="adNewObjective">Objetivo</label>
+                      <select id="adNewObjective">
+                        <option value="OUTCOME_TRAFFIC">Tráfico al sitio web / WhatsApp</option>
+                        <option value="OUTCOME_ENGAGEMENT">Mensajes e interacción</option>
+                        <option value="OUTCOME_AWARENESS">Alcance y reconocimiento</option>
+                        <option value="OUTCOME_LEADS">Clientes potenciales (Leads)</option>
+                      </select>
+                    </div>
+                    <div class="field-clean">
+                      <label for="adNewBudget">Presupuesto diario (CLP)</label>
+                      <input id="adNewBudget" type="number" min="1000" step="500" value="5000" />
+                    </div>
+                    <div class="field-clean">
+                      <label for="adNewStatus">Estado inicial</label>
+                      <select id="adNewStatus">
+                        <option value="PAUSED">Pausado (revisar antes de gastar)</option>
+                        <option value="ACTIVE">Activo de inmediato</option>
+                      </select>
+                    </div>
+                    <div class="field-clean">
+                      <label for="adNewHeadline">Titular del anuncio</label>
+                      <input id="adNewHeadline" type="text" placeholder="Ej: Entrega en minutos sin filas" />
+                    </div>
+                    <div class="field-clean">
+                      <label for="adNewUrl">Enlace de destino o WhatsApp</label>
+                      <input id="adNewUrl" type="text" placeholder="https://tusitio.cl" />
+                    </div>
+                  </div>
+                  <div class="field-clean" style="margin-top:10px;">
+                    <label for="adNewPrimaryText">Texto principal del anuncio</label>
+                    <textarea id="adNewPrimaryText" rows="3" placeholder="Describe tu oferta principal, precio y llamado a la acción..."></textarea>
+                  </div>
+                  <div class="inline-actions" style="margin-top:12px;">
+                    <button type="button" id="btnCreateNewAd" class="btn-primary btn-sm">Subir / crear anuncio</button>
+                  </div>
+                </div>
+              </details>
+            </div>
+
+            <!-- LISTADO DE ANUNCIOS ACTIVOS -->
+            <div class="section-block">
+              <div class="block-header" style="margin-bottom:10px;">
+                <div>
+                  <h3>Anuncios activos <span id="adsActiveCountBadge" class="badge ok">0</span></h3>
+                  <p class="muted-sub">Campañas actualmente en circulación para esta página.</p>
+                </div>
+              </div>
+              <div id="adsActiveList" class="ads-list-stack"></div>
+            </div>
+
+            <hr class="hairline" />
+
+            <!-- LISTADO DE ANUNCIOS INACTIVOS / PAUSADOS -->
+            <div class="section-block">
+              <div class="block-header" style="margin-bottom:10px;">
+                <div>
+                  <h3>Anuncios inactivos / pausados <span id="adsInactiveCountBadge" class="badge">0</span></h3>
+                  <p class="muted-sub">Puedes reactivarlos cuando quieras o eliminarlos definitivamente.</p>
+                </div>
+              </div>
+              <div id="adsInactiveList" class="ads-list-stack"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================= -->
+        <!-- SECCIÓN EXCLUSIVA DE PLANES (DISEÑADOS PARA PYMES Y CRECER)   -->
         <!-- ============================================================= -->
         <section id="view-planes" class="page-view">
           <div class="step-container wide">
             <header class="page-header">
-              <span class="step-kicker">10 días gratis · $0 hoy</span>
+              <span class="step-kicker">Precios de lanzamiento · $0 hoy</span>
               <h2>Planes Trimix</h2>
-              <p>Todos los planes comienzan con <strong>10 días 100% gratis ingresando tu tarjeta o medio de pago primero</strong>. No se realiza ningún cobro hoy y puedes cancelar online antes del día 10.</p>
+              <p>Diseñados para emprendedores, pymes y agencias que buscan <strong>Estudio de Contenido IA + Calendario Editable + Chat Bot IA (Beta) + Anuncios Meta (Beta)</strong> sin pagar agencias costosas. Empieza hoy con <strong>$0 CLP</strong> durante tu prueba gratis.</p>
             </header>
 
             <div class="trial-value-banner">
               <div>
-                <strong>Empieza hoy con $0 CLP por 10 días</strong>
-                <span>Reemplaza Community Manager + diseñador + editor de Reels ($180.000–$350.000/mes) con producción y publicación diaria automática desde $19.990/mes.</span>
+                <strong>Todo tu marketing en piloto automático desde $12.990/mes</strong>
+                <span>Incluye Estudio de Flyers y Reels, Calendario 100% editable, Chat Bot IA (Beta) con PDF y Panel de Anuncios (Beta). Cancela online cuando quieras.</span>
               </div>
               <div class="current-plan-strip" style="margin:0;">
                 <span>Tu plan actual:</span>
@@ -1838,18 +1958,18 @@
                 <div>
                   <div class="plan-head-line">
                     <h3>Plan Emprende</h3>
-                    <span class="plan-sub-tag">10 días gratis</span>
+                    <span class="plan-sub-tag">7 días gratis</span>
                   </div>
-                  <div class="plan-amount">$19.990 <span>CLP / mes</span></div>
-                  <p class="plan-trial-sub">$0 hoy por 10 días ingresando tu tarjeta · Cancela cuando quieras</p>
+                  <div class="plan-amount">$12.990 <span>CLP / mes</span></div>
+                  <p class="plan-trial-sub">$0 hoy por 7 días · Ideal para empezar tu negocio en redes</p>
                   <ul class="plan-list">
                     <li>1 página conectada (Instagram Profesional o Facebook)</li>
-                    <li>15 lotes/mes: Historias 9:16 + Post 1:1 + Video Reel MP4 30fps</li>
-                    <li>41 plantillas Pro + 48 paletas (degradado o color fijo) + fotos de producto</li>
-                    <li>Plantillas guardables por sección y de página completa</li>
+                    <li>15 lotes/mes: Historias 9:16 + Post 1:1 + Video Reel MP4 + 41 plantillas Pro</li>
+                    <li>Calendario editable día por día + plantillas de texto y clonación al mes</li>
+                    <li>Chat Bot IA (Beta · 1 canal + PDF) y Panel de Anuncios Meta (Beta)</li>
                   </ul>
                 </div>
-                <button class="btn-dark btn-choose-plan" data-plan="starter" style="width:100%;justify-content:center;">Probar 10 días gratis ($0 hoy)</button>
+                <button class="btn-dark btn-choose-plan" data-plan="starter" style="width:100%;justify-content:center;">Probar 7 días gratis ($0 hoy)</button>
               </article>
 
               <article class="plan-clean highlighted">
@@ -1858,13 +1978,13 @@
                     <h3 class="accent-text">Plan Negocio Pro</h3>
                     <span class="plan-sub-tag pink">Más popular · 10 días gratis</span>
                   </div>
-                  <div class="plan-amount">$34.990 <span>CLP / mes</span></div>
-                  <p class="plan-trial-sub">$0 hoy por 10 días ingresando tu tarjeta · Cancela cuando quieras</p>
+                  <div class="plan-amount">$24.990 <span>CLP / mes</span></div>
+                  <p class="plan-trial-sub">$0 hoy por 10 días · Todo incluido para vender todos los días</p>
                   <ul class="plan-list">
-                    <li>Hasta 2 marcas/páginas en simultáneo (Instagram + Facebook)</li>
-                    <li>Publicación automática diaria (05:00–18:00) · 1 a 20 productos diarios</li>
-                    <li>30 lotes/mes: Historias + Post 1:1 + Video Reels (13 estilos incl. Presentador HD y 3D)</li>
-                    <li>Flyer Rotativo + Reel Rotativo + Mis Plantillas 1-a-1 ilimitadas</li>
+                    <li>Hasta 2 páginas en simultáneo (Instagram + Facebook) con publicación diaria automática</li>
+                    <li>30 lotes/mes: 1 a 20 productos/día en Historias + Post 1:1 + Reels MP4 (13 estilos + 3D)</li>
+                    <li>Calendario mensual editable día por día + replicar filosofía de escritura al mes con IA</li>
+                    <li>Chat Bot IA (Beta · Facebook, Instagram, WhatsApp + comentarios) y Anuncios Meta (Beta)</li>
                   </ul>
                 </div>
                 <button class="btn-primary btn-choose-plan" data-plan="pro" style="width:100%;justify-content:center;">Empezar 10 días gratis ($0 hoy)</button>
@@ -1873,16 +1993,16 @@
               <article class="plan-clean">
                 <div>
                   <div class="plan-head-line">
-                    <h3>Plan Agencia 360°</h3>
+                    <h3>Plan Agencia / Multi-Marca</h3>
                     <span class="plan-sub-tag">Hasta 8 páginas · 10 días gratis</span>
                   </div>
-                  <div class="plan-amount">$69.990 <span>CLP / mes</span></div>
-                  <p class="plan-trial-sub">$0 hoy por 10 días ingresando tu tarjeta · Cancela cuando quieras</p>
+                  <div class="plan-amount">$49.990 <span>CLP / mes</span></div>
+                  <p class="plan-trial-sub">$0 hoy por 10 días · Para negocios con varias marcas o clientes</p>
                   <ul class="plan-list">
-                    <li>Hasta 8 marcas/páginas con configuración aislada en un solo panel</li>
-                    <li>Lotes diarios ilimitados (1–20 Historias + Post 1:1 + Video Reels MP4)</li>
-                    <li>Plantillas completas de página compartidas a nivel cuenta entre clientes</li>
-                    <li>Programación prioritaria + catálogos PDF ilimitados</li>
+                    <li>Hasta 8 páginas organizadas por portafolio con configuración 100% aislada</li>
+                    <li>Lotes diarios ilimitados (Historias + Post 1:1 + Video Reels MP4 + Mis Plantillas 1-a-1)</li>
+                    <li>Chat Bot IA (Beta) independiente con PDF propio por página (FB, IG, WhatsApp + comentarios)</li>
+                    <li>Gestor de Anuncios Meta (Beta) por página + programación prioritaria</li>
                   </ul>
                 </div>
                 <button class="btn-dark btn-choose-plan" data-plan="agency" style="width:100%;justify-content:center;">Probar 10 días gratis ($0 hoy)</button>

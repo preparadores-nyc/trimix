@@ -1759,8 +1759,381 @@ class _StepTopicsViewState extends State<StepTopicsView> {
           ),
           const SizedBox(height: 10),
           buildBody(),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: TrimixColors.pink),
+                  onPressed: () => _openFullDayEditorSheet(_expandedDayData!),
+                  icon: const Icon(CupertinoIcons.pencil_ellipsis_rectangle, size: 16),
+                  label: const Text('Editar día completo', style: TextStyle(fontSize: 12.5)),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : () => _replicateDayPhilosophyToMonth(_expandedDayData!),
+                icon: const Icon(CupertinoIcons.sparkles, size: 15),
+                label: const Text('Replicar mes', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
         ],
       ),
+    );
+  }
+
+  Future<void> _replicateDayPhilosophyToMonth(Map<String, dynamic> d, {Map<String, dynamic>? overridePlan}) async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    final dateKey = (d['dateKey'] ?? d['day']?['date'] ?? '').toString();
+    final dayOffset = _expandedDayOffset ?? 0;
+    final dayPlan = overridePlan ?? Map<String, dynamic>.from((d['dayPlan'] as Map?) ?? {});
+    setState(() {
+      _busy = true;
+      _msg = 'Analizando filosofía de escritura y replicando al resto del mes...';
+    });
+    try {
+      final res = await widget.api.applyCalendarDayStyleToMonth(
+        b['id'].toString(),
+        dateKey: dateKey,
+        dayOffset: dayOffset,
+        dayPlan: dayPlan,
+      );
+      await widget.onRefresh();
+      final refreshed = await widget.api.getCalendarDayPreview(b['id'].toString(), dayOffset);
+      if (mounted) {
+        setState(() {
+          _expandedDayData = refreshed;
+          _msg = '✓ Replicado a ${res['replicatedCount'] ?? 29} días del mes (${res['philosophy']?['label'] ?? 'Análisis gratuito'}).';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _msg = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openFullDayEditorSheet(Map<String, dynamic> d) async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    final dateKey = (d['dateKey'] ?? d['day']?['date'] ?? '').toString();
+    final dayOffset = _expandedDayOffset ?? 0;
+    final draft = (d['draft'] as Map<String, dynamic>?) ?? {};
+    final stories = (draft['stories'] as List<dynamic>?) ?? [];
+    final feed = (draft['feed'] as Map<String, dynamic>?) ?? {};
+    final reel = (draft['reel'] as Map<String, dynamic>?) ?? {};
+    final scenes = (reel['scenes'] as List<dynamic>?) ?? [];
+    final savedPlan = (d['dayPlan'] as Map<String, dynamic>?) ?? {};
+    final styleOv = (savedPlan['flyerStyleOverrides'] as Map<String, dynamic>?) ?? {};
+    final products = ((b['products'] as List<dynamic>?) ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+
+    List<Map<String, dynamic>> presets = [];
+    try {
+      final pr = await widget.api.listPresetTemplates();
+      presets = ((pr['presets'] as List<dynamic>?) ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .where((p) => p['scope'] == 'copy' || p['scope'] == 'full_page')
+          .toList();
+    } catch (_) {}
+
+    String selectedProdId = (savedPlan['productId'] ?? d['day']?['product']?['id'] ?? '').toString();
+    String selectedStoryTpl = (savedPlan['storyTemplateId'] ?? d['template']?['storyId'] ?? '').toString();
+    String selectedFeedTpl = (savedPlan['feedTemplateId'] ?? d['template']?['feedId'] ?? '').toString();
+    String selectedReelStyle = (savedPlan['reelStyle'] ?? d['reel']?['styleId'] ?? 'flyer_sync').toString();
+    String logoVariant = (styleOv['logoVariant'] ?? 'auto').toString();
+    String colorMode = (styleOv['colorMode'] ?? 'original').toString();
+    double logoScale = ((styleOv['logoScale'] as num?)?.toDouble() ?? 1.0).clamp(0.6, 1.6);
+    double fontScale = ((styleOv['fontScale'] as num?)?.toDouble() ?? 1.0).clamp(0.7, 1.5);
+    String selectedPresetId = (savedPlan['appliedTextPresetId'] ?? '').toString();
+
+    final s0 = stories.isNotEmpty ? Map<String, dynamic>.from(stories[0] as Map) : <String, dynamic>{};
+    final s1 = stories.length > 1 ? Map<String, dynamic>.from(stories[1] as Map) : <String, dynamic>{};
+    final s2 = stories.length > 2 ? Map<String, dynamic>.from(stories[2] as Map) : <String, dynamic>{};
+    final r0 = scenes.isNotEmpty ? Map<String, dynamic>.from(scenes[0] as Map) : <String, dynamic>{};
+
+    final s0Tag = TextEditingController(text: (s0['tag'] ?? '').toString());
+    final s0Head = TextEditingController(text: (s0['headline'] ?? '').toString());
+    final s0Acc = TextEditingController(text: (s0['accent'] ?? '').toString());
+    final s0Det = TextEditingController(text: (s0['detailDescription'] ?? '').toString());
+    final s0Cta = TextEditingController(text: (s0['ctaLabel'] ?? '').toString());
+
+    final s1Head = TextEditingController(text: (s1['headline'] ?? '').toString());
+    final s1Det = TextEditingController(text: (s1['detailDescription'] ?? '').toString());
+    final s2Head = TextEditingController(text: (s2['headline'] ?? '').toString());
+    final s2Det = TextEditingController(text: (s2['detailDescription'] ?? '').toString());
+
+    final feedHead = TextEditingController(text: (feed['headline'] ?? '').toString());
+    final feedDet = TextEditingController(text: (feed['detailDescription'] ?? '').toString());
+    final reelTitle = TextEditingController(text: (r0['headline'] ?? '').toString());
+    final reelHook = TextEditingController(text: (r0['body'] ?? '').toString());
+    final captionCtrl = TextEditingController(text: (draft['caption'] ?? '').toString());
+
+    Map<String, dynamic> buildPlan() => {
+          'productId': selectedProdId,
+          'postDescription': captionCtrl.text.trim(),
+          'storyTemplateId': selectedStoryTpl,
+          'feedTemplateId': selectedFeedTpl,
+          'reelStyle': selectedReelStyle,
+          'appliedTextPresetId': selectedPresetId,
+          'flyerStyleOverrides': {
+            'logoVariant': logoVariant,
+            'colorMode': colorMode,
+            'logoScale': logoScale,
+            'fontScale': fontScale,
+          },
+          'copyDraft': {
+            'stories': [
+              {
+                'tag': s0Tag.text.trim(),
+                'headline': s0Head.text.trim(),
+                'accent': s0Acc.text.trim(),
+                'detailDescription': s0Det.text.trim(),
+                'ctaLabel': s0Cta.text.trim(),
+              },
+              {
+                'tag': (s1['tag'] ?? '').toString(),
+                'headline': s1Head.text.trim(),
+                'accent': (s1['accent'] ?? '').toString(),
+                'detailDescription': s1Det.text.trim(),
+                'ctaLabel': s0Cta.text.trim(),
+              },
+              {
+                'tag': (s2['tag'] ?? '').toString(),
+                'headline': s2Head.text.trim(),
+                'accent': (s2['accent'] ?? '').toString(),
+                'detailDescription': s2Det.text.trim(),
+                'ctaLabel': s0Cta.text.trim(),
+              },
+            ],
+            'feed': {
+              'tag': s0Tag.text.trim(),
+              'headline': feedHead.text.trim(),
+              'accent': s0Acc.text.trim(),
+              'detailDescription': feedDet.text.trim(),
+              'ctaLabel': s0Cta.text.trim(),
+            },
+            'reel': {
+              'title': reelTitle.text.trim(),
+              'hook': reelHook.text.trim(),
+              'ctaLabel': s0Cta.text.trim(),
+            },
+          },
+        };
+
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: TrimixColors.bg,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx2, setModal) {
+            return DraggableScrollableSheet(
+              initialChildSize: 0.9,
+              minChildSize: 0.55,
+              maxChildSize: 0.96,
+              expand: false,
+              builder: (_, sc) => ListView(
+                controller: sc,
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Editar día completo · $dateKey',
+                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: TrimixColors.ink),
+                        ),
+                      ),
+                      IconButton(onPressed: () => Navigator.pop(ctx2), icon: const Icon(Icons.close)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: products.any((p) => p['id'].toString() == selectedProdId) ? selectedProdId : '',
+                    decoration: const InputDecoration(labelText: 'Producto del día'),
+                    items: [
+                      const DropdownMenuItem(value: '', child: Text('Automático según rotación')),
+                      ...products.map((p) => DropdownMenuItem(
+                            value: p['id'].toString(),
+                            child: Text('${p['name']} ${(p['price'] ?? '').toString()}', overflow: TextOverflow.ellipsis),
+                          )),
+                    ],
+                    onChanged: (v) => setModal(() => selectedProdId = v ?? ''),
+                  ),
+                  if (presets.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<String>(
+                      initialValue: presets.any((p) => p['id'].toString() == selectedPresetId) ? selectedPresetId : '',
+                      decoration: const InputDecoration(labelText: 'Cargar plantilla guardada de textos'),
+                      items: [
+                        const DropdownMenuItem(value: '', child: Text('Sin plantilla guardada')),
+                        ...presets.map((p) => DropdownMenuItem(value: p['id'].toString(), child: Text((p['name'] ?? '').toString()))),
+                      ],
+                      onChanged: (v) {
+                        setModal(() => selectedPresetId = v ?? '');
+                        final found = presets.where((p) => p['id'].toString() == selectedPresetId).toList();
+                        if (found.isNotEmpty) {
+                          final snap = (found.first['payload'] ?? found.first['data'] ?? {}) as Map<String, dynamic>;
+                          if ((snap['caption'] ?? '').toString().isNotEmpty) captionCtrl.text = snap['caption'].toString();
+                          final cs = (snap['copyDraft']?['stories'] as List<dynamic>?) ?? [];
+                          if (cs.isNotEmpty && cs[0] is Map) {
+                            s0Head.text = (cs[0]['headline'] ?? s0Head.text).toString();
+                            s0Det.text = (cs[0]['detailDescription'] ?? s0Det.text).toString();
+                            s0Cta.text = (cs[0]['ctaLabel'] ?? s0Cta.text).toString();
+                          }
+                        }
+                      },
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  const Text('Textos Historia 1, 2 y 3', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                  const SizedBox(height: 6),
+                  TextField(controller: s0Tag, decoration: const InputDecoration(labelText: 'Historia 1 · Etiqueta')),
+                  const SizedBox(height: 8),
+                  TextField(controller: s0Head, decoration: const InputDecoration(labelText: 'Historia 1 · Titular')),
+                  const SizedBox(height: 8),
+                  TextField(controller: s0Acc, decoration: const InputDecoration(labelText: 'Historia 1 · Subtítulo / Acento')),
+                  const SizedBox(height: 8),
+                  TextField(controller: s0Det, maxLines: 2, decoration: const InputDecoration(labelText: 'Historia 1 · Descripción')),
+                  const SizedBox(height: 8),
+                  TextField(controller: s0Cta, decoration: const InputDecoration(labelText: 'CTA / Botón del día')),
+                  const SizedBox(height: 8),
+                  TextField(controller: s1Head, decoration: const InputDecoration(labelText: 'Historia 2 · Titular')),
+                  const SizedBox(height: 8),
+                  TextField(controller: s1Det, maxLines: 2, decoration: const InputDecoration(labelText: 'Historia 2 · Descripción')),
+                  const SizedBox(height: 8),
+                  TextField(controller: s2Head, decoration: const InputDecoration(labelText: 'Historia 3 · Titular')),
+                  const SizedBox(height: 8),
+                  TextField(controller: s2Det, maxLines: 2, decoration: const InputDecoration(labelText: 'Historia 3 · Descripción')),
+                  const SizedBox(height: 14),
+                  const Text('Post Cuadrado 1:1 y Reel', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                  const SizedBox(height: 6),
+                  TextField(controller: feedHead, decoration: const InputDecoration(labelText: 'Post 1:1 · Titular')),
+                  const SizedBox(height: 8),
+                  TextField(controller: feedDet, maxLines: 2, decoration: const InputDecoration(labelText: 'Post 1:1 · Texto')),
+                  const SizedBox(height: 8),
+                  TextField(controller: reelTitle, decoration: const InputDecoration(labelText: 'Reel · Titular escena 1')),
+                  const SizedBox(height: 8),
+                  TextField(controller: reelHook, decoration: const InputDecoration(labelText: 'Reel · Mensaje / Hook')),
+                  const SizedBox(height: 8),
+                  TextField(controller: captionCtrl, maxLines: 4, decoration: const InputDecoration(labelText: 'Descripción para redes (Post y Reel)')),
+                  const SizedBox(height: 14),
+                  const Text('Plantilla y ajustes profundos del día', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                  const SizedBox(height: 6),
+                  DropdownButtonFormField<String>(
+                    initialValue: widget.templates.any((t) => t['id'].toString() == selectedStoryTpl) ? selectedStoryTpl : '',
+                    decoration: const InputDecoration(labelText: 'Plantilla de Flyer del día'),
+                    items: [
+                      const DropdownMenuItem(value: '', child: Text('Por defecto de la página')),
+                      ...widget.templates.map((t) => DropdownMenuItem(value: t['id'].toString(), child: Text((t['name'] ?? t['id']).toString()))),
+                    ],
+                    onChanged: (v) => setModal(() {
+                      selectedStoryTpl = v ?? '';
+                      selectedFeedTpl = v ?? '';
+                    }),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedReelStyle,
+                    decoration: const InputDecoration(labelText: 'Estilo de Reel'),
+                    items: const [
+                      DropdownMenuItem(value: 'flyer_sync', child: Text('Sincronizado con Flyers')),
+                      DropdownMenuItem(value: 'cinema_3d', child: Text('Animación 3D Cinematográfica')),
+                      DropdownMenuItem(value: 'presenter_hd', child: Text('Presentador explicando HD')),
+                      DropdownMenuItem(value: 'animation_2d', child: Text('Animación 2D Explicativa')),
+                      DropdownMenuItem(value: 'energetic_sport', child: Text('Energético / Alto impacto')),
+                      DropdownMenuItem(value: 'corporate_exec', child: Text('Corporativo elegante')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setModal(() => selectedReelStyle = v);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: logoVariant,
+                          decoration: const InputDecoration(labelText: 'Logo'),
+                          items: const [
+                            DropdownMenuItem(value: 'auto', child: Text('Auto')),
+                            DropdownMenuItem(value: 'light', child: Text('Claro')),
+                            DropdownMenuItem(value: 'dark', child: Text('Oscuro')),
+                            DropdownMenuItem(value: 'none', child: Text('Sin logo')),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setModal(() => logoVariant = v);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: colorMode,
+                          decoration: const InputDecoration(labelText: 'Paleta'),
+                          items: const [
+                            DropdownMenuItem(value: 'original', child: Text('Original')),
+                            DropdownMenuItem(value: 'random', child: Text('Random Pro')),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setModal(() => colorMode = v);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  TrimixGradientButton(
+                    label: 'Guardar cambios de este día',
+                    icon: CupertinoIcons.checkmark_alt_circle_fill,
+                    onPressed: () async {
+                      final plan = buildPlan();
+                      Navigator.pop(ctx2);
+                      setState(() => _busy = true);
+                      try {
+                        await widget.api.saveCalendarDayPlan(
+                          b['id'].toString(),
+                          dateKey: dateKey,
+                          dayOffset: dayOffset,
+                          dayPlan: plan,
+                        );
+                        await widget.onRefresh();
+                        final fresh = await widget.api.getCalendarDayPreview(b['id'].toString(), dayOffset);
+                        if (mounted) {
+                          setState(() {
+                            _expandedDayData = fresh;
+                            _msg = '✓ Día $dateKey guardado completamente.';
+                          });
+                        }
+                      } catch (e) {
+                        if (mounted) setState(() => _msg = e.toString());
+                      } finally {
+                        if (mounted) setState(() => _busy = false);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final plan = buildPlan();
+                      Navigator.pop(ctx2);
+                      await _replicateDayPhilosophyToMonth(d, overridePlan: plan);
+                    },
+                    icon: const Icon(CupertinoIcons.sparkles, size: 16),
+                    label: const Text('Replicar formato y filosofía al resto del mes (IA gratis)'),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }

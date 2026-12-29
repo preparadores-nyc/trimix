@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'screens/ads_view.dart';
 import 'screens/auth_sheet.dart';
 import 'screens/chatbot_view.dart';
 import 'screens/plans_view.dart';
@@ -332,7 +333,8 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
       'Publicar',
       'Planes',
       'Chat Bot (Beta)',
-    ][_tabIndex.clamp(0, 6)];
+      'Anuncios (Beta)',
+    ][_tabIndex.clamp(0, 7)];
 
     return Stack(
       children: [
@@ -456,12 +458,26 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                 child: ListView(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   children: [
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+                      child: Text(
+                        'ESTUDIO CONTENIDO',
+                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 1.0, color: TrimixColors.muted),
+                      ),
+                    ),
                     _drawerStepTile(0, '1', 'Conectar redes', hasOAuth),
                     _drawerStepTile(1, '2', 'Analizar negocio y PDFs', hasProducts),
                     _drawerStepTile(2, '3', 'Tema y calendario', hasProducts),
                     _drawerStepTile(3, '4', 'Plantillas y Video Reel', true),
                     _drawerStepTile(4, '5', 'Generar y publicar 3+1', false),
                     const Divider(height: 20, color: TrimixColors.border),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(16, 2, 16, 4),
+                      child: Text(
+                        'HERRAMIENTAS DE PÁGINA',
+                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 1.0, color: TrimixColors.muted),
+                      ),
+                    ),
                     ListTile(
                       leading: const Icon(CupertinoIcons.chat_bubble_2_fill, color: TrimixColors.pink),
                       title: Row(
@@ -489,6 +505,34 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                         setState(() => _tabIndex = 6);
                       },
                     ),
+                    ListTile(
+                      leading: const Icon(CupertinoIcons.speaker_2_fill, color: TrimixColors.violet),
+                      title: Row(
+                        children: [
+                          const Text('Anuncios', style: TextStyle(fontWeight: FontWeight.w600)),
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              gradient: const LinearGradient(colors: [TrimixColors.pink, TrimixColors.violet]),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: const Text(
+                              'BETA',
+                              style: TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        ],
+                      ),
+                      subtitle: const Text('Anuncios activos, pausados y nuevos', style: TextStyle(fontSize: 11.5)),
+                      selected: _tabIndex == 7,
+                      selectedTileColor: TrimixColors.pink.withValues(alpha: 0.08),
+                      onTap: () {
+                        Navigator.pop(context);
+                        setState(() => _tabIndex = 7);
+                      },
+                    ),
+                    const Divider(height: 16, color: TrimixColors.border),
                     ListTile(
                       leading: const Icon(CupertinoIcons.sparkles, color: TrimixColors.pink),
                       title: const Text('Planes', style: TextStyle(fontWeight: FontWeight.w500)),
@@ -547,7 +591,7 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                   ),
                 )
               : IndexedStack(
-                  index: _tabIndex.clamp(0, 6),
+                  index: _tabIndex.clamp(0, 7),
                   children: [
                     StepConnectView(
                       api: _api,
@@ -619,6 +663,11 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                       brands: _brands,
                       activeBrand: activeB,
                       onSelectBrand: _selectBrand,
+                      onRefresh: _refreshAll,
+                    ),
+                    AdsView(
+                      api: _api,
+                      activeBrand: activeB,
                       onRefresh: _refreshAll,
                     ),
                   ],

@@ -643,12 +643,13 @@ class _ChatbotViewState extends State<ChatbotView> {
         const SizedBox(height: 12),
 
         // Personalidad colapsable
-        Container(
-          decoration: BoxDecoration(
-            color: TrimixColors.surface,
+        Material(
+          color: TrimixColors.surface,
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: TrimixColors.border),
+            side: const BorderSide(color: TrimixColors.border),
           ),
+          clipBehavior: Clip.antiAlias,
           child: Column(
             children: [
               ListTile(
@@ -802,12 +803,13 @@ class _ChatbotViewState extends State<ChatbotView> {
         const SizedBox(height: 12),
 
         // Webhook Meta (colapsable)
-        Container(
-          decoration: BoxDecoration(
-            color: TrimixColors.surface,
+        Material(
+          color: TrimixColors.surface,
+          shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: TrimixColors.border),
+            side: const BorderSide(color: TrimixColors.border),
           ),
+          clipBehavior: Clip.antiAlias,
           child: Column(
             children: [
               ListTile(
