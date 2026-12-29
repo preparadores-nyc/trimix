@@ -118,6 +118,7 @@ function navigateTo(viewId, pushHash = true) {
 
   if (target === 'paso-publicar') {
     updateLaunchSummary();
+    syncPublishMatrixUi();
   }
 
   if (target === 'chatbot') {
@@ -990,42 +991,93 @@ let activeCalendarViewMode = 'two_weeks'; // 'week' (7) | 'two_weeks' (14) | 'mo
 let expandedCalendarDayOffset = null;
 let expandedCalendarDayData = null;
 let expandedCalendarDayTab = 'stories';
+let workingDayPreSnapshot = null;
 
 function renderStudioWorkingScopeBanner() {
   const bar = $('studioWorkingScopeBanner');
   if (!bar) return;
   const inContentSteps = ['paso-tema', 'paso-estilo', 'paso-publicar'].includes(activeView);
-  if (!inContentSteps) {
+  const isDay = Boolean(workingCalendarDay && workingCalendarDay.dateKey);
+  // NUNCA mostrar barra ni mensaje "Modo general" cuando se trabaja en general: SOLO cuando se edita un día específico
+  if (!inContentSteps || !isDay) {
     bar.style.display = 'none';
+    if ($('reelSectionTitle')) $('reelSectionTitle').textContent = 'Estilo del Video Reel';
+    if ($('reelCustomVideoTitle')) $('reelCustomVideoTitle').textContent = 'Reemplazar Reel con tu propio video (máx. 10 segundos)';
+    if ($('publishMatrixTitle')) $('publishMatrixTitle').textContent = 'Qué contenido publicar en cada red';
+    syncCustomReelVideoUi();
     return;
   }
   bar.style.display = 'flex';
-  const isDay = Boolean(workingCalendarDay && workingCalendarDay.dateKey);
-  bar.classList.toggle('is-specific-day', isDay);
+  bar.classList.add('is-specific-day');
+  const dayLbl = workingCalendarDay.label || workingCalendarDay.dateKey;
   if ($('studioScopeTitle')) {
-    $('studioScopeTitle').textContent = isDay
-      ? `📅 Editando fecha específica: ${workingCalendarDay.label} (${workingCalendarDay.dateKey})`
-      : 'Modo General · Día actual (HOY) y configuración para todo el mes';
+    $('studioScopeTitle').textContent = `📅 Editando: ${dayLbl} (${workingCalendarDay.dateKey})`;
   }
   if ($('studioScopeSub')) {
-    $('studioScopeSub').textContent = isDay
-      ? 'Todos tus cambios en Tema, Plantilla de flyer y Generar y publicar se guardarán exclusivamente para este día.'
-      : 'Los ajustes que realices aplican de forma general a las publicaciones del mes. Toca un día en el calendario para editar solo esa fecha.';
+    $('studioScopeSub').textContent = `Todos tus cambios en Tema, Plantilla, Reel y Publicación se aplicarán solo a ${dayLbl}.`;
   }
-  if ($('btnScopeSaveFinalDay')) $('btnScopeSaveFinalDay').style.display = isDay ? 'inline-flex' : 'none';
-  if ($('btnScopeBackGeneral')) $('btnScopeBackGeneral').style.display = isDay ? 'inline-flex' : 'none';
+  if ($('reelSectionTitle')) $('reelSectionTitle').textContent = `Customizar Reel de ${dayLbl}`;
+  if ($('reelCustomVideoTitle')) $('reelCustomVideoTitle').textContent = `Subir tu propio video Reel para ${dayLbl} (máx. 10s)`;
+  if ($('publishMatrixTitle')) $('publishMatrixTitle').textContent = `Qué contenido publicar en cada red para ${dayLbl}`;
+  syncCustomReelVideoUi();
+  syncPublishMatrixUi();
 }
 
 function enterWorkingCalendarDay({ dayOffset, dateKey, label, isToday = false, productName = '' }) {
-  workingCalendarDay = { dayOffset: Number(dayOffset || 0), dateKey: String(dateKey || ''), label: String(label || dateKey || ''), isToday: Boolean(isToday), productName: String(productName || '') };
+  const b = getActiveBrandObj();
+  const prevDayPlan = (b?.calendarConfig?.dayPlans && b.calendarConfig.dayPlans[dateKey])
+    ? JSON.parse(JSON.stringify(b.calendarConfig.dayPlans[dateKey]))
+    : null;
+  workingDayPreSnapshot = {
+    brandId: activeBrandId,
+    dateKey: String(dateKey || ''),
+    dayOffset: Number(dayOffset || 0),
+    hadPrevPlan: Boolean(prevDayPlan),
+    prevDayPlan,
+    prevCopyDraft: copyDraftState ? JSON.parse(JSON.stringify(copyDraftState)) : null,
+    prevCopyDirty: copyDraftDirty
+  };
+  workingCalendarDay = {
+    dayOffset: Number(dayOffset || 0),
+    dateKey: String(dateKey || ''),
+    label: String(label || dateKey || ''),
+    isToday: Boolean(isToday),
+    productName: String(productName || '')
+  };
   renderStudioWorkingScopeBanner();
   if (typeof scheduleLiveDesignPreviewReload === 'function') scheduleLiveDesignPreviewReload(true);
 }
 
 function exitWorkingCalendarDay() {
   workingCalendarDay = null;
+  workingDayPreSnapshot = null;
   renderStudioWorkingScopeBanner();
+  syncPublishMatrixUi();
   if (typeof scheduleLiveDesignPreviewReload === 'function') scheduleLiveDesignPreviewReload(true);
+}
+
+async function discardWorkingCalendarDay() {
+  const snap = workingDayPreSnapshot;
+  const dk = workingCalendarDay?.dateKey;
+  if (snap && dk && activeBrandId === snap.brandId) {
+    try {
+      if (snap.hadPrevPlan && snap.prevDayPlan) {
+        await api(`/api/brands/${encodeURIComponent(activeBrandId)}/calendar/day-plan`, {
+          method: 'PUT',
+          body: JSON.stringify({ dateKey: dk, dayOffset: snap.dayOffset, dayPlan: snap.prevDayPlan })
+        });
+      } else {
+        await api(`/api/brands/${encodeURIComponent(activeBrandId)}/calendar/day-plan/${encodeURIComponent(dk)}`, {
+          method: 'DELETE'
+        });
+      }
+      copyDraftState = snap.prevCopyDraft;
+      copyDraftDirty = Boolean(snap.prevCopyDirty);
+      await refreshSessionAndBrands();
+    } catch {}
+  }
+  exitWorkingCalendarDay();
+  if ($('contentStrategyMsg')) $('contentStrategyMsg').textContent = 'Cambios del día descartados.';
 }
 
 async function saveFinalConfigForWorkingDay() {
@@ -1034,11 +1086,20 @@ async function saveFinalConfigForWorkingDay() {
   const existing = (b?.calendarConfig?.dayPlans && b.calendarConfig.dayPlans[workingCalendarDay.dateKey]) || {};
   const styleCfg = typeof collectFlyerStyleConfigFromDom === 'function' ? collectFlyerStyleConfigFromDom() : {};
   const reelCfg = typeof collectReelConfigFromDom === 'function' ? collectReelConfigFromDom() : {};
+  const pmCfg = collectPublishMatrixFromDom();
   const nextPlan = {
     ...existing,
     storyTemplateId: b?.storyTemplateId && b.storyTemplateId !== 'ai-auto' ? b.storyTemplateId : (existing.storyTemplateId || ''),
     feedTemplateId: b?.feedTemplateId && b.feedTemplateId !== 'ai-auto' ? b.feedTemplateId : (existing.feedTemplateId || ''),
     reelStyle: reelCfg?.style || existing.reelStyle || '',
+    reelConfigOverrides: {
+      ...(existing.reelConfigOverrides || {}),
+      ...(reelCfg?.prompt !== undefined ? { prompt: reelCfg.prompt } : {}),
+      ...(reelCfg?.durationSec ? { durationSec: reelCfg.durationSec } : {}),
+      ...(reelCfg?.audioMode ? { audioMode: reelCfg.audioMode } : {}),
+      ...(reelCfg?.pace ? { pace: reelCfg.pace } : {})
+    },
+    publishMatrix: pmCfg,
     flyerStyleOverrides: {
       ...(existing.flyerStyleOverrides || {}),
       logoVariant: styleCfg?.logoVariant || existing.flyerStyleOverrides?.logoVariant || 'auto',
@@ -1068,15 +1129,206 @@ async function saveFinalConfigForWorkingDay() {
     const savedLabel = workingCalendarDay.label;
     await refreshSessionAndBrands();
     exitWorkingCalendarDay();
-    if ($('schedMsg')) $('schedMsg').textContent = `✓ Configuración final guardada exclusivamente para ${savedLabel}. Volviste a Modo General.`;
-    if ($('contentStrategyMsg')) $('contentStrategyMsg').textContent = `✓ Configuración final guardada exclusivamente para ${savedLabel}. Volviste a Modo General.`;
+    if ($('schedMsg')) $('schedMsg').textContent = `✓ Configuración guardada exclusivamente para ${savedLabel}.`;
+    if ($('contentStrategyMsg')) $('contentStrategyMsg').textContent = `✓ Configuración guardada exclusivamente para ${savedLabel}.`;
   } catch (err) {
     alert(err.message || 'No se pudo guardar la configuración del día.');
   }
 }
 
 $('btnScopeSaveFinalDay')?.addEventListener('click', saveFinalConfigForWorkingDay);
-$('btnScopeBackGeneral')?.addEventListener('click', exitWorkingCalendarDay);
+$('btnScopeDiscardDay')?.addEventListener('click', discardWorkingCalendarDay);
+
+// ---- Video Reel propio (máx. 10s) con auto-limpieza tras publicar ----
+function syncCustomReelVideoUi() {
+  const b = getActiveBrandObj();
+  const dk = workingCalendarDay?.dateKey || '';
+  const vid = dk
+    ? b?.calendarConfig?.dayPlans?.[dk]?.customReelVideo
+    : b?.reelConfig?.customVideo;
+  const badge = $('reelCustomVideoBadge');
+  const status = $('reelCustomVideoStatus');
+  const rmBtn = $('btnRemoveCustomReelVideo');
+  if (vid && vid.fileName) {
+    if (badge) { badge.textContent = `Video activo · ${Number(vid.durationSec || 10).toFixed(1)}s`; badge.className = 'badge ok'; }
+    if (status) status.textContent = `Archivo listo: "${vid.originalName || vid.fileName}" (${Number(vid.durationSec || 10).toFixed(1)}s). Reemplazará al Reel generado y se borrará del servidor al publicarse.`;
+    if (rmBtn) rmBtn.style.display = 'inline-flex';
+  } else {
+    if (badge) { badge.textContent = 'Opcional'; badge.className = 'badge'; }
+    if (status) status.textContent = 'Sube un MP4/MOV/WebM de hasta 10s. Al publicarse se borra automáticamente de nuestros servidores para ahorrar espacio.';
+    if (rmBtn) rmBtn.style.display = 'none';
+  }
+}
+
+function measureLocalVideoDurationSec(file) {
+  return new Promise((resolve) => {
+    try {
+      const url = URL.createObjectURL(file);
+      const v = document.createElement('video');
+      v.preload = 'metadata';
+      v.onloadedmetadata = () => {
+        const dur = Number.isFinite(v.duration) ? v.duration : 0;
+        URL.revokeObjectURL(url);
+        resolve(dur);
+      };
+      v.onerror = () => { URL.revokeObjectURL(url); resolve(0); };
+      v.src = url;
+    } catch { resolve(0); }
+  });
+}
+
+async function uploadCustomReelVideoFile(file, overrideDateKey = null) {
+  if (!file || !activeBrandId) return;
+  const status = $('reelCustomVideoStatus');
+  const dur = await measureLocalVideoDurationSec(file);
+  if (dur > 10.5) {
+    const msg = `Tu video dura ${dur.toFixed(1)} segundos. El límite máximo es de 10 segundos.`;
+    if (status) status.textContent = msg;
+    alert(msg);
+    return;
+  }
+  const dk = overrideDateKey !== null ? overrideDateKey : (workingCalendarDay?.dateKey || '');
+  if (status) status.textContent = 'Subiendo video personalizado (máx. 10s)...';
+  const fd = new FormData();
+  fd.append('video', file);
+  if (dk) fd.append('dateKey', dk);
+  if (dur > 0) fd.append('durationSec', String(Math.round(dur * 10) / 10));
+  const r = await fetch(`${API_BASE}/api/brands/${encodeURIComponent(activeBrandId)}/reel-video`, {
+    method: 'POST',
+    headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+    body: fd
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || !data.ok) throw new Error(data.error || 'No se pudo subir el video.');
+  await refreshSessionAndBrands();
+  syncCustomReelVideoUi();
+  return data;
+}
+
+$('reelCustomVideoInput')?.addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    await uploadCustomReelVideoFile(file);
+  } catch (err) {
+    if ($('reelCustomVideoStatus')) $('reelCustomVideoStatus').textContent = err.message;
+    alert(err.message);
+  }
+});
+
+$('btnRemoveCustomReelVideo')?.addEventListener('click', async () => {
+  if (!activeBrandId) return;
+  const dk = workingCalendarDay?.dateKey || '';
+  try {
+    await api(`/api/brands/${encodeURIComponent(activeBrandId)}/reel-video${dk ? `?dateKey=${encodeURIComponent(dk)}` : ''}`, { method: 'DELETE' });
+    await refreshSessionAndBrands();
+    syncCustomReelVideoUi();
+  } catch (err) {
+    if ($('reelCustomVideoStatus')) $('reelCustomVideoStatus').textContent = err.message;
+  }
+});
+
+// ---- Distribución granular de formatos por red (Uniforme vs Personalizado por red) ----
+let publishMatrixMode = 'uniform';
+
+function collectPublishMatrixFromDom() {
+  if (publishMatrixMode === 'per_network') {
+    const ig = {
+      enabled: Boolean($('chkPmIgEnabled')?.checked),
+      stories: Boolean($('chkPmIgStories')?.checked),
+      feedPost: Boolean($('chkPmIgFeed')?.checked),
+      reel: Boolean($('chkPmIgReel')?.checked)
+    };
+    const fb = {
+      enabled: Boolean($('chkPmFbEnabled')?.checked),
+      stories: Boolean($('chkPmFbStories')?.checked),
+      feedPost: Boolean($('chkPmFbFeed')?.checked),
+      reel: Boolean($('chkPmFbReel')?.checked)
+    };
+    return { mode: 'per_network', instagram: ig, facebook: fb };
+  }
+  const u = {
+    stories: Boolean($('chkPmUniformStories')?.checked),
+    feedPost: Boolean($('chkPmUniformFeed')?.checked),
+    reel: Boolean($('chkPmUniformReel')?.checked)
+  };
+  return {
+    mode: 'uniform',
+    uniform: u,
+    instagram: { enabled: Boolean($('chkPmUniformIg')?.checked), ...u },
+    facebook: { enabled: Boolean($('chkPmUniformFb')?.checked), ...u }
+  };
+}
+
+function setPublishMatrixModeUi(mode) {
+  publishMatrixMode = mode === 'per_network' ? 'per_network' : 'uniform';
+  $('btnPmModeUniform')?.classList.toggle('active', publishMatrixMode === 'uniform');
+  $('btnPmModePerNet')?.classList.toggle('active', publishMatrixMode === 'per_network');
+  if ($('pmUniformWrap')) $('pmUniformWrap').style.display = publishMatrixMode === 'uniform' ? 'flex' : 'none';
+  if ($('pmPerNetWrap')) $('pmPerNetWrap').style.display = publishMatrixMode === 'per_network' ? 'grid' : 'none';
+}
+
+function syncPublishMatrixUi() {
+  const b = getActiveBrandObj();
+  if (!b) return;
+  const dk = workingCalendarDay?.dateKey || '';
+  const pm = (dk ? b?.calendarConfig?.dayPlans?.[dk]?.publishMatrix : null) || b?.publishMatrix || {
+    mode: 'uniform',
+    uniform: { stories: true, feedPost: true, reel: true },
+    instagram: { enabled: true, stories: true, feedPost: true, reel: true },
+    facebook: { enabled: true, stories: true, feedPost: true, reel: true }
+  };
+  const stCount = (b.topicMode !== 'custom' && Number(b.dailyStoriesProductCount || 1) > 1) ? Number(b.dailyStoriesProductCount) : 3;
+  if ($('lblPmStoriesCount')) $('lblPmStoriesCount').textContent = `Historias (${stCount})`;
+  setPublishMatrixModeUi(pm.mode || 'uniform');
+  if ($('chkPmUniformIg')) $('chkPmUniformIg').checked = pm.instagram?.enabled !== false;
+  if ($('chkPmUniformFb')) $('chkPmUniformFb').checked = pm.facebook?.enabled !== false;
+  if ($('chkPmUniformStories')) $('chkPmUniformStories').checked = (pm.uniform?.stories ?? pm.instagram?.stories) !== false;
+  if ($('chkPmUniformFeed')) $('chkPmUniformFeed').checked = (pm.uniform?.feedPost ?? pm.instagram?.feedPost) !== false;
+  if ($('chkPmUniformReel')) $('chkPmUniformReel').checked = (pm.uniform?.reel ?? pm.instagram?.reel) !== false;
+  if ($('chkPmIgEnabled')) $('chkPmIgEnabled').checked = pm.instagram?.enabled !== false;
+  if ($('chkPmIgStories')) $('chkPmIgStories').checked = pm.instagram?.stories !== false;
+  if ($('chkPmIgFeed')) $('chkPmIgFeed').checked = pm.instagram?.feedPost !== false;
+  if ($('chkPmIgReel')) $('chkPmIgReel').checked = pm.instagram?.reel !== false;
+  if ($('chkPmFbEnabled')) $('chkPmFbEnabled').checked = pm.facebook?.enabled !== false;
+  if ($('chkPmFbStories')) $('chkPmFbStories').checked = pm.facebook?.stories !== false;
+  if ($('chkPmFbFeed')) $('chkPmFbFeed').checked = pm.facebook?.feedPost !== false;
+  if ($('chkPmFbReel')) $('chkPmFbReel').checked = pm.facebook?.reel !== false;
+}
+
+async function persistPublishMatrixNow() {
+  if (!activeBrandId) return;
+  const pm = collectPublishMatrixFromDom();
+  const dk = workingCalendarDay?.dateKey || '';
+  try {
+    if (dk) {
+      const b = getActiveBrandObj();
+      const prev = b?.calendarConfig?.dayPlans?.[dk] || {};
+      await api(`/api/brands/${encodeURIComponent(activeBrandId)}/calendar/day-plan`, {
+        method: 'PUT',
+        body: JSON.stringify({ dateKey: dk, dayOffset: workingCalendarDay.dayOffset, dayPlan: { ...prev, publishMatrix: pm } })
+      });
+    } else {
+      await api('/api/brands', { method: 'POST', body: JSON.stringify({ id: activeBrandId, publishMatrix: pm }) });
+    }
+    if ($('pmSaveMsg')) $('pmSaveMsg').textContent = dk ? `✓ Selección guardada para ${workingCalendarDay.label}.` : '✓ Selección de publicación guardada.';
+  } catch (err) {
+    if ($('pmSaveMsg')) $('pmSaveMsg').textContent = err.message;
+  }
+}
+
+document.querySelectorAll('[data-pm-mode]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setPublishMatrixModeUi(btn.dataset.pmMode);
+    persistPublishMatrixNow();
+  });
+});
+['chkPmUniformIg', 'chkPmUniformFb', 'chkPmUniformStories', 'chkPmUniformFeed', 'chkPmUniformReel',
+  'chkPmIgEnabled', 'chkPmIgStories', 'chkPmIgFeed', 'chkPmIgReel',
+  'chkPmFbEnabled', 'chkPmFbStories', 'chkPmFbFeed', 'chkPmFbReel'].forEach((id) => {
+  $(id)?.addEventListener('change', persistPublishMatrixNow);
+});
 
 function getCalendarDaysCountForView(viewMode) {
   if (viewMode === 'week') return 7;
@@ -1097,12 +1349,19 @@ function renderExpandedCalendarDayPanel() {
   const day = d.day || {};
   const dateKey = String(d.dateKey || day.date || '').trim();
   const draft = d.draft || {};
-  const stories = Array.isArray(draft.stories) ? draft.stories : [];
-  const feed = draft.feed || {};
+  const savedPlan = d.dayPlan || {};
+  const savedCopy = savedPlan.copyDraft || {};
+  const rawStories = Array.isArray(draft.stories) ? draft.stories : [];
+  const stories = [0, 1, 2].map((idx) => ({
+    ...(rawStories[idx] || {}),
+    ...(Array.isArray(savedCopy.stories) && savedCopy.stories[idx] ? savedCopy.stories[idx] : {})
+  }));
+  const feed = { ...(draft.feed || {}), ...(savedCopy.feed || {}) };
   const reel = draft.reel || {};
   const scenes = Array.isArray(reel.scenes) ? reel.scenes : [];
-  const caption = String(draft.caption || '');
-  const savedPlan = d.dayPlan || {};
+  const caption = savedPlan.postDescription !== undefined && savedPlan.postDescription !== ''
+    ? String(savedPlan.postDescription)
+    : String(draft.caption || '');
   const styleOv = savedPlan.flyerStyleOverrides || {};
   const prods = Array.isArray(b?.products) ? b.products : [];
   const selectedProdId = savedPlan.productId || day.product?.id || '';
@@ -1112,7 +1371,10 @@ function renderExpandedCalendarDayPanel() {
   const feedPrevUrl = d.previewUrls?.feed ? `${API_BASE}${d.previewUrls.feed}${tokQs}` : '';
 
   const allTpls = Array.isArray(templatesCatalog) ? templatesCatalog : [];
-  const textPresets = (Array.isArray(presetTemplates) ? presetTemplates : []).filter((p) => p.scope === 'copy' || p.scope === 'full_page');
+  const textPresets = [
+    ...(Array.isArray(accountCopyTemplates) ? accountCopyTemplates.map((t) => ({ id: `copy:${t.id}`, name: t.name, copy: t.copy })) : []),
+    ...(Array.isArray(accountPresetTemplates) ? accountPresetTemplates.filter((p) => p.section === 'full_page' && p.config?.copy).map((p) => ({ id: `preset:${p.id}`, name: p.name, copy: p.config.copy })) : [])
+  ];
   const curStoryTplId = savedPlan.storyTemplateId || d.template?.storyId || '';
   const curFeedTplId = savedPlan.feedTemplateId || d.template?.feedId || curStoryTplId;
   const curReelStyleId = savedPlan.reelStyle || d.reel?.styleId || 'flyer_sync';
@@ -1120,7 +1382,11 @@ function renderExpandedCalendarDayPanel() {
   const s0 = stories[0] || {};
   const s1 = stories[1] || {};
   const s2 = stories[2] || {};
-  const r0 = scenes[0] || {};
+  const r0 = {
+    ...(scenes[0] || {}),
+    ...(savedCopy.reel?.title ? { headline: savedCopy.reel.title } : {}),
+    ...(savedCopy.reel?.hook ? { body: savedCopy.reel.hook } : {})
+  };
 
   let tabContentHtml = '';
   if (expandedCalendarDayTab === 'stories') {
@@ -1171,6 +1437,19 @@ function renderExpandedCalendarDayPanel() {
           <div><label>CTA de cierre del Reel</label><input type="text" id="calEditReelCta" value="${escHtml(reel.ctaLabel || 'SOLICITAR AHORA')}" /></div>
           <div><label>Titular apertura (Escena 1)</label><input type="text" id="calEditReelTitle" value="${escHtml(r0.headline || '')}" /></div>
           <div><label>Hook / mensaje central</label><input type="text" id="calEditReelHook" value="${escHtml(r0.body || '')}" /></div>
+        </div>
+        <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--hairline);display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+          <div>
+            <strong style="font-size:12.5px;">Video propio para el Reel de ${escHtml(dayTitle)} (máx. 10s)</strong>
+            <div class="muted-sub" style="font-size:11.5px;">${savedPlan.customReelVideo?.fileName ? `Activo: ${escHtml(savedPlan.customReelVideo.originalName || savedPlan.customReelVideo.fileName)} (${Number(savedPlan.customReelVideo.durationSec || 10).toFixed(1)}s) · Se borrará tras publicarse.` : 'Opcional: reemplaza el Reel generado con un video tuyo de hasta 10 segundos.'}</div>
+          </div>
+          <div class="inline-actions">
+            <label class="btn-subtle btn-sm" style="cursor:pointer;">
+              📹 Subir video (≤ 10s)
+              <input type="file" id="calDayCustomReelInput" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" style="display:none;" />
+            </label>
+            ${savedPlan.customReelVideo?.fileName ? '<button type="button" id="btnCalDayRemoveReelVid" class="text-btn danger">Quitar</button>' : ''}
+          </div>
         </div>
       </div>
     `;
@@ -1349,19 +1628,42 @@ function renderExpandedCalendarDayPanel() {
     const pid = $('calEditDayTextPreset')?.value || '';
     const preset = textPresets.find((p) => p.id === pid);
     if (!preset) return;
-    const snap = preset.payload || preset.data || {};
+    const snap = preset.copy || {};
     const nextPlan = collectCurrentDayEdits();
     nextPlan.appliedTextPresetId = pid;
-    if (snap.copyDraft) nextPlan.copyDraft = { ...nextPlan.copyDraft, ...snap.copyDraft };
+    if (snap.stories) nextPlan.copyDraft.stories = snap.stories;
+    if (snap.feed) nextPlan.copyDraft.feed = snap.feed;
     if (snap.caption) nextPlan.postDescription = snap.caption;
-    if (snap.storyTemplateId) nextPlan.storyTemplateId = snap.storyTemplateId;
-    if (snap.feedTemplateId) nextPlan.feedTemplateId = snap.feedTemplateId;
     d.dayPlan = nextPlan;
-    if (snap.copyDraft?.stories) d.draft.stories = snap.copyDraft.stories;
-    if (snap.copyDraft?.feed) d.draft.feed = snap.copyDraft.feed;
+    if (snap.stories) d.draft.stories = snap.stories;
+    if (snap.feed) d.draft.feed = snap.feed;
     if (snap.caption) d.draft.caption = snap.caption;
     renderExpandedCalendarDayPanel();
     if ($('calDayEditorMsg')) $('calDayEditorMsg').textContent = `Plantilla "${preset.name}" cargada en este día. Guarda o replícala al mes.`;
+  });
+
+  $('calDayCustomReelInput')?.addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+      await uploadCustomReelVideoFile(f, dateKey);
+      expandedCalendarDayData = await api(`/api/brands/${encodeURIComponent(activeBrandId)}/calendar/day-preview?dayOffset=${expandedCalendarDayOffset}`);
+      renderExpandedCalendarDayPanel();
+    } catch (err) {
+      if ($('calDayEditorMsg')) $('calDayEditorMsg').textContent = err.message;
+    }
+  });
+
+  $('btnCalDayRemoveReelVid')?.addEventListener('click', async () => {
+    try {
+      await api(`/api/brands/${encodeURIComponent(activeBrandId)}/reel-video?dateKey=${encodeURIComponent(dateKey)}`, { method: 'DELETE' });
+      await refreshSessionAndBrands();
+      expandedCalendarDayData = await api(`/api/brands/${encodeURIComponent(activeBrandId)}/calendar/day-preview?dayOffset=${expandedCalendarDayOffset}`);
+      renderExpandedCalendarDayPanel();
+    } catch (err) {
+      if ($('calDayEditorMsg')) $('calDayEditorMsg').textContent = err.message;
+    }
   });
 
   $('btnCalFocusFullStudio')?.addEventListener('click', async () => {
@@ -4494,12 +4796,18 @@ async function launchJob(mode) {
       await api('/api/brands', { method: 'POST', body: JSON.stringify({ id: activeBrandId, ...patch }) }).catch(() => {});
     }
 
+    const pm = collectPublishMatrixFromDom();
+    const effectiveTargets = [
+      ...(pm.instagram?.enabled ? ['instagram'] : []),
+      ...(pm.facebook?.enabled ? ['facebook'] : [])
+    ];
     const { job } = await api('/api/jobs/run', {
       method: 'POST',
       body: JSON.stringify({
         brandId: activeBrandId,
         mode,
-        targets,
+        targets: effectiveTargets.length ? effectiveTargets : targets,
+        publishMatrix: pm,
         dayOffset: workingCalendarDay ? workingCalendarDay.dayOffset : 0,
         ...(topicMode === 'custom' && customScope === 'all_days' && customTopic ? { customTopic } : {}),
         ...(productIndex !== null ? { productIndex } : {}),
@@ -4578,6 +4886,7 @@ function renderCopyTemplateDropdown() {
   ].join('');
   if (prev && accountCopyTemplates.some((t) => t.id === prev)) sel.value = prev;
   const hasSel = Boolean(sel.value);
+  if ($('btnOverwriteCopyTemplate')) $('btnOverwriteCopyTemplate').style.display = hasSel ? 'inline-flex' : 'none';
   if ($('btnRenameCopyTemplate')) $('btnRenameCopyTemplate').style.display = hasSel ? 'inline-flex' : 'none';
   if ($('btnDeleteCopyTemplate')) $('btnDeleteCopyTemplate').style.display = hasSel ? 'inline-flex' : 'none';
 }
@@ -4947,6 +5256,7 @@ $('btnResetCopyDraft')?.addEventListener('click', () => {
 
 $('copyTemplateSelect')?.addEventListener('change', () => {
   const hasSel = Boolean($('copyTemplateSelect')?.value);
+  if ($('btnOverwriteCopyTemplate')) $('btnOverwriteCopyTemplate').style.display = hasSel ? 'inline-flex' : 'none';
   if ($('btnRenameCopyTemplate')) $('btnRenameCopyTemplate').style.display = hasSel ? 'inline-flex' : 'none';
   if ($('btnDeleteCopyTemplate')) $('btnDeleteCopyTemplate').style.display = hasSel ? 'inline-flex' : 'none';
 });
@@ -5003,14 +5313,42 @@ $('btnSaveCopyTemplate')?.addEventListener('click', async () => {
     });
     accountCopyTemplates = Array.isArray(res.templates) ? res.templates : accountCopyTemplates;
     renderCopyTemplateDropdown();
-    if (res.template?.id && $('copyTemplateSelect')) {
-      $('copyTemplateSelect').value = res.template.id;
-      if ($('btnRenameCopyTemplate')) $('btnRenameCopyTemplate').style.display = 'inline-flex';
-      if ($('btnDeleteCopyTemplate')) $('btnDeleteCopyTemplate').style.display = 'inline-flex';
+      if (res.template?.id && $('copyTemplateSelect')) {
+        $('copyTemplateSelect').value = res.template.id;
+        if ($('btnOverwriteCopyTemplate')) $('btnOverwriteCopyTemplate').style.display = 'inline-flex';
+        if ($('btnRenameCopyTemplate')) $('btnRenameCopyTemplate').style.display = 'inline-flex';
+        if ($('btnDeleteCopyTemplate')) $('btnDeleteCopyTemplate').style.display = 'inline-flex';
+      }
+      if ($('copyEditorStatus')) {
+        $('copyEditorStatus').textContent = `Plantilla "${name.trim()}" guardada en tu cuenta. Ya puedes invocarla en cualquier otra página.`;
+      }
+    } catch (err) {
+      alert(err.message);
     }
-    if ($('copyEditorStatus')) {
-      $('copyEditorStatus').textContent = `Plantilla "${name.trim()}" guardada en tu cuenta. Ya puedes invocarla en cualquier otra página.`;
-    }
+  });
+
+$('btnOverwriteCopyTemplate')?.addEventListener('click', async () => {
+  const tid = $('copyTemplateSelect')?.value || '';
+  const tpl = accountCopyTemplates.find((t) => t.id === tid);
+  if (!tpl) return;
+  if (!copyDraftState) await loadCopyDraftFromServer({ resetDirty: false });
+  if (!copyDraftState) return;
+  if (!confirm(`¿Sobreescribir la plantilla "${tpl.name}" con los textos actuales?`)) return;
+  const b = getActiveBrandObj();
+  try {
+    const res = await api(`/api/copy-templates/${encodeURIComponent(tid)}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        name: tpl.name,
+        tone: $('copyToneSelect')?.value || tpl.tone || '',
+        sourceBrandName: b?.name || '',
+        copy: copyDraftState
+      })
+    });
+    accountCopyTemplates = Array.isArray(res.templates) ? res.templates : accountCopyTemplates;
+    renderCopyTemplateDropdown();
+    if ($('copyTemplateSelect')) $('copyTemplateSelect').value = tid;
+    if ($('copyEditorStatus')) $('copyEditorStatus').textContent = `✓ Plantilla "${tpl.name}" sobreescrita con los textos actuales.`;
   } catch (err) {
     alert(err.message);
   }
@@ -5165,18 +5503,48 @@ function renderAllPresetTemplateBars() {
           ${list.map((p) => `<option value="${escHtml(p.id)}">${escHtml(p.name)}${p.sourceBrandName ? ` · (${escHtml(p.sourceBrandName)})` : ''}</option>`).join('')}
         </select>
         <button type="button" class="btn-subtle btn-sm" data-preset-apply="${escHtml(sec)}" ${list.length ? '' : 'disabled'}>Aplicar a esta página</button>
-        <button type="button" class="btn-dark btn-sm" data-preset-save="${escHtml(sec)}">${sec === 'full_page' ? 'Guardar plantilla completa' : 'Guardar plantilla'}</button>
+        <button type="button" class="btn-dark btn-sm" data-preset-save="${escHtml(sec)}">${sec === 'full_page' ? 'Guardar nueva' : 'Guardar nueva'}</button>
+        <button type="button" class="btn-subtle btn-sm" data-preset-overwrite="${escHtml(sec)}" style="display:none;">Sobreescribir</button>
         <button type="button" class="text-btn danger" data-preset-del="${escHtml(sec)}" style="display:none;">Eliminar</button>
       </div>
       <div class="feedback-line" data-preset-msg="${escHtml(sec)}" style="margin-top:0;"></div>
     `;
 
     const sel = wrap.querySelector(`[data-preset-select="${sec}"]`);
+    const ovBtn = wrap.querySelector(`[data-preset-overwrite="${sec}"]`);
     const delBtn = wrap.querySelector(`[data-preset-del="${sec}"]`);
     const msgEl = wrap.querySelector(`[data-preset-msg="${sec}"]`);
 
     sel?.addEventListener('change', () => {
+      if (ovBtn) ovBtn.style.display = sel.value ? 'inline-flex' : 'none';
       if (delBtn) delBtn.style.display = sel.value ? 'inline-flex' : 'none';
+    });
+
+    ovBtn?.addEventListener('click', async () => {
+      const pid = sel?.value;
+      const existing = list.find((p) => p.id === pid);
+      if (!pid || !existing || !activeBrandId) return;
+      if (!confirm(`¿Sobreescribir la plantilla "${existing.name}" con la configuración actual de esta página?`)) return;
+      const b = getActiveBrandObj();
+      if (msgEl) msgEl.textContent = `Sobreescribiendo "${existing.name}"...`;
+      try {
+        if (sec === 'flyer_design' || sec === 'full_page') await persistFlyerStyleConfig(false).catch(() => {});
+        if (sec === 'reel_design' || sec === 'full_page') await persistReelConfig(null, false).catch(() => {});
+        await api(`/api/preset-templates/${encodeURIComponent(pid)}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            name: existing.name,
+            brandId: activeBrandId,
+            sourceBrandName: b?.name || '',
+            copy: sec === 'full_page' ? (copyDraftState || null) : null
+          })
+        });
+        await loadAccountPresetTemplates();
+        const nextMsg = document.querySelector(`[data-preset-msg="${sec}"]`);
+        if (nextMsg) nextMsg.textContent = `✓ Plantilla "${existing.name}" sobreescrita correctamente.`;
+      } catch (err) {
+        if (msgEl) msgEl.textContent = err.message;
+      }
     });
 
     wrap.querySelector(`[data-preset-save="${sec}"]`)?.addEventListener('click', async () => {
@@ -6789,6 +7157,7 @@ $('cbTestInput')?.addEventListener('keydown', (e) => {
 function renderAdCardHtml(ad) {
   const isAct = ad.status === 'ACTIVE';
   const budgetTxt = Number(ad.dailyBudgetClp || 0).toLocaleString('es-CL');
+  const durDays = Number(ad.durationDays || 7);
   const ins = ad.insights || {};
   return `
     <div class="ad-item-card ${isAct ? 'is-active' : ''}">
@@ -6801,13 +7170,14 @@ function renderAdCardHtml(ad) {
         ${ad.headline ? `<div style="font-size:13px;color:var(--ink-soft);margin-bottom:2px;">${escHtml(ad.headline)}</div>` : ''}
         ${ad.primaryText ? `<div class="muted-sub" style="font-size:12.5px;">${escHtml(ad.primaryText)}</div>` : ''}
         <div class="ad-item-metrics">
-          <span>Presupuesto: <strong>$${escHtml(budgetTxt)} ${escHtml(ad.currency || 'CLP')}/día</strong></span>
+          <span>Valor: <strong>$${escHtml(budgetTxt)} ${escHtml(ad.currency || 'CLP')}/día</strong></span>
+          <span>Duración: <strong>${durDays} día${durDays === 1 ? '' : 's'}</strong></span>
           <span>Impresiones: <strong>${Number(ins.impressions || 0).toLocaleString('es-CL')}</strong></span>
           <span>Clics: <strong>${Number(ins.clicks || 0).toLocaleString('es-CL')}</strong></span>
-          <span>Gasto: <strong>$${Number(ins.spend || 0).toLocaleString('es-CL')}</strong></span>
         </div>
       </div>
       <div class="inline-actions">
+        <button type="button" class="btn-subtle btn-sm" data-ad-edit="${escHtml(ad.id)}">Editar</button>
         <button type="button" class="${isAct ? 'btn-subtle' : 'btn-primary'} btn-sm" data-ad-toggle="${escHtml(ad.id)}" data-ad-next="${isAct ? 'PAUSED' : 'ACTIVE'}">
           ${isAct ? 'Desactivar' : 'Activar'}
         </button>
@@ -6816,6 +7186,48 @@ function renderAdCardHtml(ad) {
     </div>
   `;
 }
+
+let loadedAdsCache = [];
+
+function openAdEditModal(ad) {
+  if (!ad || !$('adEditModal')) return;
+  if ($('adEditId')) $('adEditId').value = ad.id || '';
+  if ($('adEditName')) $('adEditName').value = ad.name || '';
+  if ($('adEditBudget')) $('adEditBudget').value = ad.dailyBudgetClp || 5000;
+  if ($('adEditDuration')) $('adEditDuration').value = ad.durationDays || 7;
+  if ($('adEditHeadline')) $('adEditHeadline').value = ad.headline || '';
+  if ($('adEditPrimaryText')) $('adEditPrimaryText').value = ad.primaryText || '';
+  $('adEditModal').classList.add('open');
+}
+
+function closeAdEditModal() {
+  $('adEditModal')?.classList.remove('open');
+}
+
+$('btnCloseAdEditModal')?.addEventListener('click', closeAdEditModal);
+$('btnCancelAdEdit')?.addEventListener('click', closeAdEditModal);
+$('btnSaveAdEdit')?.addEventListener('click', async () => {
+  const b = getActiveBrandObj();
+  const adId = $('adEditId')?.value || '';
+  if (!b || !adId) return;
+  try {
+    await api(`/api/brands/${encodeURIComponent(b.id)}/ads/${encodeURIComponent(adId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        name: $('adEditName')?.value || '',
+        dailyBudgetClp: Number($('adEditBudget')?.value || 5000),
+        durationDays: Number($('adEditDuration')?.value || 7),
+        headline: $('adEditHeadline')?.value || '',
+        primaryText: $('adEditPrimaryText')?.value || ''
+      })
+    });
+    closeAdEditModal();
+    await loadAdsSection();
+    if ($('adsFeedbackMsg')) $('adsFeedbackMsg').textContent = '✓ Anuncio actualizado correctamente.';
+  } catch (err) {
+    if ($('adsFeedbackMsg')) $('adsFeedbackMsg').textContent = err.message;
+  }
+});
 
 async function loadAdsSection() {
   const b = getActiveBrandObj();
@@ -6827,14 +7239,20 @@ async function loadAdsSection() {
     const res = await api(`/api/brands/${encodeURIComponent(b.id)}/ads`);
     const activeAds = Array.isArray(res.activeAds) ? res.activeAds : [];
     const inactiveAds = Array.isArray(res.inactiveAds) ? res.inactiveAds : [];
+    loadedAdsCache = [...activeAds, ...inactiveAds];
     const total = activeAds.length + inactiveAds.length;
+    const isAdsConnected = Boolean(res.adsConnected);
+
+    // Una vez conectado: ocultar botón "Conectar Meta Ads" arriba y mostrar "Desconectar administrador de anuncios" abajo
+    if ($('btnAdsConnectMeta')) $('btnAdsConnectMeta').style.display = isAdsConnected ? 'none' : 'inline-flex';
+    if ($('adsDisconnectFooter')) $('adsDisconnectFooter').style.display = isAdsConnected ? 'flex' : 'none';
 
     if ($('adsCountPill')) $('adsCountPill').textContent = `${total} anuncios`;
     if ($('adsActiveCountBadge')) $('adsActiveCountBadge').textContent = String(activeAds.length);
     if ($('adsInactiveCountBadge')) $('adsInactiveCountBadge').textContent = String(inactiveAds.length);
     if ($('adsMetaStatusSub')) {
       $('adsMetaStatusSub').textContent = res.requirements?.overallStatus === 'ready'
-        ? `Cuenta de anuncios lista para "${bName}".`
+        ? `Cuenta de anuncios conectada para "${bName}".`
         : `Gestiona y prepara campañas exclusivas para "${bName}".`;
     }
     if (res.requirements && $('adsReqBox')) {
@@ -6872,6 +7290,12 @@ async function loadAdsSection() {
     }
 
     ['adsActiveList', 'adsInactiveList'].forEach((lid) => {
+      $(lid)?.querySelectorAll('[data-ad-edit]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const found = loadedAdsCache.find((a) => a.id === btn.dataset.adEdit);
+          if (found) openAdEditModal(found);
+        });
+      });
       $(lid)?.querySelectorAll('[data-ad-toggle]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           try {
@@ -6903,6 +7327,18 @@ async function loadAdsSection() {
     if ($('adsFeedbackMsg')) $('adsFeedbackMsg').textContent = err.message;
   }
 }
+
+$('btnAdsDisconnectMeta')?.addEventListener('click', async () => {
+  const b = getActiveBrandObj();
+  if (!b || !confirm('¿Desconectar el administrador de anuncios de esta página?')) return;
+  try {
+    await api(`/api/brands/${encodeURIComponent(b.id)}/ads/disconnect`, { method: 'POST' });
+    await loadAdsSection();
+    if ($('adsFeedbackMsg')) $('adsFeedbackMsg').textContent = 'Administrador de anuncios desconectado de esta página.';
+  } catch (err) {
+    if ($('adsFeedbackMsg')) $('adsFeedbackMsg').textContent = err.message;
+  }
+});
 
 $('adsAccountSelect')?.addEventListener('change', async (e) => {
   const b = getActiveBrandObj();
@@ -6939,6 +7375,7 @@ $('btnCreateNewAd')?.addEventListener('click', async () => {
         name,
         objective: $('adNewObjective')?.value || 'OUTCOME_TRAFFIC',
         dailyBudgetClp: Number($('adNewBudget')?.value || 5000),
+        durationDays: Number($('adNewDuration')?.value || 7),
         status: $('adNewStatus')?.value || 'PAUSED',
         headline: $('adNewHeadline')?.value || '',
         destinationUrl: $('adNewUrl')?.value || b.website || '',

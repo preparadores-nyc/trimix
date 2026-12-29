@@ -16,12 +16,60 @@ function sanitizeDayCopyItem(raw = {}) {
   return Object.keys(out).length ? out : null;
 }
 
+function sanitizePublishMatrix(raw = null) {
+  if (!raw || typeof raw !== 'object') return null;
+  const mode = raw.mode === 'per_network' ? 'per_network' : 'uniform';
+  const normNet = (n = {}) => ({
+    enabled: n.enabled !== false,
+    stories: n.stories !== false,
+    feedPost: n.feedPost !== false,
+    reel: n.reel !== false
+  });
+  const ig = normNet(raw.instagram || {});
+  const fb = normNet(raw.facebook || {});
+  if (mode === 'uniform') {
+    const u = {
+      stories: raw.uniform?.stories !== undefined ? Boolean(raw.uniform.stories) : (ig.stories || fb.stories),
+      feedPost: raw.uniform?.feedPost !== undefined ? Boolean(raw.uniform.feedPost) : (ig.feedPost || fb.feedPost),
+      reel: raw.uniform?.reel !== undefined ? Boolean(raw.uniform.reel) : (ig.reel || fb.reel)
+    };
+    return {
+      mode: 'uniform',
+      uniform: u,
+      instagram: { enabled: ig.enabled, ...u },
+      facebook: { enabled: fb.enabled, ...u }
+    };
+  }
+  return {
+    mode: 'per_network',
+    uniform: {
+      stories: ig.stories || fb.stories,
+      feedPost: ig.feedPost || fb.feedPost,
+      reel: ig.reel || fb.reel
+    },
+    instagram: ig,
+    facebook: fb
+  };
+}
+
+function sanitizeCustomReelVideo(raw = null) {
+  if (!raw || typeof raw !== 'object' || !raw.fileName) return null;
+  return {
+    fileName: String(raw.fileName || '').trim().slice(0, 140),
+    originalName: String(raw.originalName || raw.fileName || 'video.mp4').trim().slice(0, 140),
+    durationSec: Math.max(0.5, Math.min(10, Number(raw.durationSec || 10))),
+    sizeBytes: Math.max(0, Number(raw.sizeBytes || 0)),
+    uploadedAt: raw.uploadedAt || new Date().toISOString()
+  };
+}
+
 function sanitizeDayPlan(raw = {}) {
   if (!raw || typeof raw !== 'object') return {};
   const copy = (raw.copyDraft && typeof raw.copyDraft === 'object') ? raw.copyDraft : {};
   const styleOv = (raw.flyerStyleOverrides && typeof raw.flyerStyleOverrides === 'object') ? raw.flyerStyleOverrides : {};
+  const reelOv = (raw.reelConfigOverrides && typeof raw.reelConfigOverrides === 'object') ? raw.reelConfigOverrides : {};
   const stories = Array.isArray(copy.stories)
-    ? copy.stories.slice(0, 6).map(sanitizeDayCopyItem)
+    ? copy.stories.slice(0, 20).map(sanitizeDayCopyItem)
     : [];
   const feed = sanitizeDayCopyItem(copy.feed);
   const reel = (copy.reel && typeof copy.reel === 'object')
@@ -45,9 +93,20 @@ function sanitizeDayPlan(raw = {}) {
   if (['original', 'random'].includes(String(styleOv.colorMode || '').toLowerCase())) {
     cleanOverrides.colorMode = String(styleOv.colorMode).toLowerCase();
   }
-  if (['gradient', 'solid'].includes(String(styleOv.colorFillMode || '').toLowerCase())) {
+  if (['gradient', 'solid', 'gradient_transparent'].includes(String(styleOv.colorFillMode || '').toLowerCase())) {
     cleanOverrides.colorFillMode = String(styleOv.colorFillMode).toLowerCase();
   }
+
+  const cleanReelOv = {};
+  if (reelOv.prompt !== undefined) cleanReelOv.prompt = String(reelOv.prompt || '').trim().slice(0, 500);
+  if (reelOv.durationSec !== undefined && Number.isFinite(Number(reelOv.durationSec))) {
+    cleanReelOv.durationSec = Math.max(5, Math.min(30, Math.round(Number(reelOv.durationSec))));
+  }
+  if (reelOv.audioMode) cleanReelOv.audioMode = String(reelOv.audioMode).trim().slice(0, 40);
+  if (reelOv.pace) cleanReelOv.pace = String(reelOv.pace).trim().slice(0, 30);
+
+  const customReelVideo = sanitizeCustomReelVideo(raw.customReelVideo);
+  const publishMatrix = sanitizePublishMatrix(raw.publishMatrix);
 
   return {
     productId: String(raw.productId || '').trim().slice(0, 80),
@@ -59,6 +118,9 @@ function sanitizeDayPlan(raw = {}) {
     appliedTextPresetId: String(raw.appliedTextPresetId || '').trim().slice(0, 80),
     philosophyTag: String(raw.philosophyTag || '').trim().slice(0, 120),
     flyerStyleOverrides: cleanOverrides,
+    ...(Object.keys(cleanReelOv).length ? { reelConfigOverrides: cleanReelOv } : {}),
+    ...(customReelVideo ? { customReelVideo } : {}),
+    ...(publishMatrix ? { publishMatrix } : {}),
     copyDraft: {
       ...(stories.some(Boolean) ? { stories } : {}),
       ...(feed ? { feed } : {}),
@@ -354,6 +416,8 @@ async function replicateDayPhilosophyToMonth({
 }
 
 module.exports = {
+  sanitizePublishMatrix,
+  sanitizeCustomReelVideo,
   sanitizeDayPlan,
   applyDayPlanToDraft,
   analyzeDayPhilosophyFree,

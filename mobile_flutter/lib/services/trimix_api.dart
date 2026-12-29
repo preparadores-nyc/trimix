@@ -566,11 +566,13 @@ class TrimixApiClient {
     required Map<String, dynamic> copy,
     String tone = '',
     String sourceBrandName = '',
+    String overwriteId = '',
   }) =>
       _request('POST', '/api/copy-templates', body: {
         'name': name,
         'tone': tone,
         'sourceBrandName': sourceBrandName,
+        if (overwriteId.isNotEmpty) 'overwriteId': overwriteId,
         'copy': copy,
       });
 
@@ -593,6 +595,7 @@ class TrimixApiClient {
     required String name,
     required String brandId,
     String sourceBrandName = '',
+    String overwriteId = '',
     Map<String, dynamic>? copy,
   }) =>
       _request('POST', '/api/preset-templates', body: {
@@ -600,6 +603,7 @@ class TrimixApiClient {
         'name': name,
         'brandId': brandId,
         'sourceBrandName': sourceBrandName,
+        if (overwriteId.isNotEmpty) 'overwriteId': overwriteId,
         if (copy != null && copy.isNotEmpty) 'copy': copy,
       });
 
@@ -611,10 +615,34 @@ class TrimixApiClient {
   Future<Map<String, dynamic>> deletePresetTemplate(String presetId) =>
       _request('DELETE', '/api/preset-templates/${Uri.encodeComponent(presetId)}');
 
+  Future<Map<String, dynamic>> uploadCustomReelVideo({
+    required String brandId,
+    required Uint8List bytes,
+    required String fileName,
+    String dateKey = '',
+  }) =>
+      _uploadMultipart(
+        '/api/brands/${Uri.encodeComponent(brandId)}/reel-video',
+        fieldName: 'video',
+        bytes: bytes,
+        fileName: fileName,
+        fields: {
+          if (dateKey.isNotEmpty) 'dateKey': dateKey,
+        },
+        timeout: const Duration(seconds: 90),
+      );
+
+  Future<Map<String, dynamic>> deleteCustomReelVideo(String brandId, {String dateKey = ''}) =>
+      _request(
+        'DELETE',
+        '/api/brands/${Uri.encodeComponent(brandId)}/reel-video${dateKey.isNotEmpty ? '?dateKey=${Uri.encodeComponent(dateKey)}' : ''}',
+      );
+
   Future<Map<String, dynamic>> runJob({
     required String brandId,
     required String mode,
     required List<String> targets,
+    Map<String, dynamic>? publishMatrix,
     String? customTopic,
     int? productIndex,
     int? dayOffset,
@@ -624,6 +652,7 @@ class TrimixApiClient {
         'brandId': brandId,
         'mode': mode,
         'targets': targets,
+        if (publishMatrix != null) 'publishMatrix': publishMatrix,
         if (customTopic != null && customTopic.isNotEmpty) 'customTopic': customTopic,
         if (productIndex != null) 'productIndex': productIndex,
         if (dayOffset != null && dayOffset > 0) 'dayOffset': dayOffset,
@@ -774,6 +803,16 @@ class TrimixApiClient {
         '/api/brands/${Uri.encodeComponent(brandId)}/ads',
         body: payload,
       );
+
+  Future<Map<String, dynamic>> updateBrandAd(String brandId, String adId, Map<String, dynamic> patch) =>
+      _request(
+        'PATCH',
+        '/api/brands/${Uri.encodeComponent(brandId)}/ads/${Uri.encodeComponent(adId)}',
+        body: patch,
+      );
+
+  Future<Map<String, dynamic>> disconnectBrandAds(String brandId) =>
+      _request('POST', '/api/brands/${Uri.encodeComponent(brandId)}/ads/disconnect');
 
   Future<Map<String, dynamic>> setBrandAdStatus(String brandId, String adId, String status) =>
       _request(

@@ -26,6 +26,7 @@ const { resolveColorPaletteForSlot } = require('./colorPaletteEngine');
 const DOCS_ASSETS_DIR = path.join(__dirname, '..', '..', 'docs', 'assets');
 const LOGOS_DISK_DIR = path.join(DATA_DIR, 'logos');
 const PRODUCT_IMAGES_DISK_DIR = path.join(DATA_DIR, 'product-images');
+const CUSTOM_REELS_DISK_DIR = path.join(DATA_DIR, 'custom-reels');
 
 const PALETTES = {
   trimixPink: { name: 'Rosado Energético 3D', a: '#ec4899', b: '#8b5cf6', dot: '#f472b6', soft: '#fdf2f8', text: '#db2777', badgeBg: '#fce7f3', badgeText: '#be185d' },
@@ -628,12 +629,22 @@ async function generateTrimixBatch({
   let effectiveCustomCopy = customCopy;
   if (savedDayPlan && typeof savedDayPlan === 'object') {
     const ov = savedDayPlan.flyerStyleOverrides || {};
+    const rOv = savedDayPlan.reelConfigOverrides || {};
     effectiveBrand = {
       ...brand,
       ...(savedDayPlan.storyTemplateId ? { storyTemplateId: savedDayPlan.storyTemplateId } : {}),
       ...(savedDayPlan.feedTemplateId ? { feedTemplateId: savedDayPlan.feedTemplateId } : {}),
       ...(savedDayPlan.storyTemplateId ? { templateRotation: { ...(brand.templateRotation || {}), enabled: false } } : {}),
-      ...(savedDayPlan.reelStyle ? { reelConfig: { ...(brand.reelConfig || {}), style: savedDayPlan.reelStyle, rotation: { ...(brand.reelConfig?.rotation || {}), enabled: false } } } : {}),
+      ...((savedDayPlan.reelStyle || Object.keys(rOv).length) ? {
+        reelConfig: {
+          ...(brand.reelConfig || {}),
+          ...(savedDayPlan.reelStyle ? { style: savedDayPlan.reelStyle, rotation: { ...(brand.reelConfig?.rotation || {}), enabled: false } } : {}),
+          ...(rOv.prompt !== undefined ? { prompt: rOv.prompt } : {}),
+          ...(rOv.durationSec ? { durationSec: rOv.durationSec } : {}),
+          ...(rOv.audioMode ? { audioMode: rOv.audioMode } : {}),
+          ...(rOv.pace ? { pace: rOv.pace } : {})
+        }
+      } : {}),
       ...(Object.keys(ov).length ? {
         flyerStyleConfig: {
           ...(brand.flyerStyleConfig || {}),
@@ -925,43 +936,66 @@ async function generateTrimixBatch({
       path: feedOutPath
     };
 
-    // 3) 1 Video Reel MP4 Pro 9:16 (30fps cinético + subtítulos palabra por palabra + música procedural + cierre CTA) — siempre 1 producto
+    // 3) 1 Video Reel MP4 Pro 9:16 — si el cliente subió un video propio (máx. 10s) para este día o marca, usarlo directamente
     if (includeVideo && storyPaths.length) {
-      const reelColorVar = resolveColorPaletteForSlot({ brand, dayOffset, slotIndex: 0, slotKind: 'reel' });
-      onProgress(`Creando Video Reel Pro vertical${reelColorVar ? ` (paleta ${reelColorVar.name})` : ''} con animaciones, subtítulos dinámicos y música...`);
       const mp4Path = path.join(outDir, 'reel-1.mp4');
-      try {
-        const reelInfo = await buildReelFromAiStories({
-          storyPaths: storyPaths.slice(0, 3),
-          mp4Path,
-          page,
-          brand,
-          featuredProduct,
-          productOfTheDay,
-          feedTopic,
-          storyTopics: storyTopics.slice(0, 3),
-          logoDataUri,
-          productImageDataUri: feedProdImgUri,
-          colorPaletteVariation: reelColorVar,
-          reelConfig: reelRot.effectiveReelConfig,
-          customReelCopy,
-          onProgress
-        });
+      const customVidMeta = savedDayPlan?.customReelVideo || brand?.reelConfig?.customVideo || null;
+      const customVidFile = customVidMeta?.fileName ? path.join(CUSTOM_REELS_DISK_DIR, path.basename(customVidMeta.fileName)) : '';
+      if (customVidFile && fs.existsSync(customVidFile)) {
+        onProgress(`Usando tu video Reel personalizado (${customVidMeta.originalName || 'video.mp4'} · ${Number(customVidMeta.durationSec || 10).toFixed(1)}s)...`);
+        fs.copyFileSync(customVidFile, mp4Path);
         manifest.feedReel = {
           slug: feedTopic.slug || 'reel-1',
           title: `${feedTopic.headline} ${feedTopic.accent}`.trim(),
           fileName: 'reel-1.mp4',
           path: mp4Path,
-          durationSec: reelInfo?.durationSec || 12.0,
-          fps: reelInfo?.fps || 30,
-          style: reelInfo?.style || reelRot.style || 'flyer_sync',
-          colorPaletteName: reelColorVar?.name || 'Original',
-          prompt: reelInfo?.prompt || reelRot.effectiveReelConfig?.prompt || '',
-          engine: reelInfo?.engine || 'trimix_pro_reel_canvas_30fps',
-          hasAudio: Boolean(reelInfo?.hasAudio)
+          durationSec: Math.min(10, Number(customVidMeta.durationSec || 10)),
+          fps: 30,
+          style: 'custom_uploaded_video',
+          colorPaletteName: 'Video Propio',
+          prompt: '',
+          engine: 'custom_uploaded_video',
+          hasAudio: true,
+          isCustomUploadedVideo: true,
+          customVideoFileName: path.basename(customVidMeta.fileName),
+          customVideoDateKey: savedDayPlan?.customReelVideo ? dateKey : ''
         };
-      } catch (ffErr) {
-        onProgress(`Aviso Reel: no se pudo ensamblar video (${ffErr.message}). Se usará el Flyer Feed.`);
+      } else {
+        const reelColorVar = resolveColorPaletteForSlot({ brand, dayOffset, slotIndex: 0, slotKind: 'reel' });
+        onProgress(`Creando Video Reel Pro vertical${reelColorVar ? ` (paleta ${reelColorVar.name})` : ''} con animaciones, subtítulos dinámicos y música...`);
+        try {
+          const reelInfo = await buildReelFromAiStories({
+            storyPaths: storyPaths.slice(0, 3),
+            mp4Path,
+            page,
+            brand: effectiveBrand,
+            featuredProduct,
+            productOfTheDay,
+            feedTopic,
+            storyTopics: storyTopics.slice(0, 3),
+            logoDataUri,
+            productImageDataUri: feedProdImgUri,
+            colorPaletteVariation: reelColorVar,
+            reelConfig: reelRot.effectiveReelConfig,
+            customReelCopy,
+            onProgress
+          });
+          manifest.feedReel = {
+            slug: feedTopic.slug || 'reel-1',
+            title: `${feedTopic.headline} ${feedTopic.accent}`.trim(),
+            fileName: 'reel-1.mp4',
+            path: mp4Path,
+            durationSec: reelInfo?.durationSec || 12.0,
+            fps: reelInfo?.fps || 30,
+            style: reelInfo?.style || reelRot.style || 'flyer_sync',
+            colorPaletteName: reelColorVar?.name || 'Original',
+            prompt: reelInfo?.prompt || reelRot.effectiveReelConfig?.prompt || '',
+            engine: reelInfo?.engine || 'trimix_pro_reel_canvas_30fps',
+            hasAudio: Boolean(reelInfo?.hasAudio)
+          };
+        } catch (ffErr) {
+          onProgress(`Aviso Reel: no se pudo ensamblar video (${ffErr.message}). Se usará el Flyer Feed.`);
+        }
       }
     }
   } finally {
@@ -1119,6 +1153,7 @@ function buildSampleTopicForTemplate(tpl) {
 
 module.exports = {
   PALETTES,
+  CUSTOM_REELS_DISK_DIR,
   detectChromiumExecutable,
   detectFfmpegPath,
   resolveLogoDataUri,

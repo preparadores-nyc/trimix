@@ -95,7 +95,7 @@ function getCopyTemplate(templateId, ownerId = 'guest') {
   return store.templates.find((t) => t.id === templateId && (t.ownerId || 'guest') === ownerId) || null;
 }
 
-function saveCopyTemplate(ownerId = 'guest', { id = '', name = '', tone = '', sourceBrandName = '', copy = {} } = {}) {
+function saveCopyTemplate(ownerId = 'guest', { id = '', overwriteId = '', name = '', tone = '', sourceBrandName = '', copy = {} } = {}) {
   const cleanName = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
   if (!cleanName) throw new Error('Ingresa un nombre para guardar tu plantilla de textos.');
   const cleanCopy = sanitizeCopyPayload(copy);
@@ -106,21 +106,28 @@ function saveCopyTemplate(ownerId = 'guest', { id = '', name = '', tone = '', so
   const store = readStore();
   const now = new Date().toISOString();
 
-  if (id) {
-    const idx = store.templates.findIndex((t) => t.id === id && (t.ownerId || 'guest') === ownerId);
-    if (idx >= 0) {
-      store.templates[idx] = {
-        ...store.templates[idx],
-        name: cleanName,
-        tone: String(tone || store.templates[idx].tone || '').trim().slice(0, 32),
-        sourceBrandName: String(sourceBrandName || store.templates[idx].sourceBrandName || '').trim().slice(0, 80),
-        storiesCount: cleanCopy.stories.length,
-        copy: cleanCopy,
-        updatedAt: now
-      };
-      writeStore(store);
-      return store.templates[idx];
-    }
+  const targetId = String(overwriteId || id || '').trim();
+  let idx = -1;
+  if (targetId) {
+    idx = store.templates.findIndex((t) => t.id === targetId && (t.ownerId || 'guest') === ownerId);
+  }
+  if (idx < 0 && cleanName) {
+    idx = store.templates.findIndex(
+      (t) => (t.ownerId || 'guest') === ownerId && String(t.name || '').trim().toLowerCase() === cleanName.toLowerCase()
+    );
+  }
+  if (idx >= 0) {
+    store.templates[idx] = {
+      ...store.templates[idx],
+      name: cleanName,
+      tone: String(tone || store.templates[idx].tone || '').trim().slice(0, 32),
+      sourceBrandName: String(sourceBrandName || store.templates[idx].sourceBrandName || '').trim().slice(0, 80),
+      storiesCount: cleanCopy.stories.length,
+      copy: cleanCopy,
+      updatedAt: now
+    };
+    writeStore(store);
+    return store.templates[idx];
   }
 
   const record = {

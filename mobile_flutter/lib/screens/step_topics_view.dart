@@ -1852,40 +1852,87 @@ class _StepTopicsViewState extends State<StepTopicsView> {
     if (b == null) return;
     final dateKey = (d['dateKey'] ?? d['day']?['date'] ?? '').toString();
     final dayOffset = _expandedDayOffset ?? 0;
-    final draft = (d['draft'] as Map<String, dynamic>?) ?? {};
+    final draft = (d['draft'] is Map) ? Map<String, dynamic>.from(d['draft'] as Map) : <String, dynamic>{};
     final stories = (draft['stories'] as List<dynamic>?) ?? [];
-    final feed = (draft['feed'] as Map<String, dynamic>?) ?? {};
-    final reel = (draft['reel'] as Map<String, dynamic>?) ?? {};
+    final feed = (draft['feed'] is Map) ? Map<String, dynamic>.from(draft['feed'] as Map) : <String, dynamic>{};
+    final reel = (draft['reel'] is Map) ? Map<String, dynamic>.from(draft['reel'] as Map) : <String, dynamic>{};
     final scenes = (reel['scenes'] as List<dynamic>?) ?? [];
-    final savedPlan = (d['dayPlan'] as Map<String, dynamic>?) ?? {};
-    final styleOv = (savedPlan['flyerStyleOverrides'] as Map<String, dynamic>?) ?? {};
+    final savedPlan = (d['dayPlan'] is Map) ? Map<String, dynamic>.from(d['dayPlan'] as Map) : <String, dynamic>{};
+    final styleOv = (savedPlan['flyerStyleOverrides'] is Map)
+        ? Map<String, dynamic>.from(savedPlan['flyerStyleOverrides'] as Map)
+        : <String, dynamic>{};
     final products = ((b['products'] as List<dynamic>?) ?? [])
-        .map((e) => Map<String, dynamic>.from(e as Map))
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
         .toList();
 
-    List<Map<String, dynamic>> presets = [];
+    List<Map<String, dynamic>> copyTpls = [];
     try {
-      final pr = await widget.api.listPresetTemplates();
-      presets = ((pr['presets'] as List<dynamic>?) ?? [])
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .where((p) => p['scope'] == 'copy' || p['scope'] == 'full_page')
+      final ct = await widget.api.listCopyTemplates();
+      copyTpls = ((ct['templates'] as List<dynamic>?) ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
           .toList();
     } catch (_) {}
 
+    const allReelStyleItems = <Map<String, String>>[
+      {'id': 'flyer_sync', 'label': 'Sincronizado con Flyers'},
+      {'id': 'cinema_3d', 'label': 'Animación 3D Cinematográfica'},
+      {'id': 'presenter_hd', 'label': 'Presentador explicando HD'},
+      {'id': 'animation_2d', 'label': 'Animación 2D Explicativa'},
+      {'id': 'energetic_sport', 'label': 'Energético / Alto impacto'},
+      {'id': 'corporate_exec', 'label': 'Corporativo elegante'},
+      {'id': 'luxury_editorial', 'label': 'Editorial de lujo'},
+      {'id': 'gothic_dark', 'label': 'Gótico / Oscuro dramático'},
+      {'id': 'neon_cyber', 'label': 'Neón / Cyberpunk'},
+      {'id': 'minimal_saas', 'label': 'Minimal Tech / SaaS'},
+      {'id': 'kinetic_promo', 'label': 'Tipografía Cinética Promo'},
+      {'id': 'story_documentary', 'label': 'Storytelling Documental'},
+      {'id': 'retro_y2k', 'label': 'Retro Y2K / Pop'},
+    ];
+
     String selectedProdId = (savedPlan['productId'] ?? d['day']?['product']?['id'] ?? '').toString();
     String selectedStoryTpl = (savedPlan['storyTemplateId'] ?? d['template']?['storyId'] ?? '').toString();
-    String selectedFeedTpl = (savedPlan['feedTemplateId'] ?? d['template']?['feedId'] ?? '').toString();
-    String selectedReelStyle = (savedPlan['reelStyle'] ?? d['reel']?['styleId'] ?? 'flyer_sync').toString();
-    String logoVariant = (styleOv['logoVariant'] ?? 'auto').toString();
-    String colorMode = (styleOv['colorMode'] ?? 'original').toString();
+    if (!widget.templates.any((t) => t['id'].toString() == selectedStoryTpl)) {
+      selectedStoryTpl = '';
+    }
+    String selectedFeedTpl = selectedStoryTpl;
+    String rawReelStyle = (savedPlan['reelStyle'] ?? d['reel']?['styleId'] ?? 'flyer_sync').toString();
+    String selectedReelStyle = allReelStyleItems.any((r) => r['id'] == rawReelStyle) ? rawReelStyle : 'flyer_sync';
+    String rawLogo = (styleOv['logoVariant'] ?? 'auto').toString();
+    String logoVariant = const ['auto', 'light', 'dark', 'none'].contains(rawLogo) ? rawLogo : 'auto';
+    String rawColor = (styleOv['colorMode'] ?? 'original').toString();
+    String colorMode = const ['original', 'random'].contains(rawColor) ? rawColor : 'original';
     double logoScale = ((styleOv['logoScale'] as num?)?.toDouble() ?? 1.0).clamp(0.6, 1.6);
     double fontScale = ((styleOv['fontScale'] as num?)?.toDouble() ?? 1.0).clamp(0.7, 1.5);
     String selectedPresetId = (savedPlan['appliedTextPresetId'] ?? '').toString();
+    if (!copyTpls.any((p) => p['id'].toString() == selectedPresetId)) {
+      selectedPresetId = '';
+    }
+    Map<String, dynamic>? customReelVid = savedPlan['customReelVideo'] is Map
+        ? Map<String, dynamic>.from(savedPlan['customReelVideo'] as Map)
+        : null;
 
-    final s0 = stories.isNotEmpty ? Map<String, dynamic>.from(stories[0] as Map) : <String, dynamic>{};
-    final s1 = stories.length > 1 ? Map<String, dynamic>.from(stories[1] as Map) : <String, dynamic>{};
-    final s2 = stories.length > 2 ? Map<String, dynamic>.from(stories[2] as Map) : <String, dynamic>{};
-    final r0 = scenes.isNotEmpty ? Map<String, dynamic>.from(scenes[0] as Map) : <String, dynamic>{};
+    final savedStories = (savedPlan['copyDraft'] is Map && savedPlan['copyDraft']['stories'] is List)
+        ? (savedPlan['copyDraft']['stories'] as List<dynamic>)
+        : const [];
+    Map<String, dynamic> mergeStory(int idx) {
+      final base = idx < stories.length && stories[idx] is Map ? Map<String, dynamic>.from(stories[idx] as Map) : <String, dynamic>{};
+      final ov = idx < savedStories.length && savedStories[idx] is Map ? Map<String, dynamic>.from(savedStories[idx] as Map) : <String, dynamic>{};
+      return {...base, ...ov};
+    }
+
+    final s0 = mergeStory(0);
+    final s1 = mergeStory(1);
+    final s2 = mergeStory(2);
+    final savedFeed = (savedPlan['copyDraft'] is Map && savedPlan['copyDraft']['feed'] is Map)
+        ? Map<String, dynamic>.from(savedPlan['copyDraft']['feed'] as Map)
+        : <String, dynamic>{};
+    final mergedFeed = {...feed, ...savedFeed};
+    final r0 = scenes.isNotEmpty && scenes[0] is Map ? Map<String, dynamic>.from(scenes[0] as Map) : <String, dynamic>{};
+    final savedReelCopy = (savedPlan['copyDraft'] is Map && savedPlan['copyDraft']['reel'] is Map)
+        ? Map<String, dynamic>.from(savedPlan['copyDraft']['reel'] as Map)
+        : <String, dynamic>{};
 
     final s0Tag = TextEditingController(text: (s0['tag'] ?? '').toString());
     final s0Head = TextEditingController(text: (s0['headline'] ?? '').toString());
@@ -1898,11 +1945,16 @@ class _StepTopicsViewState extends State<StepTopicsView> {
     final s2Head = TextEditingController(text: (s2['headline'] ?? '').toString());
     final s2Det = TextEditingController(text: (s2['detailDescription'] ?? '').toString());
 
-    final feedHead = TextEditingController(text: (feed['headline'] ?? '').toString());
-    final feedDet = TextEditingController(text: (feed['detailDescription'] ?? '').toString());
-    final reelTitle = TextEditingController(text: (r0['headline'] ?? '').toString());
-    final reelHook = TextEditingController(text: (r0['body'] ?? '').toString());
-    final captionCtrl = TextEditingController(text: (draft['caption'] ?? '').toString());
+    final feedHead = TextEditingController(text: (mergedFeed['headline'] ?? '').toString());
+    final feedDet = TextEditingController(text: (mergedFeed['detailDescription'] ?? '').toString());
+    final reelTitle = TextEditingController(text: (savedReelCopy['title'] ?? r0['headline'] ?? '').toString());
+    final reelHook = TextEditingController(text: (savedReelCopy['hook'] ?? r0['body'] ?? '').toString());
+    final captionCtrl = TextEditingController(
+      text: ((savedPlan['postDescription'] ?? '').toString().isNotEmpty
+              ? savedPlan['postDescription']
+              : (draft['caption'] ?? ''))
+          .toString(),
+    );
 
     Map<String, dynamic> buildPlan() => {
           'productId': selectedProdId,
@@ -1911,6 +1963,7 @@ class _StepTopicsViewState extends State<StepTopicsView> {
           'feedTemplateId': selectedFeedTpl,
           'reelStyle': selectedReelStyle,
           'appliedTextPresetId': selectedPresetId,
+          if (customReelVid != null) 'customReelVideo': customReelVid,
           'flyerStyleOverrides': {
             'logoVariant': logoVariant,
             'colorMode': colorMode,
@@ -1963,6 +2016,8 @@ class _StepTopicsViewState extends State<StepTopicsView> {
       backgroundColor: TrimixColors.bg,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
       builder: (ctx) {
+        String modalVidMsg = '';
+        bool uploadingVid = false;
         return StatefulBuilder(
           builder: (ctx2, setModal) {
             return DraggableScrollableSheet(
@@ -1972,13 +2027,13 @@ class _StepTopicsViewState extends State<StepTopicsView> {
               expand: false,
               builder: (_, sc) => ListView(
                 controller: sc,
-                padding: const EdgeInsets.fromLTRB(18, 14, 18, 28),
+                padding: EdgeInsets.fromLTRB(18, 14, 18, 28 + MediaQuery.viewInsetsOf(ctx2).bottom),
                 children: [
                   Row(
                     children: [
                       Expanded(
                         child: Text(
-                          'Editar día completo · $dateKey',
+                          'Editar textos y diseño · $dateKey',
                           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: TrimixColors.ink),
                         ),
                       ),
@@ -1998,26 +2053,32 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                     ],
                     onChanged: (v) => setModal(() => selectedProdId = v ?? ''),
                   ),
-                  if (presets.isNotEmpty) ...[
+                  if (copyTpls.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
-                      initialValue: presets.any((p) => p['id'].toString() == selectedPresetId) ? selectedPresetId : '',
+                      initialValue: copyTpls.any((p) => p['id'].toString() == selectedPresetId) ? selectedPresetId : '',
                       decoration: const InputDecoration(labelText: 'Cargar plantilla guardada de textos'),
                       items: [
                         const DropdownMenuItem(value: '', child: Text('Sin plantilla guardada')),
-                        ...presets.map((p) => DropdownMenuItem(value: p['id'].toString(), child: Text((p['name'] ?? '').toString()))),
+                        ...copyTpls.map((p) => DropdownMenuItem(value: p['id'].toString(), child: Text((p['name'] ?? '').toString()))),
                       ],
                       onChanged: (v) {
                         setModal(() => selectedPresetId = v ?? '');
-                        final found = presets.where((p) => p['id'].toString() == selectedPresetId).toList();
-                        if (found.isNotEmpty) {
-                          final snap = (found.first['payload'] ?? found.first['data'] ?? {}) as Map<String, dynamic>;
+                        final found = copyTpls.where((p) => p['id'].toString() == selectedPresetId).toList();
+                        if (found.isNotEmpty && found.first['copy'] is Map) {
+                          final snap = Map<String, dynamic>.from(found.first['copy'] as Map);
                           if ((snap['caption'] ?? '').toString().isNotEmpty) captionCtrl.text = snap['caption'].toString();
-                          final cs = (snap['copyDraft']?['stories'] as List<dynamic>?) ?? [];
+                          final cs = (snap['stories'] as List<dynamic>?) ?? [];
                           if (cs.isNotEmpty && cs[0] is Map) {
+                            s0Tag.text = (cs[0]['tag'] ?? s0Tag.text).toString();
                             s0Head.text = (cs[0]['headline'] ?? s0Head.text).toString();
+                            s0Acc.text = (cs[0]['accent'] ?? s0Acc.text).toString();
                             s0Det.text = (cs[0]['detailDescription'] ?? s0Det.text).toString();
                             s0Cta.text = (cs[0]['ctaLabel'] ?? s0Cta.text).toString();
+                          }
+                          if (snap['feed'] is Map) {
+                            feedHead.text = (snap['feed']['headline'] ?? feedHead.text).toString();
+                            feedDet.text = (snap['feed']['detailDescription'] ?? feedDet.text).toString();
                           }
                         }
                       },
@@ -2056,7 +2117,7 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                   const SizedBox(height: 8),
                   TextField(controller: captionCtrl, maxLines: 4, decoration: const InputDecoration(labelText: 'Descripción para redes (Post y Reel)')),
                   const SizedBox(height: 14),
-                  const Text('Plantilla y ajustes profundos del día', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                  const Text('Plantilla, Reel y video propio (≤ 10s)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
                   const SizedBox(height: 6),
                   DropdownButtonFormField<String>(
                     initialValue: widget.templates.any((t) => t['id'].toString() == selectedStoryTpl) ? selectedStoryTpl : '',
@@ -2074,17 +2135,100 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                   DropdownButtonFormField<String>(
                     initialValue: selectedReelStyle,
                     decoration: const InputDecoration(labelText: 'Estilo de Reel'),
-                    items: const [
-                      DropdownMenuItem(value: 'flyer_sync', child: Text('Sincronizado con Flyers')),
-                      DropdownMenuItem(value: 'cinema_3d', child: Text('Animación 3D Cinematográfica')),
-                      DropdownMenuItem(value: 'presenter_hd', child: Text('Presentador explicando HD')),
-                      DropdownMenuItem(value: 'animation_2d', child: Text('Animación 2D Explicativa')),
-                      DropdownMenuItem(value: 'energetic_sport', child: Text('Energético / Alto impacto')),
-                      DropdownMenuItem(value: 'corporate_exec', child: Text('Corporativo elegante')),
-                    ],
+                    items: allReelStyleItems
+                        .map((item) => DropdownMenuItem(value: item['id']!, child: Text(item['label']!)))
+                        .toList(),
                     onChanged: (v) {
                       if (v != null) setModal(() => selectedReelStyle = v);
                     },
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: TrimixColors.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: TrimixColors.border),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          customReelVid != null
+                              ? 'Video propio activo: ${customReelVid!['originalName'] ?? customReelVid!['fileName']} (${customReelVid!['durationSec'] ?? 10}s)'
+                              : 'Reemplazar Reel de $dateKey con tu propio video (máx. 10s)',
+                          style: const TextStyle(fontSize: 12.2, fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'Se eliminará automáticamente de nuestros servidores al publicarse.',
+                          style: TextStyle(fontSize: 11, color: TrimixColors.muted),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: uploadingVid
+                                    ? null
+                                    : () async {
+                                        final picked = await FilePicker.platform.pickFiles(
+                                          type: FileType.custom,
+                                          allowedExtensions: const ['mp4', 'mov', 'webm', 'm4v'],
+                                          withData: true,
+                                        );
+                                        if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                                        setModal(() {
+                                          uploadingVid = true;
+                                          modalVidMsg = 'Validando duración (≤ 10s) y subiendo...';
+                                        });
+                                        try {
+                                          final up = await widget.api.uploadCustomReelVideo(
+                                            brandId: b['id'].toString(),
+                                            bytes: picked.files.first.bytes!,
+                                            fileName: picked.files.first.name,
+                                            dateKey: dateKey,
+                                          );
+                                          setModal(() {
+                                            customReelVid = up['customReelVideo'] is Map
+                                                ? Map<String, dynamic>.from(up['customReelVideo'] as Map)
+                                                : null;
+                                            modalVidMsg = '✓ Video listo para $dateKey.';
+                                          });
+                                        } catch (e) {
+                                          setModal(() => modalVidMsg = e.toString());
+                                        } finally {
+                                          setModal(() => uploadingVid = false);
+                                        }
+                                      },
+                                icon: const Icon(CupertinoIcons.videocam_fill, size: 15),
+                                label: Text(uploadingVid ? 'Subiendo...' : 'Subir video (≤ 10s)', style: const TextStyle(fontSize: 12)),
+                              ),
+                            ),
+                            if (customReelVid != null) ...[
+                              const SizedBox(width: 8),
+                              TextButton(
+                                onPressed: uploadingVid
+                                    ? null
+                                    : () async {
+                                        await widget.api.deleteCustomReelVideo(b['id'].toString(), dateKey: dateKey);
+                                        setModal(() {
+                                          customReelVid = null;
+                                          modalVidMsg = 'Video personalizado quitado.';
+                                        });
+                                      },
+                                child: const Text('Quitar', style: TextStyle(color: TrimixColors.danger, fontSize: 12)),
+                              ),
+                            ],
+                          ],
+                        ),
+                        if (modalVidMsg.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Text(modalVidMsg, style: const TextStyle(fontSize: 11.5, color: TrimixColors.pinkDeep)),
+                          ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 8),
                   Row(

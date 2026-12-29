@@ -3117,7 +3117,7 @@ test('v3.15.0: Chat Bot IA (Beta) in sidebar/drawer, per-page ON/OFF, FB/IG/What
     const mainDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'main.dart'), 'utf8');
     const cbDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'screens', 'chatbot_view.dart'), 'utf8');
     assert.ok(html.includes('data-view="chatbot"') && html.includes('id="view-chatbot"') && html.includes('nav-beta-pill'), 'Web sidebar must include Chat Bot (Beta)');
-    assert.ok(mainDart.includes('ChatbotView') && mainDart.includes("'Chat Bot'") && mainDart.includes("'BETA'"), 'Flutter Drawer must include Chat Bot (Beta)');
+    assert.ok(mainDart.includes('ChatbotView') && mainDart.includes('Chat Bot') && mainDart.includes("'BETA'"), 'Flutter Drawer must include Chat Bot (Beta)');
     assert.ok(cbDart.includes('Responder comentarios con IA') && cbDart.includes('WhatsApp Business'), 'Flutter ChatbotView must include WhatsApp & Comments controls');
   } finally {
     if (prevGem !== undefined) process.env.GEMINI_API_KEY = prevGem;
@@ -3145,10 +3145,10 @@ test('v3.16.0: Meta Ads (Anuncios Beta), Full Day Calendar Editor + Free AI Mont
     delete process.env.GEMINI_API_KEY;
     delete process.env.GROQ_API_KEY;
 
-    // 1) Startup-aligned plans + untouched admin unlimited
-    assert.equal(PLANS.starter.priceClp, 12990);
-    assert.equal(PLANS.pro.priceClp, 24990);
-    assert.equal(PLANS.agency.priceClp, 49990);
+    // 1) Competitive 3-services-in-1 plans + untouched admin unlimited
+    assert.equal(PLANS.starter.priceClp, 19990);
+    assert.equal(PLANS.pro.priceClp, 39990);
+    assert.equal(PLANS.agency.priceClp, 79990);
     const adminPlan = getPlan('trial', { email: 'msepulvedavargass@gmail.com' });
     assert.equal(adminPlan.isUnlimited, true);
     assert.equal(adminPlan.priceClp, 0);
@@ -3249,8 +3249,8 @@ test('v3.16.0: Meta Ads (Anuncios Beta), Full Day Calendar Editor + Free AI Mont
     // 5) Web & Flutter UI verification for 3rd sidebar/drawer section "Anuncios"
     const html = fs.readFileSync(path.join(__dirname, '..', 'docs', 'index.html'), 'utf8');
     const mainDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'main.dart'), 'utf8');
-    assert.ok(html.includes('data-view="anuncios"') && html.includes('id="view-anuncios"') && html.includes('$12.990'), 'Web must have Anuncios section & new $12.990 starter plan');
-    assert.ok(mainDart.includes('AdsView') && mainDart.includes("'Anuncios'") && mainDart.includes('ESTUDIO CONTENIDO'), 'Flutter Drawer must have 3rd section Anuncios');
+    assert.ok(html.includes('data-view="anuncios"') && html.includes('id="view-anuncios"') && html.includes('$19.990'), 'Web must have Anuncios section & new $19.990 starter plan');
+    assert.ok(mainDart.includes('AdsView') && mainDart.includes('3 · ANUNCIOS META') && mainDart.includes('1 · ESTUDIO DE DISEÑO'), 'Flutter Drawer must have 3 major services');
   } finally {
     if (prevGem !== undefined) process.env.GEMINI_API_KEY = prevGem;
     if (prevGroq !== undefined) process.env.GROQ_API_KEY = prevGroq;
@@ -3481,11 +3481,148 @@ test('v3.18.0: Multi-turn Chat Bot memory (no re-greeting, context follow-ups, r
     assert.ok(appJs.includes('enterWorkingCalendarDay') && appJs.includes('saveFinalConfigForWorkingDay'), 'Web JS must manage specific day vs general mode');
     assert.ok(mainDart.includes('_workingCalendarDay') && mainDart.includes('_buildWorkingScopeBanner'), 'Flutter main shell must show persistent working day vs general scope banner');
     assert.ok(cbDart.includes('Nueva conversación') && cbDart.includes('_resetConversation'), 'Flutter ChatbotView must support resetting multi-turn conversation');
-    assert.ok(pubspec.includes('version: 3.18.0+29'), 'Flutter pubspec must be bumped to 3.18.0+29');
+    assert.ok(/version:\s*3\.(18|19)\.\d+\+\d+/.test(pubspec), 'Flutter pubspec must be bumped to >= 3.18.0');
   } finally {
     if (prevGem !== undefined) process.env.GEMINI_API_KEY = prevGem;
     if (prevGroq !== undefined) process.env.GROQ_API_KEY = prevGroq;
     if (prevOr !== undefined) process.env.OPENROUTER_API_KEY = prevOr;
+    deleteUserAccount(ownerId);
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('v3.19.0: Day-only scope banner (Save/Discard), 10s custom Reel video, Per-Network publishMatrix, Editable/Disconnectable Ads, Overwritable Templates & 3-Service Menu + Plans', async () => {
+  const { sanitizePublishMatrix } = require('../src/analyzer/calendarDayStyleEngine');
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const reg = registerUser({ name: 'V319 Tester', email: `v319_${Date.now()}@trimix.cl`, password: 'Password123!' });
+  const ownerId = reg.user.id;
+  activatePlanForUser(ownerId, 'pro', { paymentRef: `REF-V319-${Date.now()}`, billingType: 'subscription', autoRenew: true, amountClp: 39990 });
+  const hdrAuth = { Authorization: `Bearer ${reg.token}` };
+  const hdrJson = { ...hdrAuth, 'Content-Type': 'application/json' };
+  try {
+    const br = await fetch(`${base}/api/brands`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({
+        name: 'Tienda Aura',
+        website: 'tiendaaura.cl',
+        products: [{ id: 'p1', name: 'Chaqueta Cuero', price: '$49.990', summary: 'Edición limitada.' }]
+      })
+    }).then((r) => r.json());
+    assert.equal(br.ok, true);
+
+    // 1) Granular publishMatrix (uniform & per_network)
+    const pmPerNet = sanitizePublishMatrix({
+      mode: 'per_network',
+      instagram: { enabled: true, stories: true, feedPost: false, reel: true },
+      facebook: { enabled: true, stories: true, feedPost: true, reel: false }
+    });
+    assert.equal(pmPerNet.mode, 'per_network');
+    assert.equal(pmPerNet.instagram.feedPost, false);
+    assert.equal(pmPerNet.instagram.reel, true);
+    assert.equal(pmPerNet.facebook.feedPost, true);
+    assert.equal(pmPerNet.facebook.reel, false);
+
+    // Save day plan with edited texts + publishMatrix & verify day-preview reflects edited texts
+    const daySave = await fetch(`${base}/api/brands/${br.brand.id}/calendar/day-plan`, {
+      method: 'PUT',
+      headers: hdrJson,
+      body: JSON.stringify({
+        dayOffset: 2,
+        dayPlan: {
+          productId: 'p1',
+          reelStyle: 'luxury_editorial',
+          publishMatrix: pmPerNet,
+          postDescription: 'Caption editada del día 2',
+          copyDraft: {
+            stories: [{ tag: 'VIP', headline: 'TEXTO EDITADO DIA 2', accent: 'Solo hoy', detailDescription: 'Descripción exacta guardada.', ctaLabel: 'COMPRAR' }],
+            feed: { tag: 'VIP', headline: 'POST EDITADO DIA 2', detailDescription: 'Detalle post.' }
+          }
+        }
+      })
+    }).then((r) => r.json());
+    assert.equal(daySave.ok, true);
+
+    const dayPrev = await fetch(`${base}/api/brands/${br.brand.id}/calendar/day-preview?dayOffset=2`, { headers: hdrAuth }).then((r) => r.json());
+    assert.equal(dayPrev.ok, true);
+    assert.equal(dayPrev.draft.stories[0].headline, 'TEXTO EDITADO DIA 2');
+    assert.equal(dayPrev.dayPlan.publishMatrix.mode, 'per_network');
+
+    // 2) Overwrite copy template & preset template in-place (no duplicate created)
+    const ct1 = await fetch(`${base}/api/copy-templates`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({ name: 'Promo Base', copy: { caption: 'Version 1', stories: [{ headline: 'H1 V1' }] } })
+    }).then((r) => r.json());
+    assert.equal(ct1.ok, true);
+    const ct2 = await fetch(`${base}/api/copy-templates/${ct1.template.id}`, {
+      method: 'PUT',
+      headers: hdrJson,
+      body: JSON.stringify({ name: 'Promo Base', copy: { caption: 'Version 2 Sobreescrita', stories: [{ headline: 'H1 V2' }] } })
+    }).then((r) => r.json());
+    assert.equal(ct2.ok, true);
+    assert.equal(ct2.template.id, ct1.template.id, 'Overwrite must preserve same template ID');
+    assert.equal(ct2.template.copy.caption, 'Version 2 Sobreescrita');
+    assert.equal(ct2.templates.filter((t) => t.name === 'Promo Base').length, 1, 'Must not duplicate overwritten copy template');
+
+    const pt1 = await fetch(`${base}/api/preset-templates`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({ section: 'flyer_design', name: 'Estilo Aura', brandId: br.brand.id })
+    }).then((r) => r.json());
+    assert.equal(pt1.ok, true);
+    const pt2 = await fetch(`${base}/api/preset-templates/${pt1.preset.id}`, {
+      method: 'PUT',
+      headers: hdrJson,
+      body: JSON.stringify({ name: 'Estilo Aura', brandId: br.brand.id })
+    }).then((r) => r.json());
+    assert.equal(pt2.ok, true);
+    assert.equal(pt2.preset.id, pt1.preset.id, 'Preset overwrite must keep same ID');
+    assert.equal(pt2.presets.filter((p) => p.name === 'Estilo Aura').length, 1);
+
+    // 3) Ads: Create with durationDays, Edit name/budget/duration, and Disconnect Ads Manager
+    const adC = await fetch(`${base}/api/brands/${br.brand.id}/ads`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({ name: 'Anuncio Inicial', dailyBudgetClp: 5000, durationDays: 7, status: 'PAUSED' })
+    }).then((r) => r.json());
+    assert.equal(adC.ok, true);
+    assert.equal(adC.ad.durationDays, 7);
+
+    const adEd = await fetch(`${base}/api/brands/${br.brand.id}/ads/${adC.ad.id}`, {
+      method: 'PATCH',
+      headers: hdrJson,
+      body: JSON.stringify({ name: 'Anuncio Editado Pro', dailyBudgetClp: 12000, durationDays: 14 })
+    }).then((r) => r.json());
+    assert.equal(adEd.ok, true);
+    assert.equal(adEd.ad.name, 'Anuncio Editado Pro');
+    assert.equal(adEd.ad.dailyBudgetClp, 12000);
+    assert.equal(adEd.ad.durationDays, 14);
+
+    const adDisc = await fetch(`${base}/api/brands/${br.brand.id}/ads/disconnect`, {
+      method: 'POST',
+      headers: hdrAuth
+    }).then((r) => r.json());
+    assert.equal(adDisc.ok, true);
+    assert.equal(adDisc.adsConnected, false);
+
+    // 4) UI verification (Web + Flutter)
+    const html = fs.readFileSync(path.join(__dirname, '..', 'docs', 'index.html'), 'utf8');
+    const mainDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'main.dart'), 'utf8');
+    const adsDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'screens', 'ads_view.dart'), 'utf8');
+    const pubspec = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'pubspec.yaml'), 'utf8');
+
+    assert.ok(html.includes('1 · Estudio de Diseño') && html.includes('2 · Chat Bot IA') && html.includes('3 · Anuncios Meta'), 'Web sidebar must feature 3 major services');
+    assert.equal(html.includes('Herramientas de página'), false, 'Web sidebar must not group Chat Bot & Ads under Herramientas de página');
+    assert.ok(html.includes('id="btnScopeDiscardDay"') && html.includes('id="reelCustomVideoInput"') && html.includes('id="publishMatrixCard"'), 'Web must include Save/Discard day banner, 10s Reel uploader, and publishMatrix');
+    assert.ok(html.includes('id="adsDisconnectFooter"') && html.includes('id="adEditModal"'), 'Web Ads must include bottom disconnect button & edit modal');
+    assert.equal(mainDart.includes('Modo General · Día actual'), false, 'Flutter must not show Modo General banner');
+    assert.ok(mainDart.includes('1 · ESTUDIO DE DISEÑO') && mainDart.includes('2 · CHAT BOT IA') && mainDart.includes('3 · ANUNCIOS META'), 'Flutter Drawer must organize 3 major services');
+    assert.ok(adsDart.includes('Desconectar administrador de anuncios') && adsDart.includes('_editAd'), 'Flutter AdsView must support editing ads and disconnecting at bottom');
+    assert.ok(pubspec.includes('version: 3.19.0+30'), 'Flutter pubspec must be 3.19.0+30');
+  } finally {
     deleteUserAccount(ownerId);
     await new Promise((resolve) => server.close(resolve));
   }

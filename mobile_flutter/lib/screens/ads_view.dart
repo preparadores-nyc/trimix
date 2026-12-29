@@ -25,6 +25,7 @@ class _AdsViewState extends State<AdsView> {
   bool _loading = false;
   bool _busy = false;
   bool _createExpanded = false;
+  bool _adsConnected = false;
   String _loadedBrandId = '';
   String _feedback = '';
   Map<String, dynamic>? _requirements;
@@ -36,6 +37,7 @@ class _AdsViewState extends State<AdsView> {
 
   final _nameCtrl = TextEditingController();
   final _budgetCtrl = TextEditingController(text: '5000');
+  final _durationCtrl = TextEditingController(text: '7');
   final _headlineCtrl = TextEditingController();
   final _textCtrl = TextEditingController();
   final _urlCtrl = TextEditingController();
@@ -60,6 +62,7 @@ class _AdsViewState extends State<AdsView> {
   void dispose() {
     _nameCtrl.dispose();
     _budgetCtrl.dispose();
+    _durationCtrl.dispose();
     _headlineCtrl.dispose();
     _textCtrl.dispose();
     _urlCtrl.dispose();
@@ -76,6 +79,7 @@ class _AdsViewState extends State<AdsView> {
       final res = await widget.api.listBrandAds(bid);
       if (!mounted) return;
       setState(() {
+        _adsConnected = res['adsConnected'] == true;
         _requirements = res['requirements'] is Map
             ? Map<String, dynamic>.from(res['requirements'] as Map)
             : null;
@@ -134,6 +138,7 @@ class _AdsViewState extends State<AdsView> {
         'name': nm,
         'objective': _objective,
         'dailyBudgetClp': int.tryParse(_budgetCtrl.text.trim()) ?? 5000,
+        'durationDays': int.tryParse(_durationCtrl.text.trim()) ?? 7,
         'status': _initialStatus,
         'headline': _headlineCtrl.text.trim(),
         'primaryText': _textCtrl.text.trim(),
@@ -177,6 +182,91 @@ class _AdsViewState extends State<AdsView> {
     }
   }
 
+  Future<void> _editAd(Map<String, dynamic> ad) async {
+    final bid = _loadedBrandId;
+    final adId = (ad['id'] ?? '').toString();
+    if (bid.isEmpty || adId.isEmpty) return;
+    final nameC = TextEditingController(text: (ad['name'] ?? '').toString());
+    final budgetC = TextEditingController(text: (ad['dailyBudgetClp'] ?? 5000).toString());
+    final durC = TextEditingController(text: (ad['durationDays'] ?? 7).toString());
+    final headC = TextEditingController(text: (ad['headline'] ?? '').toString());
+    final textC = TextEditingController(text: (ad['primaryText'] ?? '').toString());
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Editar anuncio'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: nameC, decoration: const InputDecoration(labelText: 'Nombre del anuncio')),
+              const SizedBox(height: 8),
+              TextField(controller: budgetC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Valor / Presupuesto diario (CLP)')),
+              const SizedBox(height: 8),
+              TextField(controller: durC, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Duración (días)')),
+              const SizedBox(height: 8),
+              TextField(controller: headC, decoration: const InputDecoration(labelText: 'Titular')),
+              const SizedBox(height: 8),
+              TextField(controller: textC, maxLines: 2, decoration: const InputDecoration(labelText: 'Texto principal')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.updateBrandAd(bid, adId, {
+        'name': nameC.text.trim(),
+        'dailyBudgetClp': int.tryParse(budgetC.text.trim()) ?? 5000,
+        'durationDays': int.tryParse(durC.text.trim()) ?? 7,
+        'headline': headC.text.trim(),
+        'primaryText': textC.text.trim(),
+      });
+      await _loadForBrand(widget.activeBrand);
+      if (mounted) setState(() => _feedback = '✓ Anuncio actualizado.');
+    } catch (e) {
+      if (mounted) setState(() => _feedback = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _disconnectMetaAds() async {
+    final bid = _loadedBrandId;
+    if (bid.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Desconectar anuncios'),
+        content: const Text('¿Desconectar el administrador de anuncios de esta página?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: TrimixColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Desconectar'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.disconnectBrandAds(bid);
+      await _loadForBrand(widget.activeBrand);
+      if (mounted) setState(() => _feedback = 'Administrador de anuncios desconectado.');
+    } catch (e) {
+      if (mounted) setState(() => _feedback = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _deleteAd(Map<String, dynamic> ad) async {
     final bid = _loadedBrandId;
     final adId = (ad['id'] ?? '').toString();
@@ -213,6 +303,7 @@ class _AdsViewState extends State<AdsView> {
     final isAct = ad['status'] == 'ACTIVE';
     final ins = (ad['insights'] as Map<String, dynamic>?) ?? {};
     final budget = ad['dailyBudgetClp'] ?? 5000;
+    final durDays = ad['durationDays'] ?? 7;
     final currency = (ad['currency'] ?? 'CLP').toString();
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -254,7 +345,8 @@ class _AdsViewState extends State<AdsView> {
             spacing: 12,
             runSpacing: 4,
             children: [
-              Text('Presupuesto: \$$budget $currency/día', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: TrimixColors.inkSoft)),
+              Text('Valor: \$$budget $currency/día', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: TrimixColors.inkSoft)),
+              Text('Duración: $durDays días', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: TrimixColors.inkSoft)),
               Text('Impresiones: ${ins['impressions'] ?? 0}', style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted)),
               Text('Clics: ${ins['clicks'] ?? 0}', style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted)),
             ],
@@ -262,14 +354,20 @@ class _AdsViewState extends State<AdsView> {
           const SizedBox(height: 10),
           Row(
             children: [
+              OutlinedButton.icon(
+                onPressed: _busy ? null : () => _editAd(ad),
+                icon: const Icon(CupertinoIcons.pencil, size: 14),
+                label: const Text('Editar', style: TextStyle(fontSize: 12)),
+              ),
+              const SizedBox(width: 6),
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: _busy ? null : () => _toggleAd(ad),
                   icon: Icon(isAct ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill, size: 14),
-                  label: Text(isAct ? 'Desactivar' : 'Activar', style: const TextStyle(fontSize: 12.5)),
+                  label: Text(isAct ? 'Desactivar' : 'Activar', style: const TextStyle(fontSize: 12)),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 4),
               IconButton(
                 tooltip: 'Eliminar anuncio',
                 onPressed: _busy ? null : () => _deleteAd(ad),
@@ -313,15 +411,17 @@ class _AdsViewState extends State<AdsView> {
 
           Row(
             children: [
-              Expanded(
-                child: FilledButton.icon(
-                  style: FilledButton.styleFrom(backgroundColor: TrimixColors.ink),
-                  onPressed: _busy ? null : _connectMetaAds,
-                  icon: const Icon(CupertinoIcons.link, size: 15),
-                  label: const Text('Conectar Meta Ads', style: TextStyle(fontSize: 12.5)),
+              if (!_adsConnected) ...[
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: TrimixColors.ink),
+                    onPressed: _busy ? null : _connectMetaAds,
+                    icon: const Icon(CupertinoIcons.link, size: 15),
+                    label: const Text('Conectar Meta Ads', style: TextStyle(fontSize: 12.5)),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
+                const SizedBox(width: 8),
+              ],
               OutlinedButton.icon(
                 onPressed: _loading ? null : () => _loadForBrand(widget.activeBrand),
                 icon: const Icon(Icons.refresh, size: 16),
@@ -447,24 +547,30 @@ class _AdsViewState extends State<AdsView> {
                               child: TextField(
                                 controller: _budgetCtrl,
                                 keyboardType: TextInputType.number,
-                                decoration: const InputDecoration(labelText: 'Presupuesto diario CLP'),
+                                decoration: const InputDecoration(labelText: 'Valor diario CLP'),
                               ),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
-                              child: DropdownButtonFormField<String>(
-                                initialValue: _initialStatus,
-                                decoration: const InputDecoration(labelText: 'Estado'),
-                                items: const [
-                                  DropdownMenuItem(value: 'PAUSED', child: Text('Pausado')),
-                                  DropdownMenuItem(value: 'ACTIVE', child: Text('Activo')),
-                                ],
-                                onChanged: (v) {
-                                  if (v != null) setState(() => _initialStatus = v);
-                                },
+                              child: TextField(
+                                controller: _durationCtrl,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(labelText: 'Duración (días)'),
                               ),
                             ),
                           ],
+                        ),
+                        const SizedBox(height: 8),
+                        DropdownButtonFormField<String>(
+                          initialValue: _initialStatus,
+                          decoration: const InputDecoration(labelText: 'Estado inicial'),
+                          items: const [
+                            DropdownMenuItem(value: 'PAUSED', child: Text('Pausado')),
+                            DropdownMenuItem(value: 'ACTIVE', child: Text('Activo')),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setState(() => _initialStatus = v);
+                          },
                         ),
                         const SizedBox(height: 8),
                         TextField(controller: _headlineCtrl, decoration: const InputDecoration(labelText: 'Titular')),
@@ -507,6 +613,19 @@ class _AdsViewState extends State<AdsView> {
               const Text('No hay anuncios pausados ni borradores en esta página.', style: TextStyle(fontSize: 12.5, color: TrimixColors.muted))
             else
               ..._inactiveAds.map(_buildAdCard),
+          ],
+
+          if (_adsConnected) ...[
+            const Divider(height: 28, color: TrimixColors.border),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: TrimixColors.danger,
+                side: BorderSide(color: TrimixColors.danger.withValues(alpha: 0.45)),
+              ),
+              onPressed: _busy ? null : _disconnectMetaAds,
+              icon: const Icon(CupertinoIcons.xmark_circle, size: 16),
+              label: const Text('Desconectar administrador de anuncios', style: TextStyle(fontSize: 12.5)),
+            ),
           ],
         ],
       ),

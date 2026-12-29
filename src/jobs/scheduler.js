@@ -1115,17 +1115,25 @@ function upsertBrand(payload, ownerId = 'guest') {
     dailyStoriesProductCount: sanitizeDailyStoriesProductCount(
       payload.dailyStoriesProductCount !== undefined ? payload.dailyStoriesProductCount : prev.dailyStoriesProductCount
     ),
-    reelConfig: sanitizeReelConfig({
-      ...(prev.reelConfig || {}),
-      ...(payload.reelConfig || {}),
-      rotation: payload.reelConfig?.rotation !== undefined
-        ? payload.reelConfig.rotation
-        : prev.reelConfig?.rotation,
-      colorVariation: {
-        ...(prev.reelConfig?.colorVariation || {}),
-        ...(payload.reelConfig?.colorVariation || {})
-      }
-    }),
+    reelConfig: {
+      ...sanitizeReelConfig({
+        ...(prev.reelConfig || {}),
+        ...(payload.reelConfig || {}),
+        rotation: payload.reelConfig?.rotation !== undefined
+          ? payload.reelConfig.rotation
+          : prev.reelConfig?.rotation,
+        colorVariation: {
+          ...(prev.reelConfig?.colorVariation || {}),
+          ...(payload.reelConfig?.colorVariation || {})
+        }
+      }),
+      ...(payload.reelConfig?.customVideo !== undefined
+        ? { customVideo: payload.reelConfig.customVideo }
+        : (prev.reelConfig?.customVideo ? { customVideo: prev.reelConfig.customVideo } : {}))
+    },
+    ...(payload.publishMatrix !== undefined
+      ? { publishMatrix: payload.publishMatrix }
+      : (prev.publishMatrix ? { publishMatrix: prev.publishMatrix } : {})),
     schedule: {
       ...(prev.schedule || {}),
       ...(payload.schedule || {}),
@@ -1231,6 +1239,7 @@ function startTrimixBatchJob({
   ownerId = 'guest',
   mode = 'preview',
   targets = ['facebook', 'instagram'],
+  publishMatrix = null,
   dayOffset = 0,
   productIndex = null,
   customTopic = '',
@@ -1245,6 +1254,21 @@ function startTrimixBatchJob({
   const rawBrand = getBrand(brandId, ownerId);
   const resolvedBaseUrl = String(publicBaseUrl || resolveDefaultPublicBaseUrl()).replace(/\/+$/, '');
   if (!rawBrand) throw new Error('Marca no encontrada en tu cuenta.');
+  const { sanitizePublishMatrix } = require('../analyzer/calendarDayStyleEngine');
+  const { getLocalDateKey } = require('../analyzer/contentStrategy');
+  const tzForDay = rawBrand?.schedule?.timezone || 'America/Santiago';
+  const dayDateKey = getLocalDateKey(tzForDay, dayOffset);
+  const savedDayPlanForJob = dayDateKey ? rawBrand?.calendarConfig?.dayPlans?.[dayDateKey] : null;
+  const effectivePublishMatrix = sanitizePublishMatrix(
+    publishMatrix || savedDayPlanForJob?.publishMatrix || rawBrand?.publishMatrix || null
+  );
+  const effectiveTargets = effectivePublishMatrix
+    ? [
+        ...(effectivePublishMatrix.instagram?.enabled ? ['instagram'] : []),
+        ...(effectivePublishMatrix.facebook?.enabled ? ['facebook'] : [])
+      ]
+    : targets;
+  const finalTargets = effectiveTargets.length ? effectiveTargets : targets;
   const hasExplicitCustomTopic = Object.prototype.hasOwnProperty.call(arguments[0] || {}, 'customTopic');
   const brand = {
     ...rawBrand,
@@ -1377,13 +1401,14 @@ function startTrimixBatchJob({
         updateJobProgress(70, 'publishing', 'Publicando en tus redes', 'Conectando con tus canales autorizados para subir el lote...');
         const results = { meta: null, tiktok: null };
 
-        if (targets.includes('facebook') || targets.includes('instagram')) {
+        if (finalTargets.includes('facebook') || finalTargets.includes('instagram')) {
           results.meta = await publishToMetaSuiteHeadless({
             brandId: brand.id,
             manifest,
             outDir,
             jobId,
-            targets,
+            targets: finalTargets,
+            publishMatrix: effectivePublishMatrix,
             publicBaseUrl: resolvedBaseUrl,
             log: appendLog,
             onNeed2FA: (platform) => {
@@ -1395,6 +1420,30 @@ function startTrimixBatchJob({
           job.needs2FA = null;
           if (results.meta.ok) {
             appendLog(`Publicado en Meta: ${results.meta.storiesPublished} historias + 1 ${results.meta.feedType === 'reel_video' ? 'Reel' : 'Post'}.`);
+            // Liberar espacio en servidor: eliminar video personalizado (máx 10s) tras publicarse exitosamente
+            if (manifest?.feedReel?.isCustomUploadedVideo && manifest.feedReel.customVideoFileName) {
+              try {
+                const { CUSTOM_REELS_DISK_DIR } = require('../creative/trimixRenderer');
+                const diskPath = path.join(CUSTOM_REELS_DISK_DIR, path.basename(manifest.feedReel.customVideoFileName));
+                if (fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
+                const latestBrand = getBrand(brand.id, ownerId);
+                if (latestBrand) {
+                  const dk = manifest.feedReel.customVideoDateKey;
+                  if (dk && latestBrand.calendarConfig?.dayPlans?.[dk]) {
+                    const nextPlans = { ...(latestBrand.calendarConfig.dayPlans || {}) };
+                    const pClone = { ...nextPlans[dk] };
+                    delete pClone.customReelVideo;
+                    nextPlans[dk] = pClone;
+                    upsertBrand({ id: brand.id, calendarConfig: { ...latestBrand.calendarConfig, dayPlans: nextPlans } }, ownerId);
+                  } else if (latestBrand.reelConfig?.customVideo) {
+                    const rcClone = { ...latestBrand.reelConfig };
+                    delete rcClone.customVideo;
+                    upsertBrand({ id: brand.id, reelConfig: rcClone }, ownerId);
+                  }
+                }
+                appendLog('Video personalizado eliminado del servidor automáticamente tras publicarse para ahorrar espacio.');
+              } catch {}
+            }
           } else {
             appendLog(`Aviso Meta: ${results.meta.message}`);
           }

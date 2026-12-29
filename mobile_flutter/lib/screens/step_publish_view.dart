@@ -66,6 +66,17 @@ class _StepPublishViewState extends State<StepPublishView> {
   String _schedMsg = '';
   String _loadedBrandId = '';
 
+  // Matriz granular de distribución por red (Uniforme vs Personalizado por red)
+  String _pmMode = 'uniform'; // 'uniform' | 'per_network'
+  bool _pmIgEnabled = true;
+  bool _pmFbEnabled = true;
+  bool _pmIgStories = true;
+  bool _pmIgFeed = true;
+  bool _pmIgReel = true;
+  bool _pmFbStories = true;
+  bool _pmFbFeed = true;
+  bool _pmFbReel = true;
+
   static const List<Map<String, String>> _scheduleHourOptions = [
     {'value': '05:00', 'label': '05:00 AM'},
     {'value': '06:00', 'label': '06:00 AM'},
@@ -112,7 +123,78 @@ class _StepPublishViewState extends State<StepPublishView> {
     _schedTime = _clampScheduleHour((sc['time'] ?? '11:00').toString());
     _savedSchedTime = _schedTime;
     _schedDirty = false;
+    _syncPublishMatrixFromBrand(b);
     _loadLatestJob(_loadedBrandId);
+  }
+
+  void _syncPublishMatrixFromBrand(Map<String, dynamic>? b) {
+    if (b == null) return;
+    final dk = (widget.workingCalendarDay?['dateKey'] ?? '').toString();
+    final calCfg = b['calendarConfig'];
+    final dayPlans = calCfg is Map ? calCfg['dayPlans'] : null;
+    final dayEntry = (dk.isNotEmpty && dayPlans is Map) ? dayPlans[dk] : null;
+    final rawDayPm = dayEntry is Map ? dayEntry['publishMatrix'] : null;
+    final pm = (rawDayPm is Map ? rawDayPm : (b['publishMatrix'] is Map ? b['publishMatrix'] : null)) as Map?;
+    if (pm == null) {
+      _pmMode = 'uniform';
+      _pmIgEnabled = widget.selectedChannels.contains('instagram');
+      _pmFbEnabled = widget.selectedChannels.contains('facebook');
+      _pmIgStories = true;
+      _pmIgFeed = true;
+      _pmIgReel = true;
+      _pmFbStories = true;
+      _pmFbFeed = true;
+      _pmFbReel = true;
+      return;
+    }
+    _pmMode = pm['mode'] == 'per_network' ? 'per_network' : 'uniform';
+    final ig = (pm['instagram'] is Map) ? pm['instagram'] as Map : const {};
+    final fb = (pm['facebook'] is Map) ? pm['facebook'] as Map : const {};
+    _pmIgEnabled = ig['enabled'] != false;
+    _pmFbEnabled = fb['enabled'] != false;
+    _pmIgStories = ig['stories'] != false;
+    _pmIgFeed = ig['feedPost'] != false;
+    _pmIgReel = ig['reel'] != false;
+    _pmFbStories = fb['stories'] != false;
+    _pmFbFeed = fb['feedPost'] != false;
+    _pmFbReel = fb['reel'] != false;
+  }
+
+  Map<String, dynamic> _buildPublishMatrixPayload() {
+    if (_pmMode == 'uniform') {
+      return {
+        'mode': 'uniform',
+        'uniform': {'stories': _pmIgStories, 'feedPost': _pmIgFeed, 'reel': _pmIgReel},
+        'instagram': {'enabled': _pmIgEnabled, 'stories': _pmIgStories, 'feedPost': _pmIgFeed, 'reel': _pmIgReel},
+        'facebook': {'enabled': _pmFbEnabled, 'stories': _pmIgStories, 'feedPost': _pmIgFeed, 'reel': _pmIgReel},
+      };
+    }
+    return {
+      'mode': 'per_network',
+      'instagram': {'enabled': _pmIgEnabled, 'stories': _pmIgStories, 'feedPost': _pmIgFeed, 'reel': _pmIgReel},
+      'facebook': {'enabled': _pmFbEnabled, 'stories': _pmFbStories, 'feedPost': _pmFbFeed, 'reel': _pmFbReel},
+    };
+  }
+
+  Future<void> _persistPublishMatrix() async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    final pm = _buildPublishMatrixPayload();
+    final dk = (widget.workingCalendarDay?['dateKey'] ?? '').toString();
+    try {
+      if (dk.isNotEmpty) {
+        final dayOffset = (widget.workingCalendarDay?['dayOffset'] is num)
+            ? (widget.workingCalendarDay!['dayOffset'] as num).round()
+            : 0;
+        final existing = (b['calendarConfig']?['dayPlans']?[dk] is Map)
+            ? Map<String, dynamic>.from(b['calendarConfig']['dayPlans'][dk] as Map)
+            : <String, dynamic>{};
+        existing['publishMatrix'] = pm;
+        await widget.api.saveCalendarDayPlan(b['id'].toString(), dateKey: dk, dayOffset: dayOffset, dayPlan: existing);
+      } else {
+        await widget.api.saveBrand({'id': b['id'], 'publishMatrix': pm});
+      }
+    } catch (_) {}
   }
 
   Future<void> _resetTab() async {
@@ -265,10 +347,16 @@ class _StepPublishViewState extends State<StepPublishView> {
       final workingOffset = widget.workingCalendarDay?['dayOffset'] is num
           ? (widget.workingCalendarDay!['dayOffset'] as num).round()
           : null;
+      final pmPayload = _buildPublishMatrixPayload();
+      final pmTargets = <String>[
+        if (_pmIgEnabled) 'instagram',
+        if (_pmFbEnabled) 'facebook',
+      ];
       final res = await widget.api.runJob(
         brandId: b['id'].toString(),
         mode: mode,
-        targets: widget.selectedChannels,
+        targets: pmTargets.isNotEmpty ? pmTargets : widget.selectedChannels,
+        publishMatrix: pmPayload,
         dayOffset: workingOffset,
         customCopy: effectiveCopy,
       );
@@ -447,18 +535,177 @@ class _StepPublishViewState extends State<StepPublishView> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            TrimixStatusChip(
-              label: widget.workingCalendarDay != null
-                  ? '📅 ${widget.workingCalendarDay!['label'] ?? widget.workingCalendarDay!['dateKey']}'
-                  : 'Modo General · HOY / todo el mes',
-              color: widget.workingCalendarDay != null ? TrimixColors.pinkDeep : TrimixColors.ok,
-            ),
+            if (widget.workingCalendarDay != null)
+              TrimixStatusChip(
+                label: '📅 ${widget.workingCalendarDay!['label'] ?? widget.workingCalendarDay!['dateKey']}',
+                color: TrimixColors.pinkDeep,
+              ),
             TrimixStatusChip(label: (b?['name'] ?? 'Mi Página').toString(), color: TrimixColors.ink),
             TrimixStatusChip(label: 'Flyer: ${widget.activeTemplateName}', color: TrimixColors.pinkDeep),
             TrimixStatusChip(label: 'Reel: ${widget.activeReelStyleName}', color: TrimixColors.violet),
             if (widget.sharedCopyDirty)
               const TrimixStatusChip(label: 'Textos editados activos', color: TrimixColors.ok),
           ],
+        ),
+
+        const SizedBox(height: 12),
+
+        // Distribución por red y formatos (Uniforme o Personalizado por red)
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: TrimixColors.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: TrimixColors.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.workingCalendarDay != null
+                    ? 'Qué publicar en cada red (${widget.workingCalendarDay!['label'] ?? widget.workingCalendarDay!['dateKey']})'
+                    : 'Qué contenido publicar en cada red',
+                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: TrimixColors.ink),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: ChoiceChip(
+                      selected: _pmMode == 'uniform',
+                      showCheckmark: false,
+                      selectedColor: TrimixColors.pink,
+                      label: Text('Uniforme', style: TextStyle(fontSize: 12, color: _pmMode == 'uniform' ? Colors.white : TrimixColors.ink)),
+                      onSelected: (_) {
+                        setState(() => _pmMode = 'uniform');
+                        _persistPublishMatrix();
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: ChoiceChip(
+                      selected: _pmMode == 'per_network',
+                      showCheckmark: false,
+                      selectedColor: TrimixColors.pink,
+                      label: Text('Personalizado por red', style: TextStyle(fontSize: 12, color: _pmMode == 'per_network' ? Colors.white : TrimixColors.ink)),
+                      onSelected: (_) {
+                        setState(() => _pmMode = 'per_network');
+                        _persistPublishMatrix();
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (_pmMode == 'uniform') ...[
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    FilterChip(
+                      label: const Text('Instagram', style: TextStyle(fontSize: 11.5)),
+                      selected: _pmIgEnabled,
+                      onSelected: (v) {
+                        setState(() => _pmIgEnabled = v);
+                        _persistPublishMatrix();
+                      },
+                    ),
+                    FilterChip(
+                      label: const Text('Facebook', style: TextStyle(fontSize: 11.5)),
+                      selected: _pmFbEnabled,
+                      onSelected: (v) {
+                        setState(() => _pmFbEnabled = v);
+                        _persistPublishMatrix();
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    FilterChip(
+                      label: Text(
+                        'Historias (${((b?['dailyStoriesProductCount'] is num) && (b!['dailyStoriesProductCount'] as num) > 1) ? b['dailyStoriesProductCount'] : 3})',
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                      selected: _pmIgStories,
+                      onSelected: (v) {
+                        setState(() {
+                          _pmIgStories = v;
+                          _pmFbStories = v;
+                        });
+                        _persistPublishMatrix();
+                      },
+                    ),
+                    FilterChip(
+                      label: const Text('Post 1:1', style: TextStyle(fontSize: 11.5)),
+                      selected: _pmIgFeed,
+                      onSelected: (v) {
+                        setState(() {
+                          _pmIgFeed = v;
+                          _pmFbFeed = v;
+                        });
+                        _persistPublishMatrix();
+                      },
+                    ),
+                    FilterChip(
+                      label: const Text('Video Reel', style: TextStyle(fontSize: 11.5)),
+                      selected: _pmIgReel,
+                      onSelected: (v) {
+                        setState(() {
+                          _pmIgReel = v;
+                          _pmFbReel = v;
+                        });
+                        _persistPublishMatrix();
+                      },
+                    ),
+                  ],
+                ),
+              ] else ...[
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Instagram', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  value: _pmIgEnabled,
+                  onChanged: (v) {
+                    setState(() => _pmIgEnabled = v == true);
+                    _persistPublishMatrix();
+                  },
+                ),
+                if (_pmIgEnabled)
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      FilterChip(label: const Text('Historias', style: TextStyle(fontSize: 11)), selected: _pmIgStories, onSelected: (v) { setState(() => _pmIgStories = v); _persistPublishMatrix(); }),
+                      FilterChip(label: const Text('Post 1:1', style: TextStyle(fontSize: 11)), selected: _pmIgFeed, onSelected: (v) { setState(() => _pmIgFeed = v); _persistPublishMatrix(); }),
+                      FilterChip(label: const Text('Reel', style: TextStyle(fontSize: 11)), selected: _pmIgReel, onSelected: (v) { setState(() => _pmIgReel = v); _persistPublishMatrix(); }),
+                    ],
+                  ),
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Facebook', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  value: _pmFbEnabled,
+                  onChanged: (v) {
+                    setState(() => _pmFbEnabled = v == true);
+                    _persistPublishMatrix();
+                  },
+                ),
+                if (_pmFbEnabled)
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      FilterChip(label: const Text('Historias', style: TextStyle(fontSize: 11)), selected: _pmFbStories, onSelected: (v) { setState(() => _pmFbStories = v); _persistPublishMatrix(); }),
+                      FilterChip(label: const Text('Post 1:1', style: TextStyle(fontSize: 11)), selected: _pmFbFeed, onSelected: (v) { setState(() => _pmFbFeed = v); _persistPublishMatrix(); }),
+                      FilterChip(label: const Text('Reel', style: TextStyle(fontSize: 11)), selected: _pmFbReel, onSelected: (v) { setState(() => _pmFbReel = v); _persistPublishMatrix(); }),
+                    ],
+                  ),
+              ],
+            ],
+          ),
         ),
 
         if (widget.workingCalendarDay != null) ...[
@@ -479,7 +726,7 @@ class _StepPublishViewState extends State<StepPublishView> {
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  'Genera tu vista previa para este día específico y cuando quedes conforme guarda la configuración final.',
+                  'Guarda los cambios realizados en este día o descártalos para volver.',
                   style: TextStyle(fontSize: 12, color: TrimixColors.inkSoft),
                 ),
                 const SizedBox(height: 10),
@@ -492,13 +739,13 @@ class _StepPublishViewState extends State<StepPublishView> {
                             ? null
                             : () => widget.onSaveFinalWorkingDay!(),
                         icon: const Icon(CupertinoIcons.checkmark_alt_circle_fill, size: 16),
-                        label: const Text('Guardar config. final del día', style: TextStyle(fontSize: 12.2)),
+                        label: const Text('Guardar día', style: TextStyle(fontSize: 12.2)),
                       ),
                     ),
                     const SizedBox(width: 8),
                     OutlinedButton(
                       onPressed: widget.onExitWorkingDay,
-                      child: const Text('General', style: TextStyle(fontSize: 12)),
+                      child: const Text('Descartar', style: TextStyle(fontSize: 12, color: TrimixColors.danger)),
                     ),
                   ],
                 ),

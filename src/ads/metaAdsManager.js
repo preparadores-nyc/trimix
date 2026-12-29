@@ -34,6 +34,7 @@ function sanitizeLocalAd(raw = {}) {
     : 'PAUSED';
   const objValid = AD_OBJECTIVES.some((o) => o.id === raw.objective) ? raw.objective : 'OUTCOME_TRAFFIC';
   const dailyBudgetClp = Math.max(1000, Math.min(5000000, Math.round(Number(raw.dailyBudgetClp || 5000))));
+  const durationDays = Math.max(1, Math.min(90, Math.round(Number(raw.durationDays || 7))));
   return {
     id,
     metaAdId: String(raw.metaAdId || '').trim(),
@@ -44,6 +45,7 @@ function sanitizeLocalAd(raw = {}) {
     status,
     effectiveStatus: String(raw.effectiveStatus || status).toUpperCase(),
     dailyBudgetClp,
+    durationDays,
     currency: String(raw.currency || 'CLP').toUpperCase().slice(0, 6),
     headline: String(raw.headline || '').trim().slice(0, 120),
     primaryText: String(raw.primaryText || '').trim().slice(0, 600),
@@ -67,6 +69,7 @@ function sanitizeAdsConfig(raw = {}) {
     adAccountId: String(src.adAccountId || '').trim().slice(0, 64),
     adAccountName: String(src.adAccountName || '').trim().slice(0, 120),
     currency: String(src.currency || 'CLP').trim().slice(0, 8),
+    disconnected: Boolean(src.disconnected),
     lastSyncedAt: src.lastSyncedAt || null,
     lastError: String(src.lastError || '').slice(0, 260),
     localAds: Array.isArray(src.localAds)
@@ -213,6 +216,50 @@ async function setMetaAdStatus({ userAccessToken, metaAdId, status, fetchImpl = 
   }
 }
 
+async function updateMetaAd({ userAccessToken, metaAdId = '', metaCampaignId = '', metaAdSetId = '', patch = {}, fetchImpl = fetch }) {
+  if (!userAccessToken) return { ok: false, error: 'Sin vínculo Meta Ads activo.' };
+  const targetNameId = metaAdId || metaCampaignId;
+  if (!targetNameId) return { ok: false, error: 'Campaña local sin ID en Meta.' };
+  try {
+    let anyOk = false;
+    let lastErr = '';
+    if (patch.name) {
+      const body = new URLSearchParams({
+        name: String(patch.name).trim().slice(0, 120),
+        access_token: userAccessToken
+      });
+      const r = await fetchImpl(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(targetNameId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && (d?.success || !d?.error)) anyOk = true;
+      else lastErr = d?.error?.message || `Meta Ads HTTP ${r.status}`;
+    }
+    const budgetTarget = metaAdSetId || metaCampaignId;
+    if (budgetTarget && (patch.dailyBudgetClp || patch.durationDays)) {
+      const params = { access_token: userAccessToken };
+      if (patch.dailyBudgetClp) params.daily_budget = String(Math.max(1000, Math.round(Number(patch.dailyBudgetClp))));
+      if (patch.durationDays && metaAdSetId) {
+        const endIso = new Date(Date.now() + Math.max(1, Number(patch.durationDays)) * 86400000).toISOString();
+        params.end_time = endIso;
+      }
+      const r2 = await fetchImpl(`https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(budgetTarget)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(params)
+      });
+      const d2 = await r2.json().catch(() => ({}));
+      if (r2.ok && (d2?.success || !d2?.error)) anyOk = true;
+      else if (!lastErr) lastErr = d2?.error?.message || `Meta Ads HTTP ${r2.status}`;
+    }
+    return { ok: anyOk, error: anyOk ? '' : lastErr };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+
 async function deleteMetaAd({ userAccessToken, metaAdId, fetchImpl = fetch }) {
   if (!userAccessToken || !metaAdId) return { ok: false, error: 'Sin vínculo Meta Ads activo.' };
   try {
@@ -321,6 +368,7 @@ module.exports = {
   fetchMetaAdAccounts,
   fetchMetaPageAds,
   setMetaAdStatus,
+  updateMetaAd,
   deleteMetaAd,
   createMetaCampaignSimple,
   evaluateAdsRequirements

@@ -275,22 +275,40 @@ class _StepStyleViewState extends State<StepStyleView> {
     if (_copyDraft == null) await _loadCopyDraft(resetDirty: false);
     if (_copyDraft == null || !mounted) return;
     final b = widget.activeBrand;
+    final existingMatch = _copyTemplates.where((t) => t['id'].toString() == _selectedCopyTplId).toList();
+    final selectedName = existingMatch.isNotEmpty ? (existingMatch.first['name'] ?? '').toString() : '';
     final nameCtrl = TextEditingController(
-      text: '${(b?['name'] ?? 'Mi plantilla').toString()} · $_selectedTone',
+      text: selectedName.isNotEmpty ? selectedName : '${(b?['name'] ?? 'Mi plantilla').toString()} · $_selectedTone',
     );
+    bool overwriteSelected = existingMatch.isNotEmpty;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Guardar plantilla de textos'),
-        content: TextField(
-          controller: nameCtrl,
-          autofocus: true,
-          decoration: const InputDecoration(labelText: 'Nombre de la plantilla'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx2, setDlg) => AlertDialog(
+          title: const Text('Guardar plantilla de textos'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                autofocus: true,
+                decoration: const InputDecoration(labelText: 'Nombre de la plantilla'),
+              ),
+              if (existingMatch.isNotEmpty)
+                CheckboxListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('Sobreescribir "$selectedName"', style: const TextStyle(fontSize: 13)),
+                  value: overwriteSelected,
+                  onChanged: (v) => setDlg(() => overwriteSelected = v == true),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(overwriteSelected ? 'Sobreescribir' : 'Guardar')),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Guardar')),
-        ],
       ),
     );
     if (ok != true || nameCtrl.text.trim().isEmpty) return;
@@ -299,6 +317,7 @@ class _StepStyleViewState extends State<StepStyleView> {
         name: nameCtrl.text.trim(),
         tone: _selectedTone,
         sourceBrandName: (b?['name'] ?? '').toString(),
+        overwriteId: overwriteSelected ? _selectedCopyTplId : '',
         copy: _copyDraft!,
       );
       await _loadCopyTemplates();
@@ -2067,16 +2086,113 @@ class _StepStyleViewState extends State<StepStyleView> {
 
         const Divider(height: 28, color: TrimixColors.border),
 
-        // VIDEO REEL — ESTILO PRINCIPAL + OPCIONES AVANZADAS COLAPSADAS
-        const Text(
-          'Estilo del Video Reel',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+        // VIDEO REEL — ESTILO PRINCIPAL + VIDEO PROPIO (≤ 10s) + OPCIONES AVANZADAS COLAPSADAS
+        Text(
+          widget.workingCalendarDay != null
+              ? 'Customizar Reel de ${widget.workingCalendarDay!['label'] ?? widget.workingCalendarDay!['dateKey']}'
+              : 'Estilo del Video Reel',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: TrimixColors.ink),
         ),
         const SizedBox(height: 4),
         const Text(
-          'Elige el estilo visual de tu Reel. Las paletas aleatorias y ajustes avanzados están minimizados abajo.',
+          'Elige el estilo visual de tu Reel o reemplázalo con un video propio de hasta 10 segundos (se elimina del servidor tras publicarse).',
           style: TextStyle(fontSize: 12.5, color: TrimixColors.muted),
         ),
+        const SizedBox(height: 10),
+        Builder(builder: (_) {
+          final dk = (widget.workingCalendarDay?['dateKey'] ?? '').toString();
+          final customVid = dk.isNotEmpty
+              ? widget.activeBrand?['calendarConfig']?['dayPlans']?[dk]?['customReelVideo']
+              : widget.activeBrand?['reelConfig']?['customVideo'];
+          final hasVid = customVid is Map && (customVid['fileName'] ?? '').toString().isNotEmpty;
+          return Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: hasVid ? TrimixColors.ok.withValues(alpha: 0.08) : TrimixColors.surface,
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(color: hasVid ? TrimixColors.ok.withValues(alpha: 0.4) : TrimixColors.border),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  hasVid
+                      ? 'Video propio activo: ${customVid['originalName'] ?? customVid['fileName']} (${customVid['durationSec'] ?? 10}s)'
+                      : (dk.isNotEmpty
+                          ? 'Subir video propio para el Reel de ${widget.workingCalendarDay!['label'] ?? dk} (máx. 10s)'
+                          : 'Reemplazar Reel con tu propio video (máx. 10s)'),
+                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+                ),
+                const SizedBox(height: 3),
+                const Text(
+                  'Límite 10 segundos (MP4/MOV/WebM). Al publicarse se borra de nuestros servidores para ahorrar espacio.',
+                  style: TextStyle(fontSize: 11.5, color: TrimixColors.muted),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _busy
+                            ? null
+                            : () async {
+                                final b = widget.activeBrand;
+                                if (b == null) return;
+                                final picked = await FilePicker.platform.pickFiles(
+                                  type: FileType.custom,
+                                  allowedExtensions: const ['mp4', 'mov', 'webm', 'm4v'],
+                                  withData: true,
+                                );
+                                if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                                setState(() {
+                                  _busy = true;
+                                  _msg = 'Validando duración (≤ 10s) y subiendo video...';
+                                });
+                                try {
+                                  await widget.api.uploadCustomReelVideo(
+                                    brandId: b['id'].toString(),
+                                    bytes: picked.files.first.bytes!,
+                                    fileName: picked.files.first.name,
+                                    dateKey: dk,
+                                  );
+                                  await widget.onRefresh();
+                                  if (mounted) setState(() => _msg = '✓ Video Reel personalizado (≤ 10s) cargado.');
+                                } catch (e) {
+                                  if (mounted) setState(() => _msg = e.toString());
+                                } finally {
+                                  if (mounted) setState(() => _busy = false);
+                                }
+                              },
+                        icon: const Icon(CupertinoIcons.videocam_fill, size: 15),
+                        label: const Text('Subir video (≤ 10s)', style: TextStyle(fontSize: 12.2)),
+                      ),
+                    ),
+                    if (hasVid) ...[
+                      const SizedBox(width: 8),
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () async {
+                                final b = widget.activeBrand;
+                                if (b == null) return;
+                                setState(() => _busy = true);
+                                try {
+                                  await widget.api.deleteCustomReelVideo(b['id'].toString(), dateKey: dk);
+                                  await widget.onRefresh();
+                                  if (mounted) setState(() => _msg = 'Video personalizado eliminado.');
+                                } finally {
+                                  if (mounted) setState(() => _busy = false);
+                                }
+                              },
+                        child: const Text('Quitar', style: TextStyle(color: TrimixColors.danger, fontSize: 12.2)),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          );
+        }),
         const SizedBox(height: 12),
 
         if (!_reelRotEnabled && widget.reelStyles.isNotEmpty) ...[

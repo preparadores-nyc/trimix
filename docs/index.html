@@ -69,7 +69,7 @@
           <span class="nav-label">Inicio</span>
         </button>
 
-        <div class="nav-group-label">Estudio Contenido</div>
+        <div class="nav-group-label nav-service-head">1 · Estudio de Diseño</div>
 
         <button type="button" class="nav-item step-item" data-view="paso-conectar">
           <span class="step-num" id="stepNum-conectar">1</span>
@@ -96,21 +96,23 @@
           <span class="nav-label">Generar y publicar</span>
         </button>
 
-        <div class="nav-group-label" style="margin-top:22px;">Herramientas de página</div>
+        <div class="nav-group-label nav-service-head" style="margin-top:20px;">2 · Chat Bot IA</div>
 
-        <button type="button" class="nav-item" data-view="chatbot">
+        <button type="button" class="nav-item nav-service-item" data-view="chatbot">
           <span class="nav-glyph">💬</span>
-          <span class="nav-label">Chat Bot</span>
+          <span class="nav-label">Chat Bot 24/7</span>
           <span class="nav-beta-pill">Beta</span>
         </button>
 
-        <button type="button" class="nav-item" data-view="anuncios">
+        <div class="nav-group-label nav-service-head" style="margin-top:16px;">3 · Anuncios Meta</div>
+
+        <button type="button" class="nav-item nav-service-item" data-view="anuncios">
           <span class="nav-glyph">📣</span>
-          <span class="nav-label">Anuncios</span>
+          <span class="nav-label">Gestor de Anuncios</span>
           <span class="nav-beta-pill">Beta</span>
         </button>
 
-        <div class="nav-group-label" style="margin-top:22px;">Plataforma</div>
+        <div class="nav-group-label" style="margin-top:20px;">Cuenta</div>
 
         <button type="button" class="nav-item" data-view="planes">
           <span class="nav-glyph">◆</span>
@@ -169,18 +171,18 @@
         <div id="wizardProgressFill" class="wizard-progress-fill" style="width:20%;"></div>
       </div>
 
-      <!-- INDICADOR PERMANENTE DEL DÍA / ALCANCE EN ESTUDIO DE CONTENIDO -->
-      <div id="studioWorkingScopeBanner" class="studio-scope-banner" style="display:none;">
+      <!-- INDICADOR EXCLUSIVO CUANDO SE TRABAJA UN DÍA ESPECÍFICO DEL CALENDARIO (OCULTO EN MODO GENERAL) -->
+      <div id="studioWorkingScopeBanner" class="studio-scope-banner is-specific-day" style="display:none;">
         <div class="studio-scope-left">
           <span id="studioScopeDot" class="studio-scope-dot"></span>
           <div>
-            <strong id="studioScopeTitle">Modo General · Día actual (HOY) y configuración del mes</strong>
-            <span id="studioScopeSub">Los ajustes que guardes aplican de forma general a tus publicaciones del mes.</span>
+            <strong id="studioScopeTitle">Editando día específico</strong>
+            <span id="studioScopeSub">Los cambios en Tema, Diseño, Reel y Publicar se guardarán solo en esta fecha.</span>
           </div>
         </div>
         <div class="inline-actions">
-          <button type="button" id="btnScopeSaveFinalDay" class="btn-primary btn-sm" style="display:none;">✓ Guardar configuración final del día</button>
-          <button type="button" id="btnScopeBackGeneral" class="btn-subtle btn-sm" style="display:none;">Volver a edición general (todo el mes)</button>
+          <button type="button" id="btnScopeSaveFinalDay" class="btn-primary btn-sm">✓ Guardar</button>
+          <button type="button" id="btnScopeDiscardDay" class="btn-subtle btn-sm">Descartar</button>
         </div>
       </div>
 
@@ -1119,7 +1121,8 @@
                             <option value="">Selecciona una plantilla guardada...</option>
                           </select>
                           <button type="button" id="btnApplyCopyTemplate" class="btn-subtle btn-sm">Invocar</button>
-                          <button type="button" id="btnSaveCopyTemplate" class="btn-dark btn-sm">Guardar como plantilla</button>
+                          <button type="button" id="btnSaveCopyTemplate" class="btn-dark btn-sm">Guardar nueva</button>
+                          <button type="button" id="btnOverwriteCopyTemplate" class="btn-subtle btn-sm" style="display:none;">Sobreescribir</button>
                           <button type="button" id="btnRenameCopyTemplate" class="text-btn" style="display:none;">Renombrar</button>
                           <button type="button" id="btnDeleteCopyTemplate" class="text-btn danger" style="display:none;">Eliminar</button>
                         </div>
@@ -1215,10 +1218,30 @@
             <div class="section-block reel-studio-section">
               <div class="block-header">
                 <div>
-                  <h3>Estilo del Video Reel</h3>
-                  <p class="muted-sub">Elige el estilo visual de tu Reel. Las paletas de color aleatorias, degradado/color fijo y ajustes avanzados están abajo listos para desplegar si los necesitas.</p>
+                  <h3 id="reelSectionTitle">Estilo del Video Reel</h3>
+                  <p id="reelSectionSub" class="muted-sub">Elige el estilo visual de tu Reel o reemplázalo subiendo tu propio video de hasta 10 segundos (se elimina del servidor tras publicarse).</p>
                 </div>
                 <span id="reelStyleActiveBadge" class="badge ok">Sincronizado con tus Flyers</span>
+              </div>
+
+              <!-- SUBIR VIDEO PROPIO (MÁX 10 SEGUNDOS · AUTO-LIMPIEZA TRAS PUBLICAR) -->
+              <div id="reelCustomVideoBox" class="cb-master-bar" style="margin-bottom:16px;padding:12px 14px;">
+                <div class="cb-master-left">
+                  <div>
+                    <div class="cb-master-title-row">
+                      <strong id="reelCustomVideoTitle">Reemplazar Reel con tu propio video (máx. 10 segundos)</strong>
+                      <span id="reelCustomVideoBadge" class="badge">Opcional</span>
+                    </div>
+                    <p id="reelCustomVideoStatus" class="muted-sub" style="margin:2px 0 0;">Sube un MP4/MOV/WebM de hasta 10s. Al publicarse se borra automáticamente de nuestros servidores para ahorrar espacio.</p>
+                  </div>
+                </div>
+                <div class="inline-actions">
+                  <label class="btn-subtle btn-sm" style="cursor:pointer;">
+                    📹 Subir video (≤ 10s)
+                    <input type="file" id="reelCustomVideoInput" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" style="display:none;" />
+                  </label>
+                  <button type="button" id="btnRemoveCustomReelVideo" class="text-btn danger" style="display:none;">Quitar video</button>
+                </div>
               </div>
 
               <div class="field-clean" style="margin-bottom:14px;">
@@ -1424,6 +1447,60 @@
                 <span>Canales</span>
                 <strong id="sumChannelsName">Instagram · Facebook</strong>
               </div>
+            </div>
+
+            <!-- DISTRIBUCIÓN POR RED Y FORMATOS (UNIFORME O PERSONALIZADA POR RED · GENERAL O POR DÍA) -->
+            <div id="publishMatrixCard" class="section-block" style="margin:18px 0 20px;padding:16px 18px;border:1px solid var(--hairline-strong);border-radius:14px;background:var(--surface);">
+              <div class="block-header" style="margin-bottom:10px;">
+                <div>
+                  <h3 id="publishMatrixTitle" style="font-size:15.5px;">Qué contenido publicar en cada red</h3>
+                  <p class="muted-sub" style="margin:2px 0 0;">Envía exactamente el mismo lote uniforme a tus cuentas seleccionadas, o personaliza qué piezas van a Instagram y cuáles a Facebook.</p>
+                </div>
+                <div class="inline-actions">
+                  <button type="button" class="btn-subtle btn-sm active" id="btnPmModeUniform" data-pm-mode="uniform">Uniforme (ambas redes)</button>
+                  <button type="button" class="btn-subtle btn-sm" id="btnPmModePerNet" data-pm-mode="per_network">Personalizado por red</button>
+                </div>
+              </div>
+
+              <div id="pmUniformWrap" style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;">
+                <div style="display:flex;gap:12px;align-items:center;padding-right:12px;border-right:1px solid var(--hairline);">
+                  <strong style="font-size:12.5px;color:var(--ink-soft);">Cuentas:</strong>
+                  <label class="cb-inline-check"><input type="checkbox" id="chkPmUniformIg" checked /> <span>Instagram</span></label>
+                  <label class="cb-inline-check"><input type="checkbox" id="chkPmUniformFb" checked /> <span>Facebook</span></label>
+                </div>
+                <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap;">
+                  <strong style="font-size:12.5px;color:var(--ink-soft);">Piezas:</strong>
+                  <label class="cb-inline-check"><input type="checkbox" id="chkPmUniformStories" checked /> <span id="lblPmStoriesCount">Historias (3)</span></label>
+                  <label class="cb-inline-check"><input type="checkbox" id="chkPmUniformFeed" checked /> <span>Post Cuadrado 1:1</span></label>
+                  <label class="cb-inline-check"><input type="checkbox" id="chkPmUniformReel" checked /> <span>Video Reel</span></label>
+                </div>
+              </div>
+
+              <div id="pmPerNetWrap" style="display:none;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;">
+                <div style="padding:12px;border-radius:10px;border:1px solid var(--hairline);background:var(--bg);">
+                  <label class="cb-inline-check" style="margin-bottom:8px;">
+                    <input type="checkbox" id="chkPmIgEnabled" checked />
+                    <strong>Instagram</strong>
+                  </label>
+                  <div style="display:flex;flex-direction:column;gap:6px;padding-left:20px;">
+                    <label class="cb-inline-check"><input type="checkbox" id="chkPmIgStories" checked /> <span>Historias</span></label>
+                    <label class="cb-inline-check"><input type="checkbox" id="chkPmIgFeed" checked /> <span>Post Cuadrado 1:1</span></label>
+                    <label class="cb-inline-check"><input type="checkbox" id="chkPmIgReel" checked /> <span>Video Reel</span></label>
+                  </div>
+                </div>
+                <div style="padding:12px;border-radius:10px;border:1px solid var(--hairline);background:var(--bg);">
+                  <label class="cb-inline-check" style="margin-bottom:8px;">
+                    <input type="checkbox" id="chkPmFbEnabled" checked />
+                    <strong>Facebook</strong>
+                  </label>
+                  <div style="display:flex;flex-direction:column;gap:6px;padding-left:20px;">
+                    <label class="cb-inline-check"><input type="checkbox" id="chkPmFbStories" checked /> <span>Historias</span></label>
+                    <label class="cb-inline-check"><input type="checkbox" id="chkPmFbFeed" checked /> <span>Post Cuadrado 1:1</span></label>
+                    <label class="cb-inline-check"><input type="checkbox" id="chkPmFbReel" checked /> <span>Video Reel</span></label>
+                  </div>
+                </div>
+              </div>
+              <p id="pmSaveMsg" class="feedback-line" style="margin:6px 0 0;"></p>
             </div>
 
             <div class="launch-actions">
@@ -1897,6 +1974,10 @@
                       <input id="adNewBudget" type="number" min="1000" step="500" value="5000" />
                     </div>
                     <div class="field-clean">
+                      <label for="adNewDuration">Duración (días)</label>
+                      <input id="adNewDuration" type="number" min="1" max="90" step="1" value="7" />
+                    </div>
+                    <div class="field-clean">
                       <label for="adNewStatus">Estado inicial</label>
                       <select id="adNewStatus">
                         <option value="PAUSED">Pausado (revisar antes de gastar)</option>
@@ -1941,13 +2022,57 @@
               <div class="block-header" style="margin-bottom:10px;">
                 <div>
                   <h3>Anuncios inactivos / pausados <span id="adsInactiveCountBadge" class="badge">0</span></h3>
-                  <p class="muted-sub">Puedes reactivarlos cuando quieras o eliminarlos definitivamente.</p>
+                  <p class="muted-sub">Puedes reactivarlos cuando quieras, editar su valor/nombre/duración o eliminarlos definitivamente.</p>
                 </div>
               </div>
               <div id="adsInactiveList" class="ads-list-stack"></div>
             </div>
+
+            <!-- DESCONECTAR ADMINISTRADOR DE ANUNCIOS (SOLO VISIBLE CUANDO ESTÁ CONECTADO) -->
+            <div id="adsDisconnectFooter" style="display:none;margin-top:26px;padding-top:16px;border-top:1px solid var(--hairline);justify-content:flex-end;">
+              <button type="button" id="btnAdsDisconnectMeta" class="btn-subtle btn-sm" style="color:var(--danger);border-color:rgba(220,38,38,.35);">Desconectar administrador de anuncios</button>
+            </div>
           </div>
         </section>
+
+        <!-- MODAL EDITAR ANUNCIO (NOMBRE, VALOR Y DURACIÓN) -->
+        <div id="adEditModal" class="modal-backdrop">
+          <div class="modal-sheet">
+            <div class="modal-head">
+              <h3>Editar anuncio</h3>
+              <button id="btnCloseAdEditModal" type="button" class="icon-btn">✕</button>
+            </div>
+            <input type="hidden" id="adEditId" />
+            <div class="stack-10" style="margin-top:12px;">
+              <div class="field-clean">
+                <label for="adEditName">Nombre del anuncio</label>
+                <input id="adEditName" type="text" placeholder="Nombre de campaña" />
+              </div>
+              <div class="form-row-2">
+                <div class="field-clean">
+                  <label for="adEditBudget">Valor / Presupuesto diario (CLP)</label>
+                  <input id="adEditBudget" type="number" min="1000" step="500" />
+                </div>
+                <div class="field-clean">
+                  <label for="adEditDuration">Duración (días)</label>
+                  <input id="adEditDuration" type="number" min="1" max="90" step="1" />
+                </div>
+              </div>
+              <div class="field-clean">
+                <label for="adEditHeadline">Titular</label>
+                <input id="adEditHeadline" type="text" />
+              </div>
+              <div class="field-clean">
+                <label for="adEditPrimaryText">Texto principal</label>
+                <textarea id="adEditPrimaryText" rows="3"></textarea>
+              </div>
+            </div>
+            <div class="inline-actions" style="margin-top:16px;justify-content:flex-end;">
+              <button type="button" id="btnCancelAdEdit" class="btn-subtle">Cancelar</button>
+              <button type="button" id="btnSaveAdEdit" class="btn-primary">Guardar cambios</button>
+            </div>
+          </div>
+        </div>
 
         <!-- ============================================================= -->
         <!-- SECCIÓN EXCLUSIVA DE PLANES (DISEÑADOS PARA PYMES Y CRECER)   -->
@@ -1962,8 +2087,8 @@
 
             <div class="trial-value-banner">
               <div>
-                <strong>Todo tu marketing en piloto automático desde $12.990/mes</strong>
-                <span>Incluye Estudio de Flyers y Reels, Calendario 100% editable, Chat Bot IA (Beta) con PDF y Panel de Anuncios (Beta). Cancela online cuando quieras.</span>
+                <strong>3 servicios en 1: Estudio de Diseño + Chat Bot IA 24/7 + Gestor de Anuncios</strong>
+                <span>Reemplaza pagar Metricool + Manychat + herramientas de diseño por separado (~$65.000+ CLP/mes). Empieza hoy con $0 CLP y cancela online cuando quieras.</span>
               </div>
               <div class="current-plan-strip" style="margin:0;">
                 <span>Tu plan actual:</span>
@@ -1978,13 +2103,13 @@
                     <h3>Plan Emprende</h3>
                     <span class="plan-sub-tag">7 días gratis</span>
                   </div>
-                  <div class="plan-amount">$12.990 <span>CLP / mes</span></div>
-                  <p class="plan-trial-sub">$0 hoy por 7 días · Ideal para empezar tu negocio en redes</p>
+                  <div class="plan-amount">$19.990 <span>CLP / mes</span></div>
+                  <p class="plan-trial-sub">$0 hoy por 7 días · Todo tu negocio en redes automatizado</p>
                   <ul class="plan-list">
-                    <li>1 página conectada (Instagram Profesional o Facebook)</li>
-                    <li>15 lotes/mes: Historias 9:16 + Post 1:1 + Video Reel MP4 + 41 plantillas Pro</li>
-                    <li>Calendario editable día por día + plantillas de texto y clonación al mes</li>
-                    <li>Chat Bot IA (Beta · 1 canal + PDF) y Panel de Anuncios Meta (Beta)</li>
+                    <li>Estudio de Diseño: 1 página (Instagram o Facebook), 20 lotes/mes (Historias + Post 1:1 + Reel IA o video propio 10s)</li>
+                    <li>Calendario editable día por día + 41 plantillas Pro + plantillas sobrescribibles</li>
+                    <li>Chat Bot IA 24/7 (Beta): atención conversacional con memoria y PDF en 1 canal</li>
+                    <li>Gestor de Anuncios Meta (Beta): visualiza, activa, pausa y edita tus anuncios</li>
                   </ul>
                 </div>
                 <button class="btn-dark btn-choose-plan" data-plan="starter" style="width:100%;justify-content:center;">Probar 7 días gratis ($0 hoy)</button>
@@ -1996,13 +2121,13 @@
                     <h3 class="accent-text">Plan Negocio Pro</h3>
                     <span class="plan-sub-tag pink">Más popular · 10 días gratis</span>
                   </div>
-                  <div class="plan-amount">$24.990 <span>CLP / mes</span></div>
-                  <p class="plan-trial-sub">$0 hoy por 10 días · Todo incluido para vender todos los días</p>
+                  <div class="plan-amount">$39.990 <span>CLP / mes</span></div>
+                  <p class="plan-trial-sub">$0 hoy por 10 días · Los 3 servicios al máximo para vender a diario</p>
                   <ul class="plan-list">
-                    <li>Hasta 2 páginas en simultáneo (Instagram + Facebook) con publicación diaria automática</li>
-                    <li>30 lotes/mes: 1 a 20 productos/día en Historias + Post 1:1 + Reels MP4 (13 estilos + 3D)</li>
-                    <li>Calendario mensual editable día por día + replicar filosofía de escritura al mes con IA</li>
-                    <li>Chat Bot IA (Beta · Facebook, Instagram, WhatsApp + comentarios) y Anuncios Meta (Beta)</li>
+                    <li>Hasta 3 páginas en simultáneo (Instagram + Facebook) con publicación diaria automática y distribución por red</li>
+                    <li>45 lotes/mes: hasta 20 productos/día en Historias + Post 1:1 + Reels MP4 (13 estilos + 3D) o video propio 10s</li>
+                    <li>Chat Bot IA 24/7 (Beta): multicanal con memoria (FB, IG, WhatsApp + comentarios + PDFs por página)</li>
+                    <li>Gestor completo de Anuncios Meta (Beta · crear, editar valor/duración, pausar/eliminar) + replicación IA del mes</li>
                   </ul>
                 </div>
                 <button class="btn-primary btn-choose-plan" data-plan="pro" style="width:100%;justify-content:center;">Empezar 10 días gratis ($0 hoy)</button>
@@ -2012,15 +2137,15 @@
                 <div>
                   <div class="plan-head-line">
                     <h3>Plan Agencia / Multi-Marca</h3>
-                    <span class="plan-sub-tag">Hasta 8 páginas · 10 días gratis</span>
+                    <span class="plan-sub-tag">Hasta 10 páginas · 10 días gratis</span>
                   </div>
-                  <div class="plan-amount">$49.990 <span>CLP / mes</span></div>
-                  <p class="plan-trial-sub">$0 hoy por 10 días · Para negocios con varias marcas o clientes</p>
+                  <div class="plan-amount">$79.990 <span>CLP / mes</span></div>
+                  <p class="plan-trial-sub">$0 hoy por 10 días · Para equipos y negocios con múltiples marcas</p>
                   <ul class="plan-list">
-                    <li>Hasta 8 páginas organizadas por portafolio con configuración 100% aislada</li>
-                    <li>Lotes diarios ilimitados (Historias + Post 1:1 + Video Reels MP4 + Mis Plantillas 1-a-1)</li>
-                    <li>Chat Bot IA (Beta) independiente con PDF propio por página (FB, IG, WhatsApp + comentarios)</li>
-                    <li>Gestor de Anuncios Meta (Beta) por página + programación prioritaria</li>
+                    <li>Hasta 10 páginas organizadas por portafolio con aislamiento total de PDFs, logos y configuración</li>
+                    <li>Lotes diarios ilimitados: Historias + Post 1:1 + Reels MP4 + Mis Plantillas 1-a-1</li>
+                    <li>Chat Bot IA 24/7 (Beta) independiente con memoria y PDF propio por marca (FB, IG, WhatsApp + comentarios)</li>
+                    <li>Gestor completo de Anuncios Meta (Beta) por marca + plantillas compartidas sobrescribibles y prioridad</li>
                   </ul>
                 </div>
                 <button class="btn-dark btn-choose-plan" data-plan="agency" style="width:100%;justify-content:center;">Probar 10 días gratis ($0 hoy)</button>

@@ -1101,6 +1101,49 @@ class _TrimixPresetTemplateCardState extends State<TrimixPresetTemplateCard> {
     }
   }
 
+  Future<void> _overwriteSelected() async {
+    final b = widget.activeBrand;
+    if (b == null || _selectedId.isEmpty) return;
+    final found = _presets.where((p) => p['id'].toString() == _selectedId).toList();
+    if (found.isEmpty) return;
+    final existingName = (found.first['name'] ?? 'Plantilla').toString();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sobreescribir plantilla'),
+        content: Text('¿Sobreescribir "$existingName" con la configuración actual de esta página?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Sobreescribir')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() {
+      _busy = true;
+      _status = 'Sobreescribiendo "$existingName"...';
+    });
+    try {
+      if (widget.onBeforeSave != null) {
+        await widget.onBeforeSave!();
+      }
+      await widget.api.savePresetTemplate(
+        section: widget.section,
+        name: existingName,
+        overwriteId: _selectedId,
+        brandId: b['id'].toString(),
+        sourceBrandName: (b['name'] ?? '').toString(),
+        copy: widget.copyProvider?.call(),
+      );
+      await _loadPresets();
+      if (mounted) setState(() => _status = '✓ Plantilla "$existingName" sobreescrita.');
+    } catch (e) {
+      if (mounted) setState(() => _status = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _deleteSelected() async {
     if (_selectedId.isEmpty) return;
     setState(() => _busy = true);
@@ -1162,6 +1205,11 @@ class _TrimixPresetTemplateCardState extends State<TrimixPresetTemplateCard> {
               onPressed: (_busy || _selectedId.isEmpty) ? null : _applySelected,
               child: const Text('Aplicar', style: TextStyle(fontSize: 12.5)),
             ),
+            if (_selectedId.isNotEmpty)
+              OutlinedButton(
+                onPressed: _busy ? null : _overwriteSelected,
+                child: const Text('Sobreescribir', style: TextStyle(fontSize: 12.5)),
+              ),
             FilledButton(
               style: FilledButton.styleFrom(
                 backgroundColor: widget.prominent ? TrimixColors.pink : TrimixColors.ink,

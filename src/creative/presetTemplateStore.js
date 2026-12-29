@@ -181,13 +181,37 @@ function getPresetTemplateById(presetId, ownerId = 'guest') {
   return readStore().presets.find((p) => p.id === presetId && p.ownerId === cleanOwner) || null;
 }
 
-function savePresetTemplate({ ownerId = 'guest', section = 'full_page', name = '', sourceBrandName = '', config = {} }) {
+function savePresetTemplate({ ownerId = 'guest', section = 'full_page', name = '', sourceBrandName = '', config = {}, overwriteId = '' }) {
   const cleanOwner = String(ownerId || 'guest').trim();
   const cleanSec = VALID_SECTION_IDS.has(String(section || '').trim()) ? String(section).trim() : 'full_page';
   const secMeta = PRESET_SECTIONS.find((s) => s.id === cleanSec);
   const cleanName = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 72) || `${secMeta?.label || 'Plantilla'} ${new Date().toLocaleDateString('es-CL')}`;
   const db = readStore();
   const now = new Date().toISOString();
+
+  // Sobreescribir plantilla existente por ID o por nombre exacto en la misma sección
+  const targetId = String(overwriteId || '').trim();
+  let existingIdx = -1;
+  if (targetId) {
+    existingIdx = db.presets.findIndex((p) => p.id === targetId && p.ownerId === cleanOwner);
+  }
+  if (existingIdx < 0 && cleanName) {
+    existingIdx = db.presets.findIndex(
+      (p) => p.ownerId === cleanOwner && p.section === cleanSec && String(p.name || '').trim().toLowerCase() === cleanName.toLowerCase()
+    );
+  }
+  if (existingIdx >= 0) {
+    db.presets[existingIdx] = {
+      ...db.presets[existingIdx],
+      name: cleanName || db.presets[existingIdx].name,
+      sourceBrandName: String(sourceBrandName || db.presets[existingIdx].sourceBrandName || '').trim().slice(0, 64),
+      config: JSON.parse(JSON.stringify(config || {})),
+      updatedAt: now
+    };
+    writeStore(db);
+    return db.presets[existingIdx];
+  }
+
   const entry = {
     id: `pst_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
     ownerId: cleanOwner,

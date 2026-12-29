@@ -124,7 +124,8 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
   List<String> _selectedChannels = ['instagram', 'facebook'];
   Map<String, dynamic>? _sharedCopyDraft;
   bool _sharedCopyDirty = false;
-  Map<String, dynamic>? _workingCalendarDay; // null = Modo General (HOY / todo el mes); sino {dayOffset, dateKey, label}
+  Map<String, dynamic>? _workingCalendarDay; // null = general (sin barra); sino {dayOffset, dateKey, label}
+  Map<String, dynamic>? _workingDayPreSnapshot;
 
   List<Map<String, dynamic>> _templates = [];
   List<Map<String, dynamic>> _templateCategories = [];
@@ -303,7 +304,18 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
   }
 
   void _enterWorkingCalendarDay(Map<String, dynamic> dayCtx) {
+    final b = _activeBrand;
+    final dk = (dayCtx['dateKey'] ?? '').toString();
+    final existingPlans = (b?['calendarConfig']?['dayPlans'] as Map<String, dynamic>?) ?? {};
+    final prevPlan = existingPlans[dk] is Map ? Map<String, dynamic>.from(existingPlans[dk] as Map) : null;
     setState(() {
+      _workingDayPreSnapshot = {
+        'brandId': _activeBrandId,
+        'dateKey': dk,
+        'dayOffset': (dayCtx['dayOffset'] is num) ? (dayCtx['dayOffset'] as num).round() : 0,
+        'hadPrevPlan': prevPlan != null,
+        'prevDayPlan': prevPlan,
+      };
       _workingCalendarDay = Map<String, dynamic>.from(dayCtx);
     });
   }
@@ -311,7 +323,38 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
   void _exitWorkingCalendarDay() {
     setState(() {
       _workingCalendarDay = null;
+      _workingDayPreSnapshot = null;
     });
+  }
+
+  Future<void> _discardWorkingCalendarDay() async {
+    final snap = _workingDayPreSnapshot;
+    final dk = (_workingCalendarDay?['dateKey'] ?? '').toString();
+    if (snap != null && dk.isNotEmpty && _activeBrandId == snap['brandId']) {
+      try {
+        if (snap['hadPrevPlan'] == true && snap['prevDayPlan'] is Map) {
+          await _api.saveCalendarDayPlan(
+            _activeBrandId,
+            dateKey: dk,
+            dayOffset: (snap['dayOffset'] as int?) ?? 0,
+            dayPlan: Map<String, dynamic>.from(snap['prevDayPlan'] as Map),
+          );
+        } else {
+          await _api.deleteCalendarDayPlan(_activeBrandId, dk);
+        }
+        await _refreshAll();
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() {
+      _workingCalendarDay = null;
+      _workingDayPreSnapshot = null;
+      _sharedCopyDraft = null;
+      _sharedCopyDirty = false;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Cambios del día descartados.')),
+    );
   }
 
   Future<void> _saveFinalWorkingCalendarDay() async {
@@ -361,30 +404,22 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
   }
 
   Widget _buildWorkingScopeBanner() {
-    if (_tabIndex < 2 || _tabIndex > 4) return const SizedBox.shrink();
     final day = _workingCalendarDay;
-    final isSpecific = day != null;
-    final label = isSpecific ? (day['label'] ?? day['dateKey'] ?? 'Fecha específica').toString() : '';
+    // NO mostrar barra ni mensaje "Modo general" cuando se trabaja en general: solo al editar un día específico
+    if (day == null || _tabIndex < 2 || _tabIndex > 4) return const SizedBox.shrink();
+    final label = (day['label'] ?? day['dateKey'] ?? 'Fecha específica').toString();
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
-        color: isSpecific
-            ? TrimixColors.pink.withValues(alpha: 0.11)
-            : TrimixColors.surface,
+        color: TrimixColors.pink.withValues(alpha: 0.11),
         border: Border(
-          bottom: BorderSide(
-            color: isSpecific ? TrimixColors.pink.withValues(alpha: 0.45) : TrimixColors.border,
-          ),
+          bottom: BorderSide(color: TrimixColors.pink.withValues(alpha: 0.45)),
         ),
       ),
       child: Row(
         children: [
-          Icon(
-            isSpecific ? CupertinoIcons.calendar_today : CupertinoIcons.globe,
-            size: 16,
-            color: isSpecific ? TrimixColors.pinkDeep : TrimixColors.muted,
-          ),
+          const Icon(CupertinoIcons.calendar_today, size: 16, color: TrimixColors.pinkDeep),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -392,51 +427,41 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  isSpecific
-                      ? 'Editando fecha específica: $label'
-                      : 'Modo General · Día actual (HOY) / todo el mes',
+                  'Editando: $label',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.2,
-                    fontWeight: FontWeight.w700,
-                    color: isSpecific ? TrimixColors.pinkDeep : TrimixColors.ink,
-                  ),
+                  style: const TextStyle(fontSize: 12.4, fontWeight: FontWeight.w700, color: TrimixColors.pinkDeep),
                 ),
-                Text(
-                  isSpecific
-                      ? 'Todo cambio en Tema, Diseño y Publicar aplica solo a este día.'
-                      : 'Tus ajustes se aplican de forma general a las publicaciones del mes.',
+                const Text(
+                  'Los cambios se guardarán solo en este día del calendario.',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 10.8, color: TrimixColors.muted),
+                  style: TextStyle(fontSize: 10.8, color: TrimixColors.muted),
                 ),
               ],
             ),
           ),
-          if (isSpecific) ...[
-            const SizedBox(width: 6),
-            TextButton(
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                foregroundColor: TrimixColors.ok,
-              ),
-              onPressed: _saveFinalWorkingCalendarDay,
-              child: const Text('Guardar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          const SizedBox(width: 6),
+          TextButton(
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              foregroundColor: TrimixColors.ok,
             ),
-            TextButton(
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                foregroundColor: TrimixColors.muted,
-              ),
-              onPressed: _exitWorkingCalendarDay,
-              child: const Text('General', style: TextStyle(fontSize: 11.5)),
+            onPressed: _saveFinalWorkingCalendarDay,
+            child: const Text('Guardar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              foregroundColor: TrimixColors.danger,
             ),
-          ],
+            onPressed: _discardWorkingCalendarDay,
+            child: const Text('Descartar', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+          ),
         ],
       ),
     );
@@ -603,8 +628,8 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                     const Padding(
                       padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
                       child: Text(
-                        'ESTUDIO CONTENIDO',
-                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 1.0, color: TrimixColors.muted),
+                        '1 · ESTUDIO DE DISEÑO',
+                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 1.0, color: TrimixColors.pinkDeep),
                       ),
                     ),
                     _drawerStepTile(0, '1', 'Conectar redes', hasOAuth),
@@ -616,15 +641,15 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                     const Padding(
                       padding: EdgeInsets.fromLTRB(16, 2, 16, 4),
                       child: Text(
-                        'HERRAMIENTAS DE PÁGINA',
-                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 1.0, color: TrimixColors.muted),
+                        '2 · CHAT BOT IA',
+                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 1.0, color: TrimixColors.pinkDeep),
                       ),
                     ),
                     ListTile(
                       leading: const Icon(CupertinoIcons.chat_bubble_2_fill, color: TrimixColors.pink),
                       title: Row(
                         children: [
-                          const Text('Chat Bot', style: TextStyle(fontWeight: FontWeight.w600)),
+                          const Text('Chat Bot 24/7', style: TextStyle(fontWeight: FontWeight.w700)),
                           const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
@@ -647,11 +672,19 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                         setState(() => _tabIndex = 6);
                       },
                     ),
+                    const Divider(height: 16, color: TrimixColors.border),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(16, 2, 16, 4),
+                      child: Text(
+                        '3 · ANUNCIOS META',
+                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, letterSpacing: 1.0, color: TrimixColors.violet),
+                      ),
+                    ),
                     ListTile(
                       leading: const Icon(CupertinoIcons.speaker_2_fill, color: TrimixColors.violet),
                       title: Row(
                         children: [
-                          const Text('Anuncios', style: TextStyle(fontWeight: FontWeight.w600)),
+                          const Text('Gestor de Anuncios', style: TextStyle(fontWeight: FontWeight.w700)),
                           const SizedBox(width: 8),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
@@ -666,7 +699,7 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                           ),
                         ],
                       ),
-                      subtitle: const Text('Anuncios activos, pausados y nuevos', style: TextStyle(fontSize: 11.5)),
+                      subtitle: const Text('Campañas activas, edición, pausa y creación', style: TextStyle(fontSize: 11.5)),
                       selected: _tabIndex == 7,
                       selectedTileColor: TrimixColors.pink.withValues(alpha: 0.08),
                       onTap: () {
@@ -795,7 +828,7 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                             sharedCopyDirty: _sharedCopyDirty,
                             workingCalendarDay: _workingCalendarDay,
                             onSaveFinalWorkingDay: _saveFinalWorkingCalendarDay,
-                            onExitWorkingDay: _exitWorkingCalendarDay,
+                            onExitWorkingDay: _discardWorkingCalendarDay,
                             onCopyDraftChanged: (draft, dirty) => setState(() {
                               _sharedCopyDraft = draft;
                               _sharedCopyDirty = dirty;

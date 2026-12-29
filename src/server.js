@@ -69,11 +69,14 @@ const {
   fetchMetaAdAccounts,
   fetchMetaPageAds,
   setMetaAdStatus,
+  updateMetaAd,
   deleteMetaAd,
   createMetaCampaignSimple,
   evaluateAdsRequirements
 } = require('./ads/metaAdsManager');
 const {
+  sanitizePublishMatrix,
+  sanitizeCustomReelVideo,
   sanitizeDayPlan,
   applyDayPlanToDraft,
   replicateDayPhilosophyToMonth
@@ -96,12 +99,14 @@ const {
 const { parseBusinessPdfFile, reanalyzeSavedPdfDoc } = require('./analyzer/pdfCatalogParser');
 const { getAiAnalyzerStatus } = require('./analyzer/aiBusinessAnalyzer');
 const {
+  CUSTOM_REELS_DISK_DIR,
   buildBatchCopyDraft,
   renderBrandKitAsset,
   buildTemplateInfoPreviewHtml,
   renderTemplateThumbnailJpeg,
   resolveLogoDataUri,
-  detectChromiumExecutable
+  detectChromiumExecutable,
+  detectFfmpegPath
 } = require('./creative/trimixRenderer');
 const { getAiEngineStatus } = require('./creative/nanoBananaEngine');
 const {
@@ -181,6 +186,7 @@ fs.mkdirSync(LOGOS_DIR, { recursive: true });
 fs.mkdirSync(AVATARS_DIR, { recursive: true });
 fs.mkdirSync(PRODUCT_IMAGES_DIR, { recursive: true });
 fs.mkdirSync(BRAND_PDFS_DIR, { recursive: true });
+fs.mkdirSync(CUSTOM_REELS_DISK_DIR, { recursive: true });
 
 const MP_ACCESS_TOKEN = String(process.env.MP_ACCESS_TOKEN || '').trim();
 const MP_WEBHOOK_SECRET = String(process.env.MP_WEBHOOK_SECRET || '').trim();
@@ -200,7 +206,7 @@ function readMobileAppVersion() {
       if (m) return m[1].trim();
     }
   } catch {}
-  return '3.18.0';
+  return '3.19.0';
 }
 const MOBILE_APP_VERSION = readMobileAppVersion();
 
@@ -241,6 +247,47 @@ function requireUser(req, res, next) {
   }
   req.actor = actor;
   next();
+}
+
+const uploadReelVideo = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, CUSTOM_REELS_DISK_DIR),
+    filename: (req, file, cb) => {
+      const extRaw = path.extname(file.originalname || '.mp4').toLowerCase();
+      const ext = ['.mp4', '.mov', '.webm', '.m4v'].includes(extRaw) ? extRaw : '.mp4';
+      const safeId = String(req.params.brandId || 'reel').replace(/[^a-z0-9_-]/gi, '_');
+      cb(null, `${safeId}-reel-${Date.now()}${ext}`);
+    }
+  }),
+  limits: { fileSize: 30 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const ok = /^video\//i.test(file.mimetype || '') || ['.mp4', '.mov', '.webm', '.m4v'].includes(ext);
+    cb(ok ? null : new Error('Solo se permiten archivos de video MP4, MOV o WebM (máximo 10 segundos).'), ok);
+  }
+});
+
+function probeVideoDurationSec(filePath) {
+  return new Promise((resolve) => {
+    const { execFile } = require('node:child_process');
+    const ffBin = detectFfmpegPath();
+    const probeBin = ffBin.replace(/ffmpeg(\.exe)?$/i, 'ffprobe$1');
+    execFile(probeBin, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', filePath], { timeout: 12000 }, (err, stdout) => {
+      if (!err && stdout) {
+        const val = parseFloat(String(stdout).trim());
+        if (Number.isFinite(val) && val > 0) return resolve(val);
+      }
+      // Fallback: leer duración con ffmpeg -i
+      execFile(ffBin, ['-i', filePath], { timeout: 12000 }, (_e2, _so, stderr) => {
+        const m = String(stderr || '').match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+        if (m) {
+          const secs = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+          if (Number.isFinite(secs) && secs > 0) return resolve(secs);
+        }
+        resolve(null);
+      });
+    });
+  });
 }
 
 const uploadLogo = multer({
@@ -2947,8 +2994,26 @@ app.get('/api/copy-templates', (req, res) => {
 app.post('/api/copy-templates', (req, res) => {
   try {
     const actor = resolveActor(req);
-    const { id, name, tone, sourceBrandName, copy } = req.body || {};
-    const saved = saveCopyTemplate(actor.ownerId, { id, name, tone, sourceBrandName, copy });
+    const { id, overwriteId, name, tone, sourceBrandName, copy } = req.body || {};
+    const saved = saveCopyTemplate(actor.ownerId, { id, overwriteId, name, tone, sourceBrandName, copy });
+    res.json({ ok: true, template: saved, templates: listCopyTemplates(actor.ownerId) });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.put('/api/copy-templates/:templateId', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const { name, tone, sourceBrandName, copy } = req.body || {};
+    const saved = saveCopyTemplate(actor.ownerId, {
+      id: req.params.templateId,
+      overwriteId: req.params.templateId,
+      name,
+      tone,
+      sourceBrandName,
+      copy
+    });
     res.json({ ok: true, template: saved, templates: listCopyTemplates(actor.ownerId) });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
@@ -2987,7 +3052,7 @@ app.get('/api/preset-templates', (req, res) => {
 app.post('/api/preset-templates', (req, res) => {
   try {
     const actor = resolveActor(req);
-    const { section = 'full_page', name = '', brandId = '', sourceBrandName = '', config = null, copy = null } = req.body || {};
+    const { section = 'full_page', name = '', overwriteId = '', brandId = '', sourceBrandName = '', config = null, copy = null } = req.body || {};
     let snapshot = (config && typeof config === 'object') ? config : null;
     let srcName = String(sourceBrandName || '').trim();
     if (!snapshot && brandId) {
@@ -3000,6 +3065,7 @@ app.post('/api/preset-templates', (req, res) => {
       ownerId: actor.ownerId,
       section,
       name,
+      overwriteId,
       sourceBrandName: srcName,
       config: snapshot || {}
     });
@@ -3007,6 +3073,38 @@ app.post('/api/preset-templates', (req, res) => {
       ok: true,
       preset: saved,
       presets: listPresetTemplates(actor.ownerId, section)
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.put('/api/preset-templates/:presetId', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const existing = getPresetTemplateById(req.params.presetId, actor.ownerId);
+    if (!existing) return res.status(404).json({ ok: false, error: 'Plantilla no encontrada.' });
+    const { name = existing.name, brandId = '', sourceBrandName = '', config = null, copy = null } = req.body || {};
+    let snapshot = (config && typeof config === 'object') ? config : null;
+    let srcName = String(sourceBrandName || existing.sourceBrandName || '').trim();
+    if (!snapshot && brandId) {
+      const b = getBrand(String(brandId), actor.ownerId);
+      if (!b) return res.status(404).json({ ok: false, error: 'Página no encontrada en tu cuenta.' });
+      snapshot = extractSectionSnapshotFromBrand(b, existing.section, copy);
+      if (!srcName) srcName = b.name || '';
+    }
+    const saved = savePresetTemplate({
+      ownerId: actor.ownerId,
+      section: existing.section,
+      name: name || existing.name,
+      overwriteId: existing.id,
+      sourceBrandName: srcName,
+      config: snapshot || existing.config || {}
+    });
+    return res.json({
+      ok: true,
+      preset: saved,
+      presets: listPresetTemplates(actor.ownerId, existing.section)
     });
   } catch (err) {
     return res.status(400).json({ ok: false, error: err.message });
@@ -3056,6 +3154,104 @@ app.post('/api/preset-templates/:presetId/apply', (req, res) => {
   }
 });
 
+// Subir o eliminar video propio para Reel (límite estricto 10 segundos; se auto-elimina del servidor tras publicarse)
+app.post('/api/brands/:brandId/reel-video', uploadReelVideo.single('video'), async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) {
+      if (req.file?.path && fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
+      return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    }
+    if (!req.file) return res.status(400).json({ ok: false, error: 'Selecciona un video MP4, MOV o WebM (máximo 10 segundos).' });
+
+    const clientDur = Number(req.body?.durationSec || 0);
+    const probedDur = await probeVideoDurationSec(req.file.path);
+    const effectiveDur = probedDur || (clientDur > 0 ? clientDur : 8);
+    if (effectiveDur > 10.5) {
+      try { fs.unlinkSync(req.file.path); } catch {}
+      return res.status(400).json({
+        ok: false,
+        error: `Tu video dura ${effectiveDur.toFixed(1)} segundos. El límite máximo permitido para Reels personalizados es de 10 segundos.`
+      });
+    }
+
+    const dateKey = String(req.body?.dateKey || '').trim();
+    const meta = sanitizeCustomReelVideo({
+      fileName: path.basename(req.file.filename),
+      originalName: req.file.originalname || req.file.filename,
+      durationSec: Math.min(10, Math.round(effectiveDur * 10) / 10),
+      sizeBytes: req.file.size || 0,
+      uploadedAt: new Date().toISOString()
+    });
+
+    if (dateKey) {
+      const prevPlans = brand.calendarConfig?.dayPlans || {};
+      const prevVid = prevPlans[dateKey]?.customReelVideo?.fileName;
+      if (prevVid && prevVid !== meta.fileName) {
+        const oldPath = path.join(CUSTOM_REELS_DISK_DIR, path.basename(prevVid));
+        if (fs.existsSync(oldPath)) try { fs.unlinkSync(oldPath); } catch {}
+      }
+      const nextPlan = sanitizeDayPlan({ ...(prevPlans[dateKey] || {}), customReelVideo: meta });
+      const updated = upsertBrand({
+        id: brand.id,
+        calendarConfig: {
+          ...(brand.calendarConfig || {}),
+          dayPlans: { ...prevPlans, [dateKey]: nextPlan }
+        }
+      }, actor.ownerId);
+      return res.json({ ok: true, dateKey, customReelVideo: meta, brand: sanitizeBrandForClient(updated, !actor.isGuest) });
+    }
+
+    const prevBrandVid = brand.reelConfig?.customVideo?.fileName;
+    if (prevBrandVid && prevBrandVid !== meta.fileName) {
+      const oldPath = path.join(CUSTOM_REELS_DISK_DIR, path.basename(prevBrandVid));
+      if (fs.existsSync(oldPath)) try { fs.unlinkSync(oldPath); } catch {}
+    }
+    const updated = upsertBrand({
+      id: brand.id,
+      reelConfig: { ...(brand.reelConfig || {}), customVideo: meta }
+    }, actor.ownerId);
+    return res.json({ ok: true, dateKey: '', customReelVideo: meta, brand: sanitizeBrandForClient(updated, !actor.isGuest) });
+  } catch (err) {
+    if (req.file?.path && fs.existsSync(req.file.path)) try { fs.unlinkSync(req.file.path); } catch {}
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete('/api/brands/:brandId/reel-video', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    const dateKey = String(req.query?.dateKey || req.body?.dateKey || '').trim();
+    if (dateKey && brand.calendarConfig?.dayPlans?.[dateKey]) {
+      const prevVid = brand.calendarConfig.dayPlans[dateKey]?.customReelVideo?.fileName;
+      if (prevVid) {
+        const p = path.join(CUSTOM_REELS_DISK_DIR, path.basename(prevVid));
+        if (fs.existsSync(p)) try { fs.unlinkSync(p); } catch {}
+      }
+      const nextPlans = { ...(brand.calendarConfig.dayPlans || {}) };
+      const clone = { ...nextPlans[dateKey] };
+      delete clone.customReelVideo;
+      nextPlans[dateKey] = clone;
+      const updated = upsertBrand({ id: brand.id, calendarConfig: { ...brand.calendarConfig, dayPlans: nextPlans } }, actor.ownerId);
+      return res.json({ ok: true, brand: sanitizeBrandForClient(updated, !actor.isGuest) });
+    }
+    const prevVid = brand.reelConfig?.customVideo?.fileName;
+    if (prevVid) {
+      const p = path.join(CUSTOM_REELS_DISK_DIR, path.basename(prevVid));
+      if (fs.existsSync(p)) try { fs.unlinkSync(p); } catch {}
+    }
+    const rc = { ...(brand.reelConfig || {}) };
+    delete rc.customVideo;
+    const updated = upsertBrand({ id: brand.id, reelConfig: rc }, actor.ownerId);
+    return res.json({ ok: true, brand: sanitizeBrandForClient(updated, !actor.isGuest) });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
 app.post('/api/jobs/run', (req, res) => {
   try {
     const actor = resolveActor(req);
@@ -3064,6 +3260,7 @@ app.post('/api/jobs/run', (req, res) => {
       brandId = defaultBrand,
       mode = 'preview',
       targets = ['instagram', 'facebook'],
+      publishMatrix = null,
       dayOffset = 0,
       productIndex = null,
       customTopic = '',
@@ -3080,6 +3277,7 @@ app.post('/api/jobs/run', (req, res) => {
       ownerId: actor.ownerId,
       mode,
       targets,
+      publishMatrix: publishMatrix ? sanitizePublishMatrix(publishMatrix) : null,
       dayOffset,
       productIndex,
       ...(hasCustomTopicField ? { customTopic: String(customTopic || '').trim() } : {}),
@@ -3682,7 +3880,8 @@ app.get('/api/brands/:brandId/ads', async (req, res) => {
     let adAccounts = [];
     let metaAds = [];
     let metaError = '';
-    if (userToken) {
+    const isDisconnected = Boolean(adsCfg.disconnected);
+    if (userToken && !isDisconnected) {
       const accRes = await fetchMetaAdAccounts({ userAccessToken: userToken });
       adAccounts = accRes.accounts || [];
       if (!accRes.ok) metaError = accRes.error || '';
@@ -3701,11 +3900,12 @@ app.get('/api/brands/:brandId/ads', async (req, res) => {
     ];
     const activeAds = combined.filter((a) => a.status === 'ACTIVE');
     const inactiveAds = combined.filter((a) => a.status !== 'ACTIVE');
+    const adsConnected = Boolean(userToken && !isDisconnected && !metaError && (adAccounts.length > 0 || adsCfg.adAccountId));
     const requirements = evaluateAdsRequirements({
       brand,
       creds,
       adAccounts,
-      metaConnected: Boolean(userToken),
+      metaConnected: Boolean(userToken && !isDisconnected),
       hasAccessError: Boolean(metaError)
     });
 
@@ -3718,7 +3918,8 @@ app.get('/api/brands/:brandId/ads', async (req, res) => {
       objectives: AD_OBJECTIVES,
       adsConfig: adsCfg,
       adAccounts,
-      metaConnected: Boolean(userToken),
+      metaConnected: Boolean(userToken && !isDisconnected),
+      adsConnected,
       requirements,
       ads: combined,
       activeAds,
@@ -3737,12 +3938,32 @@ app.put('/api/brands/:brandId/ads/config', (req, res) => {
     const prev = sanitizeAdsConfig(brand.adsConfig);
     const next = sanitizeAdsConfig({
       ...prev,
+      disconnected: false,
       adAccountId: req.body?.adAccountId !== undefined ? req.body.adAccountId : prev.adAccountId,
       adAccountName: req.body?.adAccountName !== undefined ? req.body.adAccountName : prev.adAccountName,
       currency: req.body?.currency !== undefined ? req.body.currency : prev.currency
     });
     const updated = upsertBrand({ id: brand.id, adsConfig: next }, actor.ownerId);
     return res.json({ ok: true, adsConfig: sanitizeAdsConfig(updated.adsConfig) });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/brands/:brandId/ads/disconnect', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    const prev = sanitizeAdsConfig(brand.adsConfig);
+    const next = sanitizeAdsConfig({
+      ...prev,
+      adAccountId: '',
+      adAccountName: '',
+      disconnected: true
+    });
+    const updated = upsertBrand({ id: brand.id, adsConfig: next }, actor.ownerId);
+    return res.json({ ok: true, adsConnected: false, adsConfig: sanitizeAdsConfig(updated.adsConfig) });
   } catch (err) {
     return res.status(400).json({ ok: false, error: err.message });
   }
@@ -3797,6 +4018,69 @@ app.post('/api/brands/:brandId/ads', async (req, res) => {
       syncedToMeta: Boolean(metaResult.ok),
       metaNote: metaResult.error || '',
       adsConfig: sanitizeAdsConfig(updated.adsConfig)
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.patch('/api/brands/:brandId/ads/:adId', async (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+
+    const adId = String(req.params.adId || '').trim();
+    const body = req.body || {};
+    const adsCfg = sanitizeAdsConfig(brand.adsConfig);
+    const dec = getDecryptedBrandCredentials(brand.id);
+    const userToken = dec?.oauth?.facebook?.userAccessToken || '';
+
+    const existingLocal = (adsCfg.localAds || []).find((a) => a.id === adId || a.metaAdId === adId);
+    const patch = {
+      ...(body.name !== undefined ? { name: String(body.name || '').trim().slice(0, 120) } : {}),
+      ...(body.dailyBudgetClp !== undefined ? { dailyBudgetClp: Math.max(1000, Math.min(5000000, Math.round(Number(body.dailyBudgetClp || 5000)))) } : {}),
+      ...(body.durationDays !== undefined ? { durationDays: Math.max(1, Math.min(90, Math.round(Number(body.durationDays || 7)))) } : {}),
+      ...(body.headline !== undefined ? { headline: String(body.headline || '').trim().slice(0, 120) } : {}),
+      ...(body.primaryText !== undefined ? { primaryText: String(body.primaryText || '').trim().slice(0, 600) } : {}),
+      ...(body.destinationUrl !== undefined ? { destinationUrl: String(body.destinationUrl || '').trim().slice(0, 300) } : {})
+    };
+
+    const metaAdId = existingLocal?.metaAdId || (adId.startsWith('ad_') ? '' : adId);
+    let metaSync = { ok: false, error: '' };
+    if (userToken && metaAdId) {
+      metaSync = await updateMetaAd({
+        userAccessToken: userToken,
+        metaAdId,
+        metaCampaignId: existingLocal?.metaCampaignId || '',
+        metaAdSetId: existingLocal?.metaAdSetId || '',
+        patch
+      });
+    }
+
+    let updatedAd = null;
+    const nextLocal = (adsCfg.localAds || []).map((a) => {
+      if (a.id === adId || a.metaAdId === adId) {
+        updatedAd = sanitizeLocalAd({ ...a, ...patch, updatedAt: new Date().toISOString() });
+        return updatedAd;
+      }
+      return a;
+    });
+    if (!updatedAd) {
+      updatedAd = sanitizeLocalAd({ id: adId, metaAdId, ...patch, source: metaAdId ? 'meta' : 'local', updatedAt: new Date().toISOString() });
+      nextLocal.unshift(updatedAd);
+    }
+
+    upsertBrand({
+      id: brand.id,
+      adsConfig: { ...adsCfg, localAds: nextLocal }
+    }, actor.ownerId);
+
+    return res.json({
+      ok: true,
+      ad: updatedAd,
+      syncedToMeta: Boolean(metaSync.ok),
+      metaNote: metaSync.error || ''
     });
   } catch (err) {
     return res.status(400).json({ ok: false, error: err.message });
@@ -3884,6 +4168,9 @@ app.get('/api/brands/:brandId/ads/oauth/start', (req, res) => {
     const actor = resolveActor(req);
     const brand = getBrand(req.params.brandId, actor.ownerId);
     if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    if (brand.adsConfig?.disconnected) {
+      upsertBrand({ id: brand.id, adsConfig: { ...sanitizeAdsConfig(brand.adsConfig), disconnected: false } }, actor.ownerId);
+    }
     const authUrl = buildAdsOAuthUrl({
       brandId: brand.id,
       ownerId: actor.ownerId,

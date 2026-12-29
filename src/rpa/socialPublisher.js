@@ -488,14 +488,14 @@ async function publishToInstagramDirectHeadless({ brandId, manifest, outDir, job
   }
 }
 
-async function publishToMetaSuiteHeadless({ brandId, manifest, outDir, jobId, targets, publicBaseUrl = '', log, onNeed2FA }) {
+async function publishToMetaSuiteHeadless({ brandId, manifest, outDir, jobId, targets, publishMatrix = null, publicBaseUrl = '', log, onNeed2FA }) {
   const creds = getDecryptedBrandCredentials(brandId);
   const fbCreds = creds.facebook || {};
   const igCreds = creds.instagram || {};
   const oFb = creds.oauth?.facebook;
   const oIg = creds.oauth?.instagram;
-  const wantFb = targets.includes('facebook');
-  const wantIg = targets.includes('instagram');
+  const wantFb = targets.includes('facebook') && publishMatrix?.facebook?.enabled !== false;
+  const wantIg = targets.includes('instagram') && publishMatrix?.instagram?.enabled !== false;
 
   const oauthTargets = [];
   if (wantFb && oFb?.pageId && oFb?.pageAccessToken) oauthTargets.push('facebook');
@@ -511,6 +511,7 @@ async function publishToMetaSuiteHeadless({ brandId, manifest, outDir, jobId, ta
         manifest,
         publicBaseUrl,
         targets: oauthTargets,
+        publishMatrix,
         log
       });
       oauthStories = oRes.storiesPublished || 0;
