@@ -2675,3 +2675,117 @@ test('v3.9.0: manual product photo positioning + auto reflow + framed/feathered/
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('v3.11.0: Diseño accordions, per-tab Aplicar/Descartar/Reestablecer factory defaults, and fullscreen per-story & post 1:1 overrides', async () => {
+  const { buildFactoryDefaultsSnapshot, buildResetPatchForTab, sanitizeFlyerStyleConfig } = require('../src/jobs/scheduler');
+
+  // 1) Sanitization preserves per-story overrides & feedOverride
+  const fsc = sanitizeFlyerStyleConfig({
+    logoVariant: 'auto',
+    storyOverrides: {
+      '0': { templateId: 'gold-stage-3d', fontScale: 1.25 },
+      '2': { logoVariant: 'dark', productImageConfig: { posX: 70, posY: 30, sizePct: 44 } }
+    },
+    feedOverride: { templateId: 'bolt-saas-glow', fontScale: 0.9 }
+  });
+  assert.equal(fsc.storyOverrides['0'].templateId, 'gold-stage-3d');
+  assert.equal(fsc.storyOverrides['0'].fontScale, 1.25);
+  assert.equal(fsc.storyOverrides['2'].logoVariant, 'dark');
+  assert.equal(fsc.storyOverrides['2'].productImageConfig.posX, 70);
+  assert.equal(fsc.feedOverride.templateId, 'bolt-saas-glow');
+
+  // 2) Factory defaults snapshot & per-tab reset patch
+  const analyzedBrand = {
+    id: 'b-reset-test',
+    name: 'Tienda Aurora',
+    website: 'aurora.cl',
+    whatsapp: '+56 9 5544 3322',
+    products: [{ id: 'p1', name: 'Polera Lino', price: '$19.990' }],
+    storyTemplateId: 'glass-pink',
+    feedTemplateId: 'glass-pink'
+  };
+  const snap = buildFactoryDefaultsSnapshot(analyzedBrand, 'pdf');
+  const mutatedBrand = {
+    ...analyzedBrand,
+    factoryDefaults: snap,
+    name: 'Otro Nombre Editado',
+    storyTemplateId: 'gold-stage-3d',
+    topicMode: 'custom',
+    customTopic: 'Manual edit',
+    schedule: { enabled: true, time: '16:00', targets: ['facebook'] }
+  };
+  const bizPatch = buildResetPatchForTab(mutatedBrand, 'business');
+  assert.equal(bizPatch.name, 'Tienda Aurora');
+  assert.equal(bizPatch.website, 'aurora.cl');
+
+  const stylePatch = buildResetPatchForTab(mutatedBrand, 'style');
+  assert.equal(stylePatch.storyTemplateId, 'glass-pink');
+
+  const topicsPatch = buildResetPatchForTab(mutatedBrand, 'topics');
+  assert.equal(topicsPatch.topicMode, 'auto');
+  assert.equal(topicsPatch.products.length, 1);
+
+  const pubPatch = buildResetPatchForTab(mutatedBrand, 'publish');
+  assert.equal(pubPatch.schedule.enabled, false);
+  assert.equal(pubPatch.schedule.time, '11:00');
+
+  // 3) Live API test: POST /api/brands/:id/reset-tab + slideIndex & live overrideHeadline in /api/templates/:id/preview
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const reg = registerUser({ name: 'V311 Tester', email: `v311_${Date.now()}@trimix.cl`, password: 'Password123!' });
+  const hdrAuth = { Authorization: `Bearer ${reg.token}` };
+  const hdrJson = { ...hdrAuth, 'Content-Type': 'application/json' };
+  try {
+    const br = await fetch(`${base}/api/brands`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({
+        name: 'Moda Sur',
+        website: 'modasur.cl',
+        products: [{ id: 'p-1', name: 'Vestido Seda', price: '$34.990' }],
+        storyTemplateId: 'gold-stage-3d',
+        flyerStyleConfig: {
+          storyOverrides: { '1': { templateId: 'bolt-saas-glow', fontScale: 1.15 } },
+          feedOverride: { templateId: 'glass-pink' }
+        }
+      })
+    }).then((r) => r.json());
+    assert.equal(br.ok, true);
+    assert.equal(br.brand.flyerStyleConfig.storyOverrides['1'].templateId, 'bolt-saas-glow');
+
+    const prevHtml = await fetch(
+      `${base}/api/templates/glass-pink/preview?format=story&slideIndex=1&brandId=${encodeURIComponent(br.brand.id)}&overrideHeadline=${encodeURIComponent('TITULAR EN VIVO')}`,
+      { headers: hdrAuth }
+    ).then((r) => r.text());
+    assert.equal(prevHtml.includes('TITULAR EN VIVO'), true, 'Preview must reflect live fullscreen text override');
+
+    const resetStyle = await fetch(`${base}/api/brands/${br.brand.id}/reset-tab`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({ tab: 'style' })
+    }).then((r) => r.json());
+    assert.equal(resetStyle.ok, true);
+    assert.equal(resetStyle.brand.storyTemplateId, 'glass-pink');
+
+    // 4) HTML structure verification
+    const html = fs.readFileSync(path.join(__dirname, '..', 'docs', 'index.html'), 'utf8');
+    const styleStart = html.indexOf('id="view-paso-estilo"');
+    const pubStart = html.indexOf('id="view-paso-publicar"');
+    const copyPanelIdx = html.indexOf('id="copyEditorPanel"');
+    const captionAccIdx = html.indexOf('id="accSocialCaption"');
+    assert.ok(copyPanelIdx > styleStart && copyPanelIdx < pubStart, 'copyEditorPanel must be inside Paso 4 (Diseño)');
+    assert.ok(captionAccIdx > styleStart && captionAccIdx < pubStart, 'accSocialCaption must be inside Paso 4 (Diseño)');
+    for (const tabKey of ['connect', 'business', 'topics', 'style', 'publish']) {
+      assert.ok(html.includes(`data-reset-tab="${tabKey}"`), `Tab ${tabKey} must have small Reestablecer button`);
+      assert.ok(html.includes(`data-tab-apply="${tabKey}"`), `Tab ${tabKey} must have Aplicar button`);
+      assert.ok(html.includes(`data-tab-discard="${tabKey}"`), `Tab ${tabKey} must have Descartar button`);
+    }
+    for (const sc of ['stories_all', 'story_0', 'story_1', 'story_2', 'feed']) {
+      assert.ok(html.includes(`data-fs-scope="${sc}"`), `Fullscreen editor must support scope ${sc}`);
+    }
+  } finally {
+    deleteUserAccount(reg.user.id);
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

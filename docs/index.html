@@ -221,7 +221,10 @@
         <section id="view-paso-conectar" class="page-view">
           <div class="step-container">
             <header class="page-header">
-              <span class="step-kicker">Paso 1 de 5</span>
+              <div class="page-header-top">
+                <span class="step-kicker">Paso 1 de 5</span>
+                <button type="button" class="tab-reset-mini-btn" data-reset-tab="connect" title="Reestablecer esta pestaña a sus valores de fábrica">↺ Reestablecer</button>
+              </div>
               <h2>Conecta tus páginas de Facebook e Instagram</h2>
               <p>Vincula tus cuentas mediante autorización oficial de Meta. Nunca te pediremos contraseñas.</p>
             </header>
@@ -302,6 +305,14 @@
               <p id="credsMsg" class="feedback-line"></p>
             </div>
 
+            <div class="tab-changes-bar" data-tab-bar="connect" style="display:none;">
+              <span class="tab-changes-label">Tienes cambios sin aplicar en Conectar</span>
+              <div class="tab-changes-actions">
+                <button type="button" class="btn-subtle btn-sm" data-tab-discard="connect">Descartar</button>
+                <button type="button" class="btn-primary btn-sm" data-tab-apply="connect">Aplicar</button>
+              </div>
+            </div>
+
             <footer class="step-footer">
               <button type="button" class="btn-ghost" data-view="inicio">← Inicio</button>
               <button type="button" class="btn-primary" data-view="paso-negocio">Siguiente: Analizar negocio →</button>
@@ -315,7 +326,10 @@
         <section id="view-paso-negocio" class="page-view">
           <div class="step-container">
             <header class="page-header">
-              <span class="step-kicker">Paso 2 de 5</span>
+              <div class="page-header-top">
+                <span class="step-kicker">Paso 2 de 5</span>
+                <button type="button" class="tab-reset-mini-btn" data-reset-tab="business" title="Reestablecer a los valores de fábrica creados al analizar tu página o PDF">↺ Reestablecer</button>
+              </div>
               <h2>Analiza tu negocio y catálogo de productos</h2>
               <p>Elige cómo quieres que nuestra IA conozca tu negocio: puedes analizar tu página, subir un PDF con tus productos y precios, o combinar ambas opciones.</p>
             </header>
@@ -460,6 +474,14 @@
               </div>
             </div>
 
+            <div class="tab-changes-bar" data-tab-bar="business" style="display:none;">
+              <span class="tab-changes-label">Tienes cambios sin aplicar en Negocio</span>
+              <div class="tab-changes-actions">
+                <button type="button" class="btn-subtle btn-sm" data-tab-discard="business">Descartar</button>
+                <button type="button" class="btn-primary btn-sm" data-tab-apply="business">Aplicar</button>
+              </div>
+            </div>
+
             <footer class="step-footer">
               <button type="button" class="btn-ghost" data-view="paso-conectar">← Anterior</button>
               <button type="button" class="btn-primary" data-view="paso-tema">Siguiente: Tema y enfoque →</button>
@@ -473,7 +495,10 @@
         <section id="view-paso-tema" class="page-view">
           <div class="step-container">
             <header class="page-header">
-              <span class="step-kicker">Paso 3 de 5</span>
+              <div class="page-header-top">
+                <span class="step-kicker">Paso 3 de 5</span>
+                <button type="button" class="tab-reset-mini-btn" data-reset-tab="topics" title="Reestablecer a los valores de fábrica creados al analizar tu página o PDF">↺ Reestablecer</button>
+              </div>
               <h2>Elige de qué hablarán tus flyers</h2>
               <p>Decide si prefieres que el sistema rote tus productos automáticamente cada día o elegir tú exactamente de qué hablar (nunca se sobreponen).</p>
             </header>
@@ -682,6 +707,14 @@
               <button type="button" id="btnAddProductManual" class="btn-subtle" style="margin-top:12px;">+ Agregar al catálogo</button>
             </details>
 
+            <div class="tab-changes-bar" data-tab-bar="topics" style="display:none;">
+              <span class="tab-changes-label">Tienes cambios sin aplicar en Temas</span>
+              <div class="tab-changes-actions">
+                <button type="button" class="btn-subtle btn-sm" data-tab-discard="topics">Descartar</button>
+                <button type="button" class="btn-primary btn-sm" data-tab-apply="topics">Aplicar</button>
+              </div>
+            </div>
+
             <footer class="step-footer">
               <button type="button" class="btn-ghost" data-view="paso-negocio">← Anterior</button>
               <button type="button" class="btn-primary" data-view="paso-estilo">Siguiente: Plantilla de flyer →</button>
@@ -695,9 +728,12 @@
         <section id="view-paso-estilo" class="page-view">
           <div class="step-container wide">
             <header class="page-header">
-              <span class="step-kicker">Paso 4 de 5</span>
+              <div class="page-header-top">
+                <span class="step-kicker">Paso 4 de 5</span>
+                <button type="button" class="tab-reset-mini-btn" data-reset-tab="style" title="Reestablecer a los valores de fábrica de Diseño">↺ Reestablecer</button>
+              </div>
               <h2>Diseña tu flyer y Video Reel en tiempo real</h2>
-              <p>Elige tu plantilla y mira cada ajuste al instante en la vista previa en vivo. Las opciones avanzadas están minimizadas para mantener un espacio limpio y ordenado.</p>
+              <p>Elige tu plantilla y mira cada ajuste al instante en la vista previa en vivo. Haz clic en la vista previa para abrir el editor completo con barra cristalina transparente.</p>
             </header>
 
             <!-- FILTROS POR CATEGORÍA + GALERÍA HORIZONTAL DESLIZABLE -->
@@ -971,7 +1007,100 @@
                   </div>
                 </details>
 
-                <!-- OPCIONAL 6: PLANTILLAS GUARDADAS DE DISEÑO DE FLYER (A NIVEL CUENTA) -->
+                <!-- OPCIONAL 6: VER Y EDITAR TEXTOS ANTES DE GENERAR (MOVIDO A DISEÑO · COLAPSADO) -->
+                <details class="trimix-accordion" id="copyEditorPanel">
+                  <summary class="trimix-accordion-summary">
+                    <div class="trimix-acc-left">
+                      <strong>Ver y editar textos antes de generar</strong>
+                      <span class="trimix-opt-badge" id="copyEditorStatusPill">Plantillas · Tonos · 1-20 Historias</span>
+                    </div>
+                    <span class="trimix-acc-chevron">▾</span>
+                  </summary>
+                  <div class="trimix-accordion-body">
+                    <!-- BARRA 1: PLANTILLAS GUARDADAS DE TEXTOS (A NIVEL DE CUENTA) -->
+                    <div class="copy-power-bar">
+                      <div class="copy-power-group">
+                        <label for="copyTemplateSelect">Plantillas de textos guardadas (disponibles en toda tu cuenta)</label>
+                        <div class="copy-power-inline">
+                          <select id="copyTemplateSelect">
+                            <option value="">Selecciona una plantilla guardada...</option>
+                          </select>
+                          <button type="button" id="btnApplyCopyTemplate" class="btn-subtle btn-sm">Invocar</button>
+                          <button type="button" id="btnSaveCopyTemplate" class="btn-dark btn-sm">Guardar como plantilla</button>
+                          <button type="button" id="btnRenameCopyTemplate" class="text-btn" style="display:none;">Renombrar</button>
+                          <button type="button" id="btnDeleteCopyTemplate" class="text-btn danger" style="display:none;">Eliminar</button>
+                        </div>
+                      </div>
+
+                      <!-- BARRA 2: LLENADO SUGERIDO POR TONO -->
+                      <div class="copy-power-group">
+                        <label for="copyToneSelect">Llenado sugerido por tono (flyers + descripción)</label>
+                        <div class="copy-power-inline">
+                          <select id="copyToneSelect">
+                            <option value="moderno">Moderno y Fresco</option>
+                            <option value="atrevido">Atrevido y Disruptivo</option>
+                            <option value="corporativo">Corporativo y Ejecutivo</option>
+                            <option value="clasico">Clásico y Confiable</option>
+                            <option value="cercano">Cercano y Humano</option>
+                            <option value="urgente">Directo / Oferta Urgente</option>
+                            <option value="elegante">Elegante / Premium</option>
+                          </select>
+                          <button type="button" id="btnSuggestCopyByTone" class="btn-primary btn-sm">Llenado sugerido</button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- BARRA 3: SINCRONIZACIÓN MASIVA -->
+                    <div class="copy-sync-bar">
+                      <span class="copy-sync-label">Copiar textos de la pestaña actual a:</span>
+                      <button type="button" id="btnSyncStoriesCopy" class="btn-subtle btn-sm">Mismos textos a todas las Historias</button>
+                      <button type="button" id="btnSyncAllFilesCopy" class="btn-subtle btn-sm">Mismos textos a todos los archivos</button>
+                      <div class="copy-editor-actions" style="margin-left:auto;">
+                        <button type="button" id="btnLoadCopyDraft" class="btn-subtle btn-sm">Recargar actuales</button>
+                        <button type="button" id="btnResetCopyDraft" class="btn-ghost btn-sm">Restablecer</button>
+                      </div>
+                    </div>
+
+                    <div class="copy-editor-toolbar">
+                      <div class="copy-editor-tabs" id="copyEditorTabs" role="tablist">
+                        <button type="button" class="copy-tab active" data-copy-tab="story1">Historia 1</button>
+                        <button type="button" class="copy-tab" data-copy-tab="story2">Historia 2</button>
+                        <button type="button" class="copy-tab" data-copy-tab="story3">Historia 3</button>
+                        <button type="button" class="copy-tab" data-copy-tab="feed">Post Cuadrado</button>
+                        <button type="button" class="copy-tab" data-copy-tab="reel">Video Reel</button>
+                        <button type="button" class="copy-tab" data-copy-tab="caption">Descripción</button>
+                      </div>
+                    </div>
+                    <div id="copyEditorStatus" class="copy-editor-status">Abre esta sección para ver, prellenar por tono o guardar los textos como plantilla reutilizable en cualquiera de tus páginas.</div>
+                    <div id="copyEditorFields" class="copy-editor-fields"></div>
+                  </div>
+                </details>
+
+                <!-- OPCIONAL 7: DESCRIPCIÓN PARA REDES (MOVIDO A DISEÑO · COLAPSADO) -->
+                <details class="trimix-accordion" id="accSocialCaption">
+                  <summary class="trimix-accordion-summary">
+                    <div class="trimix-acc-left">
+                      <strong>Descripción para redes</strong>
+                      <span class="trimix-opt-badge" id="designCaptionBadge">Instagram y Facebook · Opcional</span>
+                    </div>
+                    <span class="trimix-acc-chevron">▾</span>
+                  </summary>
+                  <div class="trimix-accordion-body">
+                    <p class="muted-sub" style="margin-bottom:10px;">Revisa o edita la descripción que acompañará tu publicación en Instagram y Facebook antes de generar o publicar.</p>
+                    <div class="copy-power-inline" style="margin-bottom:10px;">
+                      <button type="button" id="btnLoadDesignCaption" class="btn-subtle btn-sm">Cargar sugerida</button>
+                      <button type="button" id="btnSuggestDesignCaption" class="btn-primary btn-sm">Llenado por tono</button>
+                      <button type="button" id="btnCopyDesignCaption" class="btn-subtle btn-sm">Copiar texto</button>
+                    </div>
+                    <div class="field-clean">
+                      <label for="designCaptionTextarea">Texto de la publicación</label>
+                      <textarea id="designCaptionTextarea" rows="6" placeholder="Abre o pulsa 'Cargar sugerida' para ver y editar la descripción para redes..."></textarea>
+                    </div>
+                    <p id="designCaptionStatus" class="feedback-line"></p>
+                  </div>
+                </details>
+
+                <!-- OPCIONAL 8: PLANTILLAS GUARDADAS DE DISEÑO DE FLYER (A NIVEL CUENTA) -->
                 <details class="trimix-accordion" id="accPresetFlyer">
                   <summary class="trimix-accordion-summary">
                     <div class="trimix-acc-left">
@@ -1151,6 +1280,14 @@
               </details>
             </div>
 
+            <div class="tab-changes-bar" data-tab-bar="style" style="display:none;">
+              <span class="tab-changes-label">Tienes cambios sin aplicar en Diseño</span>
+              <div class="tab-changes-actions">
+                <button type="button" class="btn-subtle btn-sm" data-tab-discard="style">Descartar</button>
+                <button type="button" class="btn-primary btn-sm" data-tab-apply="style">Aplicar</button>
+              </div>
+            </div>
+
             <footer class="step-footer">
               <button type="button" class="btn-ghost" data-view="paso-tema">← Anterior</button>
               <button type="button" class="btn-primary" data-view="paso-publicar">Siguiente: Generar y publicar →</button>
@@ -1164,7 +1301,10 @@
         <section id="view-paso-publicar" class="page-view">
           <div class="step-container wide">
             <header class="page-header">
-              <span class="step-kicker">Paso 5 de 5</span>
+              <div class="page-header-top">
+                <span class="step-kicker">Paso 5 de 5</span>
+                <button type="button" class="tab-reset-mini-btn" data-reset-tab="publish" title="Reestablecer la programación de esta pestaña a sus valores de fábrica">↺ Reestablecer</button>
+              </div>
               <h2>Genera y publica tu lote diario</h2>
               <p>Revisa el resumen de tu configuración y crea/publica tus <strong>3 Historias, 1 Post cuadrado (1:1) y 1 Video Reel MP4</strong> en tus cuentas conectadas.</p>
             </header>
@@ -1192,75 +1332,6 @@
                 <strong id="sumChannelsName">Instagram · Facebook</strong>
               </div>
             </div>
-
-            <!-- EDITOR OPCIONAL DE TEXTOS ANTES DE GENERAR (1-20 HISTORIAS + POST + REEL + DESCRIPCIÓN + PLANTILLAS + TONOS) -->
-            <details id="copyEditorPanel" class="copy-editor-panel">
-              <summary class="copy-editor-summary">
-                <div class="copy-editor-summary-left">
-                  <strong>Ver y editar textos antes de generar</strong>
-                  <span class="copy-editor-opt-pill">Plantillas · Tonos · 1-20 Historias</span>
-                </div>
-                <span class="copy-editor-summary-hint">Guarda tus textos como plantilla reutilizable en cualquier página, aplica llenado sugerido por tono o sincroniza entre flyers</span>
-              </summary>
-              <div class="copy-editor-body">
-                <!-- BARRA 1: PLANTILLAS GUARDADAS DE TEXTOS (A NIVEL DE CUENTA) -->
-                <div class="copy-power-bar">
-                  <div class="copy-power-group">
-                    <label for="copyTemplateSelect">Plantillas de textos guardadas (disponibles en toda tu cuenta)</label>
-                    <div class="copy-power-inline">
-                      <select id="copyTemplateSelect">
-                        <option value="">Selecciona una plantilla guardada...</option>
-                      </select>
-                      <button type="button" id="btnApplyCopyTemplate" class="btn-subtle btn-sm">Invocar</button>
-                      <button type="button" id="btnSaveCopyTemplate" class="btn-dark btn-sm">Guardar como plantilla</button>
-                      <button type="button" id="btnRenameCopyTemplate" class="text-btn" style="display:none;">Renombrar</button>
-                      <button type="button" id="btnDeleteCopyTemplate" class="text-btn danger" style="display:none;">Eliminar</button>
-                    </div>
-                  </div>
-
-                  <!-- BARRA 2: LLENADO SUGERIDO POR TONO -->
-                  <div class="copy-power-group">
-                    <label for="copyToneSelect">Llenado sugerido por tono (flyers + descripción)</label>
-                    <div class="copy-power-inline">
-                      <select id="copyToneSelect">
-                        <option value="moderno">Moderno y Fresco</option>
-                        <option value="atrevido">Atrevido y Disruptivo</option>
-                        <option value="corporativo">Corporativo y Ejecutivo</option>
-                        <option value="clasico">Clásico y Confiable</option>
-                        <option value="cercano">Cercano y Humano</option>
-                        <option value="urgente">Directo / Oferta Urgente</option>
-                        <option value="elegante">Elegante / Premium</option>
-                      </select>
-                      <button type="button" id="btnSuggestCopyByTone" class="btn-primary btn-sm">Llenado sugerido</button>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- BARRA 3: SINCRONIZACIÓN MASIVA -->
-                <div class="copy-sync-bar">
-                  <span class="copy-sync-label">Copiar textos de la pestaña actual a:</span>
-                  <button type="button" id="btnSyncStoriesCopy" class="btn-subtle btn-sm">Mismos textos a todas las Historias</button>
-                  <button type="button" id="btnSyncAllFilesCopy" class="btn-subtle btn-sm">Mismos textos a todos los archivos</button>
-                  <div class="copy-editor-actions" style="margin-left:auto;">
-                    <button type="button" id="btnLoadCopyDraft" class="btn-subtle btn-sm">Recargar actuales</button>
-                    <button type="button" id="btnResetCopyDraft" class="btn-ghost btn-sm">Restablecer</button>
-                  </div>
-                </div>
-
-                <div class="copy-editor-toolbar">
-                  <div class="copy-editor-tabs" id="copyEditorTabs" role="tablist">
-                    <button type="button" class="copy-tab active" data-copy-tab="story1">Historia 1</button>
-                    <button type="button" class="copy-tab" data-copy-tab="story2">Historia 2</button>
-                    <button type="button" class="copy-tab" data-copy-tab="story3">Historia 3</button>
-                    <button type="button" class="copy-tab" data-copy-tab="feed">Post Cuadrado</button>
-                    <button type="button" class="copy-tab" data-copy-tab="reel">Video Reel</button>
-                    <button type="button" class="copy-tab" data-copy-tab="caption">Descripción</button>
-                  </div>
-                </div>
-                <div id="copyEditorStatus" class="copy-editor-status">Abre esta sección para ver, prellenar por tono o guardar los textos como plantilla reutilizable en cualquiera de tus páginas.</div>
-                <div id="copyEditorFields" class="copy-editor-fields"></div>
-              </div>
-            </details>
 
             <div class="launch-actions">
               <button id="btnPreview" type="button" class="btn-subtle">Generar vista previa</button>
@@ -1400,6 +1471,14 @@
                 <span class="badge ok" data-preset-count="full_page">Nivel cuenta</span>
               </div>
               <div class="preset-bar-wrap" data-preset-bar="full_page"></div>
+            </div>
+
+            <div class="tab-changes-bar" data-tab-bar="publish" style="display:none;">
+              <span class="tab-changes-label">Tienes cambios sin aplicar en Publicar</span>
+              <div class="tab-changes-actions">
+                <button type="button" class="btn-subtle btn-sm" data-tab-discard="publish">Descartar</button>
+                <button type="button" class="btn-primary btn-sm" data-tab-apply="publish">Aplicar</button>
+              </div>
             </div>
 
             <footer class="step-footer">
@@ -1644,19 +1723,30 @@
     </div>
   </div>
 
-  <!-- EDITOR EN PANTALLA COMPLETA CON BARRA FLOTANTE TRANSPARENTE (HISTORIAS 9:16 Y POSTS 1:1) -->
+  <!-- EDITOR EN PANTALLA COMPLETA CON BARRA CRISTALINA TRANSPARENTE (HISTORIAS 3 JUNTAS / DE A UNA Y POST 1:1) -->
   <div id="fullScreenDesignModal" class="fs-studio-modal" style="display:none;" role="dialog" aria-modal="true" aria-label="Editor en pantalla completa">
     <div class="fs-studio-topbar">
       <div class="fs-top-left">
         <strong id="fsStudioTitle">Estudio en vivo</strong>
-        <div class="fs-fmt-group">
-          <button type="button" id="btnFsFmtStory" class="fs-fmt-pill active" data-fs-fmt="story">Historia 9:16</button>
-          <button type="button" id="btnFsFmtFeed" class="fs-fmt-pill" data-fs-fmt="feed">Post 1:1</button>
+        <div class="fs-fmt-group" id="fsScopeGroup" role="tablist" aria-label="Alcance de edición">
+          <button type="button" class="fs-fmt-pill active" data-fs-scope="stories_all">3 Historias</button>
+          <button type="button" class="fs-fmt-pill" data-fs-scope="story_0">Hist. 1</button>
+          <button type="button" class="fs-fmt-pill" data-fs-scope="story_1">Hist. 2</button>
+          <button type="button" class="fs-fmt-pill" data-fs-scope="story_2">Hist. 3</button>
+          <button type="button" class="fs-fmt-pill" data-fs-scope="feed">Post 1:1</button>
+        </div>
+        <div class="fs-slide-pills" id="fsSlidePreviewPills" title="Cambiar historia visible mientras editas las 3 juntas">
+          <span class="fs-slide-lbl">Ver:</span>
+          <button type="button" class="fs-slide-pill active" data-fs-slide="0">1</button>
+          <button type="button" class="fs-slide-pill" data-fs-slide="1">2</button>
+          <button type="button" class="fs-slide-pill" data-fs-slide="2">3</button>
         </div>
       </div>
       <div class="fs-top-right">
         <span id="fsGrabStatusChip" class="fs-grab-chip">Mantén 2s la foto para mover</span>
         <button type="button" id="btnFsReleaseGrab" class="fs-release-btn" style="display:none;">✓ Fijar foto</button>
+        <button type="button" id="btnFsDiscard" class="fs-ghost-btn" style="display:none;">Descartar</button>
+        <button type="button" id="btnFsApply" class="fs-apply-btn" style="display:none;">Aplicar</button>
         <button type="button" id="btnCloseFullScreenEditor" class="fs-close-btn">✓ Listo</button>
       </div>
     </div>

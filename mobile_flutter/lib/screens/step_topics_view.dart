@@ -39,6 +39,7 @@ class _StepTopicsViewState extends State<StepTopicsView> {
   Set<String> _selectedAngles = {'detallar_pedido', 'como_solicitar', 'beneficios_diferenciales'};
   List<Map<String, dynamic>> _orderedProducts = [];
   bool _busy = false;
+  bool _dirty = false;
   bool _savingOrder = false;
   String _msg = '';
   String _loadedBrandId = '';
@@ -48,6 +49,41 @@ class _StepTopicsViewState extends State<StepTopicsView> {
   void initState() {
     super.initState();
     _sync(widget.activeBrand);
+    _customTopicCtrl.addListener(_markDirty);
+    _customPromptCtrl.addListener(_markDirty);
+  }
+
+  void _markDirty() {
+    if (!_dirty && mounted) setState(() => _dirty = true);
+  }
+
+  Future<void> _resetTab() async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.resetBrandTab(b['id'].toString(), 'topics');
+      await widget.onRefresh();
+      if (mounted) {
+        _sync(widget.activeBrand);
+        setState(() {
+          _dirty = false;
+          _msg = 'Pestaña Temas reestablecida a valores de fábrica post-análisis.';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _msg = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _discardChanges() {
+    _sync(widget.activeBrand);
+    setState(() {
+      _dirty = false;
+      _msg = 'Cambios descartados.';
+    });
   }
 
   @override
@@ -88,6 +124,7 @@ class _StepTopicsViewState extends State<StepTopicsView> {
     _customPromptCtrl.text = (b['contentCustomPrompt'] ?? '').toString();
     final ang = (b['contentAngles'] as List<dynamic>?)?.map((e) => e.toString()).toSet() ?? {};
     if (ang.isNotEmpty) _selectedAngles = ang;
+    _dirty = false;
     _syncProducts(b);
   }
 
@@ -609,9 +646,12 @@ class _StepTopicsViewState extends State<StepTopicsView> {
       });
       await widget.onRefresh();
       if (mounted) {
-        setState(() => _msg = _topicMode == 'auto' && _dailyStoriesCount > 1
-            ? 'Guardado: $_dailyStoriesCount productos diarios en Historias (Post y Reel = 1 producto).'
-            : 'Configuración de temas y enfoque guardada.');
+        setState(() {
+          _dirty = false;
+          _msg = _topicMode == 'auto' && _dailyStoriesCount > 1
+              ? '✓ Aplicado: $_dailyStoriesCount productos diarios en Historias (Post y Reel = 1 producto).'
+              : '✓ Cambios aplicados en Temas y enfoque.';
+        });
       }
     } catch (e) {
       if (mounted) setState(() => _msg = e.toString());
@@ -629,10 +669,15 @@ class _StepTopicsViewState extends State<StepTopicsView> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 32),
       children: [
-        const TrimixSectionHeader(
+        TrimixSectionHeader(
           kicker: 'Paso 3 de 5',
           title: 'Temas y calendario diario',
           subtitle: 'Elige rotación automática de tus productos/PDFs o define tú exactamente de qué hablar.',
+          trailing: TrimixResetTabButton(
+            tabLabel: 'Temas',
+            busy: _busy,
+            onConfirmedReset: _resetTab,
+          ),
         ),
 
         CupertinoSlidingSegmentedControl<String>(
@@ -648,7 +693,7 @@ class _StepTopicsViewState extends State<StepTopicsView> {
             ),
           },
           onValueChanged: (v) {
-            if (v != null) setState(() => _topicMode = v);
+            if (v != null) setState(() { _topicMode = v; _dirty = true; });
           },
         ),
 
@@ -688,8 +733,10 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                   ],
                   onChanged: (v) {
                     if (v != null) {
-                      setState(() => _dailyStoriesCount = v);
-                      _saveStrategy();
+                      setState(() {
+                        _dailyStoriesCount = v;
+                        _dirty = true;
+                      });
                     }
                   },
                 ),
@@ -1194,6 +1241,7 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                   } else if (_selectedAngles.length > 1) {
                     _selectedAngles.remove(id);
                   }
+                  _dirty = true;
                 });
               },
             );
@@ -1231,6 +1279,14 @@ class _StepTopicsViewState extends State<StepTopicsView> {
           subtitle: 'Guarda estos ajustes para usarlos en cualquier página de tu cuenta.',
           onBeforeSave: _saveStrategy,
           onApplied: widget.onRefresh,
+        ),
+
+        TrimixTabChangesBar(
+          visible: _dirty,
+          busy: _busy,
+          label: 'Cambios sin aplicar en Temas',
+          onDiscard: _discardChanges,
+          onApply: _saveStrategy,
         ),
 
         TrimixStepNavBar(

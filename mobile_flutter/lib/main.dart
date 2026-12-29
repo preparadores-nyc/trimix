@@ -120,6 +120,8 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
   List<Map<String, dynamic>> _brands = [];
   String _activeBrandId = '';
   List<String> _selectedChannels = ['instagram', 'facebook'];
+  Map<String, dynamic>? _sharedCopyDraft;
+  bool _sharedCopyDirty = false;
 
   List<Map<String, dynamic>> _templates = [];
   List<Map<String, dynamic>> _templateCategories = [];
@@ -288,7 +290,11 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
 
   Future<void> _selectBrand(String brandId) async {
     await _api.setActiveBrandId(brandId);
-    setState(() => _activeBrandId = brandId);
+    setState(() {
+      _activeBrandId = brandId;
+      _sharedCopyDraft = null;
+      _sharedCopyDirty = false;
+    });
     await _refreshAll();
   }
 
@@ -546,6 +552,12 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                       templates: _templates,
                       templateCategories: _templateCategories,
                       reelStyles: _reelStyles,
+                      sharedCopyDraft: _sharedCopyDraft,
+                      sharedCopyDirty: _sharedCopyDirty,
+                      onCopyDraftChanged: (draft, dirty) => setState(() {
+                        _sharedCopyDraft = draft;
+                        _sharedCopyDirty = dirty;
+                      }),
                       onRefresh: _refreshAll,
                       onBack: () => setState(() => _tabIndex = 2),
                       onNext: () => setState(() => _tabIndex = 4),
@@ -556,6 +568,12 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                       selectedChannels: _selectedChannels,
                       activeTemplateName: _activeTemplateName,
                       activeReelStyleName: _activeReelStyleName,
+                      sharedCopyDraft: _sharedCopyDraft,
+                      sharedCopyDirty: _sharedCopyDirty,
+                      onCopyDraftChanged: (draft, dirty) => setState(() {
+                        _sharedCopyDraft = draft;
+                        _sharedCopyDirty = dirty;
+                      }),
                       onRefresh: _refreshAll,
                       onBack: () => setState(() => _tabIndex = 3),
                       onOpenPlans: () => setState(() => _tabIndex = 5),
@@ -645,49 +663,49 @@ class _TrimixCompactBottomBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sysBottom = MediaQuery.paddingOf(context).bottom;
-    // Pegada al borde inferior sin aire excesivo (mantiene un margen mínimo solo si hay home indicator)
-    final compactBottom = sysBottom > 0 ? (sysBottom * 0.35).clamp(4.0, 12.0) : 2.0;
+    // Elevada un ~30% respecto al borde inferior para mayor comodidad táctil, manteniéndose abajo
+    final compactBottom = sysBottom > 0 ? (sysBottom * 0.72).clamp(12.0, 24.0) : 10.0;
 
     return Container(
       decoration: const BoxDecoration(
         color: TrimixColors.surface,
         border: Border(top: BorderSide(color: TrimixColors.border, width: 0.8)),
       ),
-      padding: EdgeInsets.only(top: 4, bottom: compactBottom, left: 4, right: 4),
+      padding: EdgeInsets.only(top: 7, bottom: compactBottom, left: 6, right: 6),
       child: SizedBox(
-        height: 48,
+        height: 62,
         child: Row(
           children: List.generate(_items.length, (i) {
             final item = _items[i];
             final active = selectedIndex == i;
             return Expanded(
               child: InkWell(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 onTap: () => onSelect(i),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     AnimatedContainer(
                       duration: const Duration(milliseconds: 180),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
                       decoration: BoxDecoration(
                         color: active ? TrimixColors.pink.withValues(alpha: 0.14) : Colors.transparent,
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Icon(
                         active ? item.activeIcon : item.icon,
-                        size: 19,
+                        size: 21,
                         color: active ? TrimixColors.pinkDeep : TrimixColors.muted,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 3),
                     Text(
                       item.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 10.5,
-                        height: 1.1,
+                        fontSize: 11.5,
+                        height: 1.12,
                         fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                         color: active ? TrimixColors.pinkDeep : TrimixColors.muted,
                       ),

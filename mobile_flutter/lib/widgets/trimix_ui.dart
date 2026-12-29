@@ -124,12 +124,14 @@ class TrimixSectionHeader extends StatelessWidget {
   final String kicker;
   final String title;
   final String subtitle;
+  final Widget? trailing;
 
   const TrimixSectionHeader({
     super.key,
     required this.kicker,
     required this.title,
     required this.subtitle,
+    this.trailing,
   });
 
   @override
@@ -139,14 +141,21 @@ class TrimixSectionHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            kicker.toUpperCase(),
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-              letterSpacing: 0.7,
-              color: TrimixColors.pinkDeep,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  kicker.toUpperCase(),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: 0.7,
+                    color: TrimixColors.pinkDeep,
+                  ),
+                ),
+              ),
+              if (trailing != null) trailing!,
+            ],
           ),
           const SizedBox(height: 3),
           Text(
@@ -168,6 +177,143 @@ class TrimixSectionHeader extends StatelessWidget {
               color: TrimixColors.muted,
               height: 1.42,
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Botón discreto "Reestablecer" para restaurar los valores de fábrica de una pestaña (post-análisis PDF/página).
+class TrimixResetTabButton extends StatelessWidget {
+  final String tabLabel;
+  final bool busy;
+  final Future<void> Function() onConfirmedReset;
+
+  const TrimixResetTabButton({
+    super.key,
+    required this.tabLabel,
+    this.busy = false,
+    required this.onConfirmedReset,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: busy
+          ? null
+          : () async {
+              final ok = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: Text('Reestablecer $tabLabel'),
+                  content: Text(
+                    'Volverá la pestaña "$tabLabel" a los valores de fábrica creados tras analizar tu página o PDF.',
+                  ),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+                    FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: TrimixColors.pink),
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('Reestablecer'),
+                    ),
+                  ],
+                ),
+              );
+              if (ok == true) {
+                await onConfirmedReset();
+              }
+            },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        decoration: BoxDecoration(
+          color: TrimixColors.surface,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: TrimixColors.border),
+        ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(CupertinoIcons.arrow_counterclockwise, size: 11.5, color: TrimixColors.muted),
+            SizedBox(width: 4),
+            Text(
+              'Reestablecer',
+              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: TrimixColors.muted),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Barra visible cuando hay cambios pendientes en una pestaña: botones "Descartar" y "Aplicar".
+class TrimixTabChangesBar extends StatelessWidget {
+  final bool visible;
+  final bool busy;
+  final String label;
+  final VoidCallback onDiscard;
+  final VoidCallback onApply;
+
+  const TrimixTabChangesBar({
+    super.key,
+    required this.visible,
+    this.busy = false,
+    this.label = 'Cambios sin aplicar',
+    required this.onDiscard,
+    required this.onApply,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (!visible) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(top: 14, bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: TrimixColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: TrimixColors.pink.withValues(alpha: 0.4)),
+        boxShadow: [
+          BoxShadow(
+            color: TrimixColors.pink.withValues(alpha: 0.10),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+            ),
+          ),
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              minimumSize: const Size(0, 34),
+            ),
+            onPressed: busy ? null : onDiscard,
+            child: const Text('Descartar', style: TextStyle(fontSize: 12.5)),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: TrimixColors.pink,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              minimumSize: const Size(0, 34),
+            ),
+            onPressed: busy ? null : onApply,
+            child: busy
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                  )
+                : const Text('Aplicar', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
           ),
         ],
       ),

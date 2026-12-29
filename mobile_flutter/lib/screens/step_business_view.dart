@@ -33,6 +33,7 @@ class _StepBusinessViewState extends State<StepBusinessView> {
   bool _useWeb = true;
   bool _usePdf = true;
   bool _busy = false;
+  bool _dirty = false;
   String _statusMsg = '';
   String _loadedBrandId = '';
   List<PlatformFile> _pendingPdfs = [];
@@ -41,6 +42,42 @@ class _StepBusinessViewState extends State<StepBusinessView> {
   void initState() {
     super.initState();
     _syncFromBrand(widget.activeBrand);
+    for (final c in [_sourceCtrl, _nameCtrl, _webCtrl, _waCtrl]) {
+      c.addListener(_markDirty);
+    }
+  }
+
+  void _markDirty() {
+    if (!_dirty && mounted) setState(() => _dirty = true);
+  }
+
+  Future<void> _resetTab() async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.resetBrandTab(b['id'].toString(), 'business');
+      await widget.onRefresh();
+      if (mounted) {
+        _syncFromBrand(widget.activeBrand);
+        setState(() {
+          _dirty = false;
+          _statusMsg = 'Pestaña Negocio reestablecida a valores de fábrica post-análisis.';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _statusMsg = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _discardChanges() {
+    _syncFromBrand(widget.activeBrand);
+    setState(() {
+      _dirty = false;
+      _statusMsg = 'Cambios descartados.';
+    });
   }
 
   @override
@@ -64,6 +101,7 @@ class _StepBusinessViewState extends State<StepBusinessView> {
     final opts = (b['analysisOptions'] as Map<String, dynamic>?) ?? {};
     _useWeb = opts['useWeb'] != false;
     _usePdf = opts['usePdf'] != false;
+    _dirty = false;
   }
 
   @override
@@ -180,7 +218,10 @@ class _StepBusinessViewState extends State<StepBusinessView> {
         'analysisOptions': {'useWeb': _useWeb, 'usePdf': _usePdf},
       });
       await widget.onRefresh();
-      setState(() => _statusMsg = 'Identidad guardada para esta página.');
+      setState(() {
+        _dirty = false;
+        _statusMsg = '✓ Cambios aplicados en Negocio para esta página.';
+      });
     } catch (e) {
       setState(() => _statusMsg = e.toString());
     } finally {
@@ -198,10 +239,15 @@ class _StepBusinessViewState extends State<StepBusinessView> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
       children: [
-        const TrimixSectionHeader(
+        TrimixSectionHeader(
           kicker: 'Paso 2 de 5',
           title: 'Analiza tu negocio y PDFs',
           subtitle: 'Activa tu web, sube uno o varios PDFs con tus productos y precios, o combina ambas fuentes.',
+          trailing: TrimixResetTabButton(
+            tabLabel: 'Negocio',
+            busy: _busy,
+            onConfirmedReset: _resetTab,
+          ),
         ),
 
         // Fuentes complementarias (persisten inmediatamente por página)
@@ -212,8 +258,10 @@ class _StepBusinessViewState extends State<StepBusinessView> {
           subtitle: const Text('Revisamos automáticamente tu sitio y perfil conectado.', style: TextStyle(fontSize: 12)),
           value: _useWeb,
           onChanged: (v) {
-            setState(() => _useWeb = v);
-            _persistSources();
+            setState(() {
+              _useWeb = v;
+              _dirty = true;
+            });
           },
         ),
         SwitchListTile.adaptive(
@@ -223,8 +271,10 @@ class _StepBusinessViewState extends State<StepBusinessView> {
           subtitle: const Text('Nuestra IA lee tus PDFs a profundidad y organiza tus temas por día.', style: TextStyle(fontSize: 12)),
           value: _usePdf,
           onChanged: (v) {
-            setState(() => _usePdf = v);
-            _persistSources();
+            setState(() {
+              _usePdf = v;
+              _dirty = true;
+            });
           },
         ),
 
@@ -466,6 +516,14 @@ class _StepBusinessViewState extends State<StepBusinessView> {
             onPressed: _busy ? null : _saveIdentity,
             child: const Text('Guardar identidad'),
           ),
+        ),
+
+        TrimixTabChangesBar(
+          visible: _dirty,
+          busy: _busy,
+          label: 'Cambios sin aplicar en Negocio',
+          onDiscard: _discardChanges,
+          onApply: _saveIdentity,
         ),
 
         TrimixStepNavBar(

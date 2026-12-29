@@ -339,16 +339,49 @@ function selectBatchTopics(brand, dayOffset = 0, productIndex = null, customTopi
   return { storyTopics, feedTopic, featuredProduct, productOfTheDay: null, angles: brand.contentAngles || [], customTopic: '' };
 }
 
+function mergeBrandStyleOverride(baseBrand, overrideObj) {
+  if (!overrideObj || typeof overrideObj !== 'object') return baseBrand;
+  const baseFsc = (baseBrand?.flyerStyleConfig && typeof baseBrand.flyerStyleConfig === 'object')
+    ? baseBrand.flyerStyleConfig
+    : {};
+  const mergedFsc = {
+    ...baseFsc,
+    ...(overrideObj.logoVariant ? { logoVariant: overrideObj.logoVariant } : {}),
+    ...(overrideObj.logoScale !== undefined ? { logoScale: overrideObj.logoScale } : {}),
+    ...(overrideObj.fontScale !== undefined ? { fontScale: overrideObj.fontScale } : {}),
+    textSizes: {
+      ...(baseFsc.textSizes || {}),
+      ...(overrideObj.textSizes || {})
+    },
+    colorVariation: {
+      ...(baseFsc.colorVariation || {}),
+      ...(overrideObj.colorVariation || {})
+    },
+    productImageConfig: {
+      ...(baseFsc.productImageConfig || {}),
+      ...(overrideObj.productImageConfig || {})
+    }
+  };
+  return {
+    ...baseBrand,
+    flyerStyleConfig: mergedFsc
+  };
+}
+
 /**
  * Vista previa HTML real del template seleccionado con los datos reales de la marca activa.
  */
 function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story', resolvedLogoDataUri = '', resolvedProductImageDataUri = '', previewOpts = {}) {
   const safeBrand = brand || { name: 'Tu Marca', website: '', whatsapp: '' };
+  const rawSlideIdx = Number(previewOpts?.slideIndex || 0);
+  const slideIndex = Number.isFinite(rawSlideIdx) && rawSlideIdx >= 0 ? Math.floor(rawSlideIdx) : 0;
   let batch = null;
   try {
     batch = selectBatchTopics(safeBrand, 0);
   } catch {}
-  const sampleTopic = (format === 'feed' ? batch?.feedTopic : batch?.storyTopics?.[0]) || batch?.feedTopic || {
+  const baseTopic = (format === 'feed'
+    ? batch?.feedTopic
+    : (batch?.storyTopics?.[slideIndex] || batch?.storyTopics?.[0])) || batch?.feedTopic || {
     tag: `DESTACADO · ${safeBrand.name || 'TU MARCA'}`,
     headline: safeBrand.customTopic || safeBrand.name || 'Impulsa tu marca',
     accent: 'Disponible hoy',
@@ -360,6 +393,9 @@ function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story', resolvedLogo
       { title: 'Disponible hoy', desc: cleanBrandDomain(safeBrand.website) || cleanBrandWhatsapp(safeBrand.whatsapp) || 'Consulta directa' }
     ]
   };
+  const sampleTopic = (previewOpts?.topicOverride && typeof previewOpts.topicOverride === 'object')
+    ? applyTopicTextOverride(baseTopic, previewOpts.topicOverride)
+    : baseTopic;
   let refDataUri = '';
   if (tpl?.isCustom && tpl.referenceImagePath && fs.existsSync(tpl.referenceImagePath)) {
     const ext = path.extname(tpl.referenceImagePath).toLowerCase() === '.png' ? 'png' : 'jpeg';
@@ -371,7 +407,7 @@ function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story', resolvedLogo
   const previewColorVar = resolveColorPaletteForSlot({
     brand: safeBrand,
     dayOffset: 0,
-    slotIndex: 0,
+    slotIndex: format === 'feed' ? 0 : slideIndex,
     slotKind: format === 'feed' ? 'feed' : 'story',
     seedSalt: Number.isFinite(seedSalt) ? seedSalt : 0
   });
@@ -381,7 +417,7 @@ function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story', resolvedLogo
     productOfTheDay: batch?.productOfTheDay || (Array.isArray(safeBrand.products) ? safeBrand.products[0] : null),
     template: enrichedTpl,
     format,
-    slideIndex: 0,
+    slideIndex: format === 'feed' ? 0 : slideIndex,
     logoDataUri: effectiveLogo,
     customTopic: batch?.customTopic || safeBrand.customTopic || '',
     productImageDataUri: resolvedProductImageDataUri || '',
@@ -702,13 +738,22 @@ async function generateTrimixBatch({
     return page;
   };
 
-  const runImage = async ({ topic, format, slideIndex, tpl, outPath, productImageDataUri = '', colorPaletteVariation = null }) => {
-    const tplLogoUri = pickLogoForTpl(tpl);
+  const runImage = async ({ brandOverride = null, topic, format, slideIndex, tpl, outPath, productImageDataUri = '', colorPaletteVariation = null }) => {
+    const effBrand = brandOverride || brand;
+    const pickLogoEffective = (t) => {
+      const variant = String(effBrand?.flyerStyleConfig?.logoVariant || 'auto').toLowerCase();
+      if (variant === 'none') return '';
+      if (variant === 'light') return lightLogoDataUri || darkLogoDataUri;
+      if (variant === 'dark') return darkLogoDataUri || lightLogoDataUri;
+      const isDarkTpl = t?.dark !== false;
+      return isDarkTpl ? (darkLogoDataUri || lightLogoDataUri) : (lightLogoDataUri || darkLogoDataUri);
+    };
+    const tplLogoUri = pickLogoEffective(tpl);
     if (typeof imageGenerator === 'function') {
-      return imageGenerator({ brand, topic, productOfTheDay, format, slideIndex, template: tpl, logoDataUri: tplLogoUri, productImageDataUri, colorPaletteVariation, customTopic: activeCustomTopic, angles, outPath });
+      return imageGenerator({ brand: effBrand, topic, productOfTheDay, format, slideIndex, template: tpl, logoDataUri: tplLogoUri, productImageDataUri, colorPaletteVariation, customTopic: activeCustomTopic, angles, outPath });
     }
     const html = buildHtmlFlyer({
-      brand,
+      brand: effBrand,
       topic,
       productOfTheDay,
       template: tpl,
@@ -716,7 +761,7 @@ async function generateTrimixBatch({
       slideIndex,
       logoDataUri: tplLogoUri,
       productImageDataUri,
-      productImageConfig: topic?.productImageConfig || null,
+      productImageConfig: effBrand?.flyerStyleConfig?.productImageConfig || topic?.productImageConfig || null,
       colorPaletteVariation,
       customTopic: activeCustomTopic
     });
@@ -764,11 +809,18 @@ async function generateTrimixBatch({
       const topic = storyTopics[i];
       const fileName = `story-${i + 1}.jpg`;
       const outPath = path.join(outDir, fileName);
-      const effectiveStoryTpl = await resolveTemplateForProductTopic(topic, storyTpl);
+      const slideOverride = brand?.flyerStyleConfig?.storyOverrides?.[String(i)] || null;
+      const slideBrand = mergeBrandStyleOverride(brand, slideOverride);
+      let effectiveStoryTpl = await resolveTemplateForProductTopic(topic, storyTpl);
+      if (slideOverride?.templateId) {
+        const ovTpl = getTemplateById(slideOverride.templateId, brand.ownerId || null) || getTemplateById(slideOverride.templateId, null);
+        if (ovTpl) effectiveStoryTpl = await attachRefData(ovTpl);
+      }
       const storyProdImgUri = await resolveProductImageForTopic(topic, isSingleProductBatch);
-      const storyColorVar = resolveColorPaletteForSlot({ brand, dayOffset, slotIndex: i, slotKind: 'story' });
+      const storyColorVar = resolveColorPaletteForSlot({ brand: slideBrand, dayOffset, slotIndex: i, slotKind: 'story' });
       onProgress(`Renderizando Historia ${i + 1}/${totalStories} (${effectiveStoryTpl.name}${storyColorVar ? ` · ${storyColorVar.name}` : ''} · ${topic.headline})...`);
       const res = await runImage({
+        brandOverride: slideBrand,
         topic,
         format: 'story',
         slideIndex: i,
@@ -797,11 +849,18 @@ async function generateTrimixBatch({
 
     // 2) 1 Post Cuadrado 1:1 (1080x1080) — siempre enfocado en 1 producto (el destacado del día)
     const feedOutPath = path.join(outDir, 'feed-1.jpg');
-    const effectiveFeedTpl = await resolveTemplateForProductTopic(feedTopic, feedTpl);
+    const feedOverride = brand?.flyerStyleConfig?.feedOverride || null;
+    const feedBrand = mergeBrandStyleOverride(brand, feedOverride);
+    let effectiveFeedTpl = await resolveTemplateForProductTopic(feedTopic, feedTpl);
+    if (feedOverride?.templateId) {
+      const ovTpl = getTemplateById(feedOverride.templateId, brand.ownerId || null) || getTemplateById(feedOverride.templateId, null);
+      if (ovTpl) effectiveFeedTpl = await attachRefData(ovTpl);
+    }
     const feedProdImgUri = await resolveProductImageForTopic(feedTopic, true);
-    const feedColorVar = resolveColorPaletteForSlot({ brand, dayOffset, slotIndex: 0, slotKind: 'feed' });
+    const feedColorVar = resolveColorPaletteForSlot({ brand: feedBrand, dayOffset, slotIndex: 0, slotKind: 'feed' });
     onProgress(`Renderizando Post Cuadrado 1:1 (${effectiveFeedTpl.name}${feedColorVar ? ` · ${feedColorVar.name}` : ''} · ${feedTopic.headline})...`);
     const feedRes = await runImage({
+      brandOverride: feedBrand,
       topic: feedTopic,
       format: 'feed',
       slideIndex: 0,

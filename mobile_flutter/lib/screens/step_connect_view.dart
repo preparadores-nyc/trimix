@@ -33,7 +33,84 @@ class StepConnectView extends StatefulWidget {
 
 class _StepConnectViewState extends State<StepConnectView> {
   bool _busy = false;
+  bool _dirty = false;
   String _feedback = '';
+  List<String> _savedChannels = const ['instagram', 'facebook'];
+  String _loadedBrandId = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _syncSaved(widget.activeBrand);
+  }
+
+  @override
+  void didUpdateWidget(covariant StepConnectView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.activeBrand?['id'] != _loadedBrandId) {
+      _syncSaved(widget.activeBrand);
+    }
+  }
+
+  void _syncSaved(Map<String, dynamic>? b) {
+    _loadedBrandId = (b?['id'] ?? '').toString();
+    final t = (b?['schedule']?['targets'] as List<dynamic>?)?.map((e) => e.toString()).toList();
+    _savedChannels = (t != null && t.isNotEmpty) ? t : List<String>.from(widget.selectedChannels);
+    _dirty = false;
+  }
+
+  Future<void> _applyChanges() async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    setState(() => _busy = true);
+    try {
+      final sc = Map<String, dynamic>.from((b['schedule'] as Map<String, dynamic>?) ?? {});
+      sc['targets'] = widget.selectedChannels;
+      await widget.api.saveBrand({'id': b['id'], 'schedule': sc});
+      await widget.onRefresh();
+      if (mounted) {
+        setState(() {
+          _savedChannels = List<String>.from(widget.selectedChannels);
+          _dirty = false;
+          _feedback = '✓ Cambios aplicados en Conectar.';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _feedback = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _discardChanges() {
+    widget.onChannelsChanged(List<String>.from(_savedChannels));
+    setState(() {
+      _dirty = false;
+      _feedback = 'Cambios descartados.';
+    });
+  }
+
+  Future<void> _resetTab() async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.resetBrandTab(b['id'].toString(), 'connect');
+      await widget.onRefresh();
+      if (mounted) {
+        widget.onChannelsChanged(['instagram', 'facebook']);
+        setState(() {
+          _savedChannels = ['instagram', 'facebook'];
+          _dirty = false;
+          _feedback = 'Pestaña Conectar reestablecida a valores de fábrica.';
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _feedback = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   Future<void> _connectMetaOAuth() async {
     final b = widget.activeBrand;
@@ -165,6 +242,7 @@ class _StepConnectViewState extends State<StepConnectView> {
       next.remove(ch);
     }
     widget.onChannelsChanged(next.toList());
+    setState(() => _dirty = true);
   }
 
   @override
@@ -188,10 +266,15 @@ class _StepConnectViewState extends State<StepConnectView> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
       children: [
-        const TrimixSectionHeader(
+        TrimixSectionHeader(
           kicker: 'Paso 1 de 5',
           title: 'Conecta tus redes',
           subtitle: 'Vincula tu Página de Facebook e Instagram Profesional por autorización oficial Meta OAuth.',
+          trailing: TrimixResetTabButton(
+            tabLabel: 'Conectar',
+            busy: _busy,
+            onConfirmedReset: _resetTab,
+          ),
         ),
 
         // Mis páginas (aisladas una por una)
@@ -416,6 +499,14 @@ class _StepConnectViewState extends State<StepConnectView> {
           const SizedBox(height: 10),
           Text(_feedback, style: const TextStyle(fontSize: 12.5, color: TrimixColors.pinkDeep, fontWeight: FontWeight.w600)),
         ],
+
+        TrimixTabChangesBar(
+          visible: _dirty,
+          busy: _busy,
+          label: 'Cambios sin aplicar en Conectar',
+          onDiscard: _discardChanges,
+          onApply: _applyChanges,
+        ),
 
         TrimixStepNavBar(
           nextLabel: 'Siguiente: Negocio',

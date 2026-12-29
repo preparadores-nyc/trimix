@@ -228,6 +228,7 @@ class TrimixApiClient {
     required String templateId,
     required String brandId,
     String format = 'story',
+    int slideIndex = 0,
     String logoVariant = 'auto',
     double logoScale = 1.0,
     double fontScale = 1.0,
@@ -245,10 +246,16 @@ class TrimixApiClient {
     int prodImgBorderWidth = 6,
     int prodImgBorderRadius = 20,
     String prodImgBorderColor = '#ffffff',
+    String? overrideTag,
+    String? overrideHeadline,
+    String? overrideAccent,
+    String? overrideDetail,
+    String? overrideCta,
     int revision = 0,
   }) {
     final qp = <String, String>{
       'format': format,
+      'slideIndex': '$slideIndex',
       'brandId': brandId,
       'logoVariant': logoVariant,
       'logoScale': logoScale.toStringAsFixed(2),
@@ -267,6 +274,11 @@ class TrimixApiClient {
       'prodImgBorderWidth': '$prodImgBorderWidth',
       'prodImgBorderRadius': '$prodImgBorderRadius',
       'prodImgBorderColor': prodImgBorderColor,
+      if (overrideTag != null && overrideTag.isNotEmpty) 'overrideTag': overrideTag,
+      if (overrideHeadline != null && overrideHeadline.isNotEmpty) 'overrideHeadline': overrideHeadline,
+      if (overrideAccent != null) 'overrideAccent': overrideAccent,
+      if (overrideDetail != null && overrideDetail.isNotEmpty) 'overrideDetail': overrideDetail,
+      if (overrideCta != null && overrideCta.isNotEmpty) 'overrideCta': overrideCta,
       'rev': '$revision',
       if (_token.isNotEmpty) 'token': _token,
     };
@@ -279,6 +291,8 @@ class TrimixApiClient {
   Future<Map<String, dynamic>> listBrands() => _request('GET', '/api/brands');
   Future<Map<String, dynamic>> saveBrand(Map<String, dynamic> patch) =>
       _request('POST', '/api/brands', body: patch);
+  Future<Map<String, dynamic>> resetBrandTab(String brandId, String tab) =>
+      _request('POST', '/api/brands/${Uri.encodeComponent(brandId)}/reset-tab', body: {'tab': tab});
   Future<Map<String, dynamic>> deleteBrand(String brandId) =>
       _request('DELETE', '/api/brands/${Uri.encodeComponent(brandId)}');
   Future<Map<String, dynamic>> syncAllMetaPages(String brandId) =>

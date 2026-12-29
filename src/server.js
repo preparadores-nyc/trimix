@@ -23,6 +23,8 @@ const {
   BATCHES_DIR,
   ALLOWED_SCHEDULE_HOURS,
   sanitizeScheduleTime,
+  buildFactoryDefaultsSnapshot,
+  buildResetPatchForTab,
   listBrands,
   getBrand,
   upsertBrand,
@@ -155,7 +157,7 @@ function readMobileAppVersion() {
       if (m) return m[1].trim();
     }
   } catch {}
-  return '3.10.0';
+  return '3.11.0';
 }
 const MOBILE_APP_VERSION = readMobileAppVersion();
 
@@ -972,13 +974,27 @@ async function buildLivePreviewHtmlForRequest(req, tpl) {
     || null;
   const productImageDataUri = activeProd?.imageUrl ? await resolveLogoDataUri(activeProd.imageUrl) : '';
   const seedSalt = Number(req.query.seedSalt || 0);
+  const rawSlideIdx = Number(req.query.slideIndex || 0);
+  const slideIndex = Number.isFinite(rawSlideIdx) && rawSlideIdx >= 0 ? Math.floor(rawSlideIdx) : 0;
+  const topicOverride = {};
+  if (typeof req.query.overrideTag === 'string' && req.query.overrideTag.trim()) topicOverride.tag = req.query.overrideTag.trim();
+  if (typeof req.query.overrideHeadline === 'string' && req.query.overrideHeadline.trim()) topicOverride.headline = req.query.overrideHeadline.trim();
+  if (typeof req.query.overrideAccent === 'string') topicOverride.accent = req.query.overrideAccent;
+  if (typeof req.query.overrideDetail === 'string' && req.query.overrideDetail.trim()) topicOverride.detailDescription = req.query.overrideDetail.trim();
+  if (typeof req.query.overrideCta === 'string' && req.query.overrideCta.trim()) topicOverride.ctaLabel = req.query.overrideCta.trim();
+  const hasTopicOverride = Object.keys(topicOverride).length > 0;
   const html = buildTemplateInfoPreviewHtml(
     effectiveBrand,
     tpl,
     format,
     logoDataUri,
     productImageDataUri,
-    { seedSalt, productImageConfig: fsc.productImageConfig }
+    {
+      seedSalt,
+      slideIndex,
+      productImageConfig: fsc.productImageConfig,
+      ...(hasTopicOverride ? { topicOverride } : {})
+    }
   );
   return { html, format };
 }
@@ -1099,7 +1115,7 @@ app.post('/api/analyzer', async (req, res) => {
       startDate: prevCal.startDate || getLocalDateKey(existing?.schedule?.timezone || 'America/Santiago', 0)
     };
     const typedSourceUrl = String(req.body?.sourceUrl || '').trim();
-    const saved = upsertBrand({
+    const savedBase = upsertBrand({
       id: brandId,
       name: a.name,
       uniqueBadge: a.uniqueBadge,
@@ -1126,6 +1142,10 @@ app.post('/api/analyzer', async (req, res) => {
       products: a.products || [],
       deepProfile: a.deepProfile,
       topics: a.topics
+    }, actor.ownerId);
+    const saved = upsertBrand({
+      id: savedBase.id,
+      factoryDefaults: buildFactoryDefaultsSnapshot(savedBase, useWeb ? 'analyzer' : 'pdf')
     }, actor.ownerId);
     res.json({
       ok: true,
@@ -1278,6 +1298,32 @@ app.delete('/api/brands/:brandId', (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+// Reestablecer una pestaña específica a sus valores de fábrica post-análisis (PDF / página web)
+app.post('/api/brands/:brandId/reset-tab', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    const tab = String(req.body?.tab || '').trim().toLowerCase();
+    const patch = buildResetPatchForTab(brand, tab);
+    const draft = { ...brand, ...patch };
+    if (tab === 'business' || tab === 'topics') {
+      const batch = buildDailyBatchForBrand(draft, 0);
+      if (batch?.storyTopics?.length) patch.topics = batch.storyTopics;
+      else patch.topics = buildBrandGroundedTopics(draft);
+    }
+    const updated = upsertBrand({ id: brand.id, ...patch }, actor.ownerId);
+    return res.json({
+      ok: true,
+      tab,
+      brand: sanitizeBrandForClient(updated, !actor.isGuest),
+      calendar: buildProductCalendar(updated, 14)
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
   }
 });
 
@@ -1550,7 +1596,7 @@ function applyPdfDocToBrand({ brand, ownerId, parsedDoc, replaceDocId = null }) 
     deepProfile: nextDeepProfile
   };
   const batch = buildDailyBatchForBrand(draftBrand, 0);
-  const updated = upsertBrand({
+  const updatedBase = upsertBrand({
     id: brand.id,
     website: draftBrand.website,
     whatsapp: draftBrand.whatsapp,
@@ -1559,6 +1605,10 @@ function applyPdfDocToBrand({ brand, ownerId, parsedDoc, replaceDocId = null }) 
     calendarConfig: nextCal,
     deepProfile: nextDeepProfile,
     ...(batch?.storyTopics?.length ? { topics: batch.storyTopics } : {})
+  }, ownerId);
+  const updated = upsertBrand({
+    id: updatedBase.id,
+    factoryDefaults: buildFactoryDefaultsSnapshot(updatedBase, 'pdf')
   }, ownerId);
 
   return { docRecord, addedCount, updated };

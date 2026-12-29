@@ -248,6 +248,37 @@ function sanitizeProductImageConfig(raw = {}) {
   return normalizeProductImageConfig(raw, {}, true);
 }
 
+function sanitizeStyleOverrideEntry(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  if (typeof raw.templateId === 'string' && raw.templateId.trim()) out.templateId = raw.templateId.trim();
+  if (['auto', 'light', 'dark', 'none'].includes(String(raw.logoVariant || '').toLowerCase())) {
+    out.logoVariant = String(raw.logoVariant).toLowerCase();
+  }
+  if (raw.logoScale !== undefined && Number.isFinite(Number(raw.logoScale))) {
+    out.logoScale = Math.max(0.6, Math.min(1.8, Math.round(Number(raw.logoScale) * 100) / 100));
+  }
+  if (raw.fontScale !== undefined && Number.isFinite(Number(raw.fontScale))) {
+    out.fontScale = Math.max(0.65, Math.min(1.65, Math.round(Number(raw.fontScale) * 100) / 100));
+  }
+  if (raw.textSizes && typeof raw.textSizes === 'object') {
+    const tsOut = {};
+    for (const k of ['brand', 'tag', 'title', 'accent', 'price', 'detail', 'points', 'bubble', 'cta', 'footer']) {
+      if (raw.textSizes[k] !== undefined && Number.isFinite(Number(raw.textSizes[k]))) {
+        tsOut[k] = Math.max(0.55, Math.min(1.85, Math.round(Number(raw.textSizes[k]) * 100) / 100));
+      }
+    }
+    if (Object.keys(tsOut).length) out.textSizes = tsOut;
+  }
+  if (raw.colorVariation && typeof raw.colorVariation === 'object') {
+    out.colorVariation = sanitizeColorVariationConfig(raw.colorVariation);
+  }
+  if (raw.productImageConfig && typeof raw.productImageConfig === 'object') {
+    out.productImageConfig = sanitizeProductImageConfig(raw.productImageConfig);
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 function sanitizeFlyerStyleConfig(raw = {}) {
   const src = (raw && typeof raw === 'object') ? raw : {};
   const variant = ['auto', 'light', 'dark', 'none'].includes(String(src.logoVariant || '').toLowerCase())
@@ -276,7 +307,180 @@ function sanitizeFlyerStyleConfig(raw = {}) {
   };
   const colorVariation = sanitizeColorVariationConfig(src.colorVariation);
   const productImageConfig = sanitizeProductImageConfig(src.productImageConfig);
-  return { logoVariant: variant, logoScale, fontScale, textSizes, colorVariation, productImageConfig };
+  const storyOverrides = {};
+  if (src.storyOverrides && typeof src.storyOverrides === 'object') {
+    for (const [k, v] of Object.entries(src.storyOverrides)) {
+      const idx = Number(k);
+      if (Number.isInteger(idx) && idx >= 0 && idx < 20) {
+        const clean = sanitizeStyleOverrideEntry(v);
+        if (clean) storyOverrides[String(idx)] = clean;
+      }
+    }
+  }
+  const feedOverride = sanitizeStyleOverrideEntry(src.feedOverride);
+  return {
+    logoVariant: variant,
+    logoScale,
+    fontScale,
+    textSizes,
+    colorVariation,
+    productImageConfig,
+    ...(Object.keys(storyOverrides).length ? { storyOverrides } : {}),
+    ...(feedOverride ? { feedOverride } : {})
+  };
+}
+
+function deepCloneSafe(val) {
+  try {
+    return JSON.parse(JSON.stringify(val));
+  } catch {
+    return val;
+  }
+}
+
+function buildFactoryDefaultsSnapshot(brand = {}, source = 'analysis') {
+  const cleanProducts = Array.isArray(brand.products)
+    ? deepCloneSafe(brand.products).map((p) => {
+        if (!p || typeof p !== 'object') return p;
+        const { preferredTemplateId, imageConfig, ...rest } = p;
+        return rest;
+      })
+    : [];
+  const defaultStyle = sanitizeFlyerStyleConfig({});
+  const defaultReel = sanitizeReelConfig({
+    style: 'flyer_sync',
+    pace: 'balanced',
+    durationSec: 12,
+    audioMode: 'upbeat_pop',
+    prompt: '',
+    showCaptions: true,
+    rotation: { enabled: false, styles: [] },
+    colorVariation: { mode: 'original', frequency: 'per_piece', fillMode: 'gradient', applyToReel: true, gradientColors: [] }
+  });
+  return {
+    capturedAt: new Date().toISOString(),
+    source: String(source || 'analysis'),
+    connect: {
+      targets: ['instagram', 'facebook']
+    },
+    business: {
+      name: String(brand.name || 'Tu Marca Aquí'),
+      website: String(brand.website || ''),
+      whatsapp: String(brand.whatsapp || ''),
+      analysisSourceUrl: String(brand.analysisSourceUrl || brand.website || ''),
+      analysisOptions: {
+        useWeb: brand.analysisOptions?.useWeb !== false,
+        usePdf: brand.analysisOptions?.usePdf !== false
+      }
+    },
+    topics: {
+      topicMode: 'auto',
+      dailyStoriesProductCount: 1,
+      customScope: 'all_days',
+      customTopic: '',
+      dailyCustomTopics: {},
+      contentAngles: ['detallar_pedido', 'como_solicitar', 'beneficios_diferenciales'],
+      contentCustomPrompt: '',
+      products: cleanProducts,
+      calendarConfig: {
+        startDate: brand.calendarConfig?.startDate || null,
+        disabledProductIds: [],
+        dateOverrides: {}
+      }
+    },
+    style: {
+      storyTemplateId: 'glass-pink',
+      feedTemplateId: 'glass-pink',
+      templateRotation: { enabled: false, templateIds: [] },
+      flyerStyleConfig: defaultStyle,
+      reelConfig: defaultReel
+    },
+    publish: {
+      schedule: {
+        enabled: false,
+        time: '11:00',
+        timezone: 'America/Santiago',
+        targets: ['instagram', 'facebook']
+      }
+    }
+  };
+}
+
+function buildResetPatchForTab(brand = {}, rawTab = '') {
+  const tab = String(rawTab || '').trim().toLowerCase();
+  const validTabs = ['connect', 'business', 'topics', 'style', 'publish'];
+  if (!validTabs.includes(tab)) {
+    throw new Error('Pestaña no válida para reestablecer.');
+  }
+  const defaults = (brand.factoryDefaults && typeof brand.factoryDefaults === 'object')
+    ? brand.factoryDefaults
+    : buildFactoryDefaultsSnapshot(brand, 'fallback');
+
+  if (tab === 'connect') {
+    const targets = Array.isArray(defaults.connect?.targets) && defaults.connect.targets.length
+      ? defaults.connect.targets
+      : ['instagram', 'facebook'];
+    return {
+      schedule: {
+        ...(brand.schedule || {}),
+        targets
+      }
+    };
+  }
+  if (tab === 'business') {
+    const bDef = defaults.business || {};
+    return {
+      name: bDef.name !== undefined ? bDef.name : brand.name,
+      website: bDef.website !== undefined ? bDef.website : '',
+      whatsapp: bDef.whatsapp !== undefined ? bDef.whatsapp : '',
+      analysisSourceUrl: bDef.analysisSourceUrl !== undefined ? bDef.analysisSourceUrl : (bDef.website || ''),
+      analysisOptions: {
+        useWeb: bDef.analysisOptions?.useWeb !== false,
+        usePdf: bDef.analysisOptions?.usePdf !== false
+      }
+    };
+  }
+  if (tab === 'topics') {
+    const tDef = defaults.topics || {};
+    return {
+      topicMode: tDef.topicMode === 'custom' ? 'custom' : 'auto',
+      dailyStoriesProductCount: sanitizeDailyStoriesProductCount(tDef.dailyStoriesProductCount || 1),
+      customScope: tDef.customScope === 'per_day' ? 'per_day' : 'all_days',
+      customTopic: String(tDef.customTopic || ''),
+      dailyCustomTopics: deepCloneSafe(tDef.dailyCustomTopics || {}),
+      contentAngles: Array.isArray(tDef.contentAngles) && tDef.contentAngles.length
+        ? tDef.contentAngles
+        : ['detallar_pedido', 'como_solicitar', 'beneficios_diferenciales'],
+      contentCustomPrompt: String(tDef.contentCustomPrompt || ''),
+      ...(Array.isArray(tDef.products) && tDef.products.length ? { products: deepCloneSafe(tDef.products) } : {}),
+      calendarConfig: {
+        startDate: tDef.calendarConfig?.startDate || null,
+        disabledProductIds: [],
+        dateOverrides: {}
+      }
+    };
+  }
+  if (tab === 'style') {
+    const sDef = defaults.style || {};
+    return {
+      storyTemplateId: String(sDef.storyTemplateId || 'glass-pink'),
+      feedTemplateId: String(sDef.feedTemplateId || 'glass-pink'),
+      templateRotation: sanitizeTemplateRotation(sDef.templateRotation || { enabled: false, templateIds: [] }),
+      flyerStyleConfig: sanitizeFlyerStyleConfig(sDef.flyerStyleConfig || {}),
+      reelConfig: sanitizeReelConfig(sDef.reelConfig || {})
+    };
+  }
+  // publish
+  const pDef = defaults.publish?.schedule || {};
+  return {
+    schedule: {
+      ...(brand.schedule || {}),
+      enabled: Boolean(pDef.enabled),
+      time: sanitizeScheduleTime(pDef.time || '11:00'),
+      timezone: pDef.timezone || 'America/Santiago',
+      targets: Array.isArray(pDef.targets) && pDef.targets.length ? pDef.targets : ['instagram', 'facebook']
+    }
+  };
 }
 
 function sanitizeDailyStoriesProductCount(raw) {
@@ -447,8 +651,17 @@ function upsertBrand(payload, ownerId = 'guest') {
       productImageConfig: {
         ...(prev.flyerStyleConfig?.productImageConfig || {}),
         ...(payload.flyerStyleConfig?.productImageConfig || {})
-      }
+      },
+      ...(payload.flyerStyleConfig?.storyOverrides !== undefined
+        ? { storyOverrides: payload.flyerStyleConfig.storyOverrides }
+        : (prev.flyerStyleConfig?.storyOverrides ? { storyOverrides: prev.flyerStyleConfig.storyOverrides } : {})),
+      ...(payload.flyerStyleConfig?.feedOverride !== undefined
+        ? { feedOverride: payload.flyerStyleConfig.feedOverride }
+        : (prev.flyerStyleConfig?.feedOverride ? { feedOverride: prev.flyerStyleConfig.feedOverride } : {}))
     }),
+    factoryDefaults: payload.factoryDefaults !== undefined
+      ? payload.factoryDefaults
+      : (prev.factoryDefaults || null),
     dailyStoriesProductCount: sanitizeDailyStoriesProductCount(
       payload.dailyStoriesProductCount !== undefined ? payload.dailyStoriesProductCount : prev.dailyStoriesProductCount
     ),
@@ -922,6 +1135,9 @@ module.exports = {
   BATCHES_DIR,
   ALLOWED_SCHEDULE_HOURS,
   sanitizeScheduleTime,
+  sanitizeFlyerStyleConfig,
+  buildFactoryDefaultsSnapshot,
+  buildResetPatchForTab,
   listBrands,
   getBrand,
   upsertBrand,

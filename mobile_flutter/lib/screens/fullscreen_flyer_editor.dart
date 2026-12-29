@@ -25,6 +25,8 @@ class FullscreenFlyerEditorResult {
   final int prodImgBorderWidth;
   final int prodImgBorderRadius;
   final String prodImgBorderColor;
+  final Map<String, dynamic>? updatedCopyDraft;
+  final bool copyDraftEdited;
 
   const FullscreenFlyerEditorResult({
     required this.format,
@@ -45,13 +47,15 @@ class FullscreenFlyerEditorResult {
     required this.prodImgBorderWidth,
     required this.prodImgBorderRadius,
     required this.prodImgBorderColor,
+    this.updatedCopyDraft,
+    this.copyDraftEdited = false,
   });
 }
 
-/// Estudio interactivo en pantalla completa (Historias 9:16 y Posts 1:1) con:
-/// - Barra de herramientas flotante transparente (estilo GitHub Mobile) que no bloquea el diseño.
+/// Estudio interactivo en pantalla completa (Historias 3 juntas o de a una + Post 1:1) con:
+/// - Barra de herramientas flotante cristalina transparente (estilo GitHub Mobile) que deja ver el diseño en vivo.
 /// - Presión de 2 segundos sobre la imagen del producto para agarrarla y arrastrarla libremente.
-/// - Envolvente "Ajuste estrecho" (contenido pegado a la imagen) o "Al frente" (delante de los elementos).
+/// - Todas las herramientas de customización (Foto, Textos + edición en vivo, Colores, Logo y Plantilla) + Aplicar/Descartar.
 class FullscreenFlyerEditor extends StatefulWidget {
   final TrimixApiClient api;
   final Map<String, dynamic> activeBrand;
@@ -76,6 +80,7 @@ class FullscreenFlyerEditor extends StatefulWidget {
   final int prodImgBorderWidth;
   final int prodImgBorderRadius;
   final String prodImgBorderColor;
+  final Map<String, dynamic>? initialCopyDraft;
   final Future<void> Function() onRefreshBrand;
 
   const FullscreenFlyerEditor({
@@ -103,6 +108,7 @@ class FullscreenFlyerEditor extends StatefulWidget {
     required this.prodImgBorderWidth,
     required this.prodImgBorderRadius,
     required this.prodImgBorderColor,
+    this.initialCopyDraft,
     required this.onRefreshBrand,
   });
 
@@ -138,6 +144,14 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
   late int _prodImgBorderRadius;
   late String _prodImgBorderColor;
 
+  String _scope = 'stories_all'; // 'stories_all' | 'story_0' | 'story_1' | 'story_2' | 'feed'
+  int _previewSlideIndex = 0; // 0 | 1 | 2
+  bool _dirty = false;
+  bool _copyEdited = false;
+  Map<String, dynamic>? _copyDraft;
+  Map<String, Map<String, dynamic>> _storyOverrides = {};
+  Map<String, dynamic>? _feedOverride;
+
   bool _hasProductPhoto = false;
   String _activePhotoProductId = '';
   String _activeTool = '';
@@ -145,6 +159,10 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
   bool _previewLoading = false;
   int _rev = 1;
   Timer? _debounce;
+
+  final _liveHeadlineCtrl = TextEditingController();
+  final _liveAccentCtrl = TextEditingController();
+  final _liveCtaCtrl = TextEditingController();
 
   // Estado de presión de 2 segundos para agarrar y mover la imagen
   bool _photoGrabbed = false;
@@ -154,10 +172,41 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
   Offset? _holdRingPos;
   late AnimationController _holdRingCtrl;
 
+  Map<String, dynamic> _cloneMap(Map raw) {
+    final out = <String, dynamic>{};
+    raw.forEach((k, v) {
+      if (v is Map) {
+        out[k.toString()] = _cloneMap(v);
+      } else if (v is List) {
+        out[k.toString()] = v.map((e) => e is Map ? _cloneMap(e) : e).toList();
+      } else {
+        out[k.toString()] = v;
+      }
+    });
+    return out;
+  }
+
+  int get _effectiveSlideIndex {
+    if (_scope == 'story_0') return 0;
+    if (_scope == 'story_1') return 1;
+    if (_scope == 'story_2') return 2;
+    if (_scope == 'feed') return 0;
+    return _previewSlideIndex;
+  }
+
   @override
   void initState() {
     super.initState();
+    _initFromWidget();
+    _holdRingCtrl = AnimationController(vsync: this, duration: const Duration(seconds: 2));
+    _loadCopyDraftIfNeeded();
+    _triggerPreview(immediate: true);
+  }
+
+  void _initFromWidget() {
     _format = widget.initialFormat;
+    _scope = widget.initialFormat == 'feed' ? 'feed' : 'stories_all';
+    _previewSlideIndex = 0;
     _templateId = widget.initialTemplateId;
     _logoVariant = widget.logoVariant;
     _logoScale = widget.logoScale;
@@ -176,6 +225,19 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
     _prodImgBorderRadius = widget.prodImgBorderRadius;
     _prodImgBorderColor = widget.prodImgBorderColor;
 
+    final fsc = (widget.activeBrand['flyerStyleConfig'] as Map<String, dynamic>?) ?? {};
+    final rawSO = fsc['storyOverrides'];
+    _storyOverrides = {};
+    if (rawSO is Map) {
+      rawSO.forEach((k, v) {
+        if (v is Map) _storyOverrides[k.toString()] = _cloneMap(v);
+      });
+    }
+    _feedOverride = fsc['feedOverride'] is Map ? _cloneMap(fsc['feedOverride'] as Map) : null;
+    _copyDraft = widget.initialCopyDraft != null ? _cloneMap(widget.initialCopyDraft!) : null;
+    _dirty = false;
+    _copyEdited = false;
+
     final prods = (widget.activeBrand['products'] as List<dynamic>?) ?? [];
     for (final p in prods) {
       if (p is Map && (p['imageUrl'] ?? '').toString().isNotEmpty) {
@@ -184,9 +246,121 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
         break;
       }
     }
+    _syncLiveCopyControllers();
+  }
 
-    _holdRingCtrl = AnimationController(vsync: this, duration: const Duration(seconds: 2));
-    _triggerPreview(immediate: true);
+  Future<void> _loadCopyDraftIfNeeded() async {
+    if (_copyDraft != null) return;
+    final bid = (widget.activeBrand['id'] ?? '').toString();
+    if (bid.isEmpty || bid == 'demo-page') return;
+    try {
+      final res = await widget.api.previewBatchCopy(brandId: bid);
+      if (res['draft'] is Map && mounted) {
+        setState(() {
+          _copyDraft = _cloneMap(res['draft'] as Map);
+          _syncLiveCopyControllers();
+        });
+      }
+    } catch (_) {}
+  }
+
+  Map<String, dynamic>? _activeCopySlot() {
+    final d = _copyDraft;
+    if (d == null) return null;
+    if (_format == 'feed') return d['feed'] is Map<String, dynamic> ? d['feed'] as Map<String, dynamic> : null;
+    final stories = (d['stories'] as List<dynamic>?) ?? [];
+    final idx = _effectiveSlideIndex;
+    if (idx >= 0 && idx < stories.length && stories[idx] is Map<String, dynamic>) {
+      return stories[idx] as Map<String, dynamic>;
+    }
+    return stories.isNotEmpty && stories.first is Map<String, dynamic> ? stories.first as Map<String, dynamic> : null;
+  }
+
+  void _syncLiveCopyControllers() {
+    final slot = _activeCopySlot();
+    _liveHeadlineCtrl.text = (slot?['headline'] ?? '').toString();
+    _liveAccentCtrl.text = (slot?['accent'] ?? '').toString();
+    _liveCtaCtrl.text = (slot?['ctaLabel'] ?? '').toString();
+  }
+
+  void _loadScopeValuesIntoState() {
+    final fsc = (widget.activeBrand['flyerStyleConfig'] as Map<String, dynamic>?) ?? {};
+    Map<String, dynamic>? ov;
+    if (_scope == 'feed') {
+      ov = _feedOverride;
+    } else if (_scope.startsWith('story_')) {
+      ov = _storyOverrides['$_effectiveSlideIndex'];
+    }
+    if (ov != null) {
+      if (ov['templateId'] is String && (ov['templateId'] as String).isNotEmpty) {
+        _templateId = ov['templateId'].toString();
+      }
+      if (ov['logoVariant'] is String) _logoVariant = ov['logoVariant'].toString();
+      if (ov['logoScale'] is num) _logoScale = (ov['logoScale'] as num).toDouble().clamp(0.6, 1.8);
+      if (ov['fontScale'] is num) _fontScale = (ov['fontScale'] as num).toDouble().clamp(0.65, 1.65);
+      if (ov['textSizes'] is Map) {
+        (ov['textSizes'] as Map).forEach((k, v) {
+          if (v is num) _textSizes[k.toString()] = v.toDouble().clamp(0.55, 1.85);
+        });
+      }
+      if (ov['colorVariation'] is Map) {
+        final cv = ov['colorVariation'] as Map;
+        if (cv['mode'] != null) _colorMode = cv['mode'].toString();
+        if (cv['frequency'] != null) _colorFreq = cv['frequency'].toString();
+        if (cv['fillMode'] != null) _colorFill = cv['fillMode'].toString();
+      }
+      if (ov['productImageConfig'] is Map) {
+        final pic = ov['productImageConfig'] as Map;
+        if (pic['posX'] is num) _prodImgX = (pic['posX'] as num).round().clamp(8, 92);
+        if (pic['posY'] is num) _prodImgY = (pic['posY'] as num).round().clamp(10, 88);
+        if (pic['sizePct'] is num) _prodImgSizePct = (pic['sizePct'] as num).round().clamp(16, 72);
+        if (pic['frameMode'] != null) _prodImgFrameMode = pic['frameMode'].toString();
+        if (pic['wrapMode'] != null) _prodImgWrapMode = pic['wrapMode'].toString();
+        if (pic['borderWidth'] is num) _prodImgBorderWidth = (pic['borderWidth'] as num).round().clamp(0, 24);
+        if (pic['borderRadius'] is num) _prodImgBorderRadius = (pic['borderRadius'] as num).round().clamp(0, 50);
+        if (pic['borderColor'] != null) _prodImgBorderColor = pic['borderColor'].toString();
+      }
+    } else if (_scope == 'stories_all') {
+      _templateId = (widget.activeBrand['storyTemplateId'] ?? widget.initialTemplateId).toString();
+      _logoVariant = (fsc['logoVariant'] ?? widget.logoVariant).toString();
+    }
+    _syncLiveCopyControllers();
+  }
+
+  void _recordCurrentScopeOverride() {
+    _dirty = true;
+    if (_scope == 'stories_all') return;
+    final rounded = <String, double>{};
+    _textSizes.forEach((k, v) => rounded[k] = double.parse(v.toStringAsFixed(2)));
+    final entry = <String, dynamic>{
+      'templateId': _templateId,
+      'logoVariant': _logoVariant,
+      'logoScale': double.parse(_logoScale.toStringAsFixed(2)),
+      'fontScale': double.parse(_fontScale.toStringAsFixed(2)),
+      'textSizes': rounded,
+      'colorVariation': {
+        'mode': _colorMode,
+        'frequency': _colorFreq,
+        'fillMode': _colorFill,
+        'applyToReel': true,
+        'gradientColors': widget.gradientColors,
+      },
+      'productImageConfig': {
+        'posX': _prodImgX,
+        'posY': _prodImgY,
+        'sizePct': _prodImgSizePct,
+        'frameMode': _prodImgFrameMode,
+        'wrapMode': _prodImgWrapMode,
+        'borderWidth': _prodImgBorderWidth,
+        'borderRadius': _prodImgBorderRadius,
+        'borderColor': _prodImgBorderColor,
+      },
+    };
+    if (_scope == 'feed') {
+      _feedOverride = entry;
+    } else if (_scope.startsWith('story_')) {
+      _storyOverrides['$_effectiveSlideIndex'] = entry;
+    }
   }
 
   @override
@@ -194,6 +368,9 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
     _holdTimer?.cancel();
     _debounce?.cancel();
     _holdRingCtrl.dispose();
+    _liveHeadlineCtrl.dispose();
+    _liveAccentCtrl.dispose();
+    _liveCtaCtrl.dispose();
     super.dispose();
   }
 
@@ -204,10 +381,12 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
       _rev += 1;
       final rounded = <String, double>{};
       _textSizes.forEach((k, v) => rounded[k] = double.parse(v.toStringAsFixed(2)));
+      final slot = _copyEdited ? _activeCopySlot() : null;
       final url = widget.api.buildLivePreviewImageUrl(
         templateId: _templateId,
         brandId: (widget.activeBrand['id'] ?? '').toString(),
         format: _format,
+        slideIndex: _effectiveSlideIndex,
         logoVariant: _logoVariant,
         logoScale: _logoScale,
         fontScale: _fontScale,
@@ -225,6 +404,9 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
         prodImgBorderWidth: _prodImgBorderWidth,
         prodImgBorderRadius: _prodImgBorderRadius,
         prodImgBorderColor: _prodImgBorderColor,
+        overrideHeadline: slot != null ? (slot['headline'] ?? '').toString() : null,
+        overrideAccent: slot != null ? (slot['accent'] ?? '').toString() : null,
+        overrideCta: slot != null ? (slot['ctaLabel'] ?? '').toString() : null,
         revision: _rev,
       );
       setState(() {
@@ -241,38 +423,62 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
   }
 
   Future<void> _persistNow() async {
+    _recordCurrentScopeOverride();
     final rounded = <String, double>{};
     _textSizes.forEach((k, v) => rounded[k] = double.parse(v.toStringAsFixed(2)));
+    final baseFsc = <String, dynamic>{
+      'logoVariant': _scope == 'stories_all' ? _logoVariant : (widget.logoVariant),
+      'logoScale': double.parse((_scope == 'stories_all' ? _logoScale : widget.logoScale).toStringAsFixed(2)),
+      'fontScale': double.parse((_scope == 'stories_all' ? _fontScale : widget.fontScale).toStringAsFixed(2)),
+      'textSizes': _scope == 'stories_all' ? rounded : widget.textSizes,
+      'colorVariation': {
+        'mode': _scope == 'stories_all' ? _colorMode : widget.colorMode,
+        'frequency': _scope == 'stories_all' ? _colorFreq : widget.colorFreq,
+        'fillMode': _scope == 'stories_all' ? _colorFill : widget.colorFill,
+        'applyToReel': true,
+        'gradientColors': widget.gradientColors,
+      },
+      'productImageConfig': _scope == 'stories_all'
+          ? {
+              'posX': _prodImgX,
+              'posY': _prodImgY,
+              'sizePct': _prodImgSizePct,
+              'frameMode': _prodImgFrameMode,
+              'wrapMode': _prodImgWrapMode,
+              'borderWidth': _prodImgBorderWidth,
+              'borderRadius': _prodImgBorderRadius,
+              'borderColor': _prodImgBorderColor,
+            }
+          : {
+              'posX': widget.prodImgX,
+              'posY': widget.prodImgY,
+              'sizePct': widget.prodImgSizePct,
+              'frameMode': widget.prodImgFrameMode,
+              'wrapMode': widget.prodImgWrapMode,
+              'borderWidth': widget.prodImgBorderWidth,
+              'borderRadius': widget.prodImgBorderRadius,
+              'borderColor': widget.prodImgBorderColor,
+            },
+      'storyOverrides': _storyOverrides,
+      if (_feedOverride != null) 'feedOverride': _feedOverride,
+    };
     try {
       await widget.api.saveBrand({
         'id': widget.activeBrand['id'],
-        'storyTemplateId': _templateId,
-        'feedTemplateId': _templateId,
-        'flyerStyleConfig': {
-          'logoVariant': _logoVariant,
-          'logoScale': double.parse(_logoScale.toStringAsFixed(2)),
-          'fontScale': double.parse(_fontScale.toStringAsFixed(2)),
-          'textSizes': rounded,
-          'colorVariation': {
-            'mode': _colorMode,
-            'frequency': _colorFreq,
-            'fillMode': _colorFill,
-            'applyToReel': true,
-            'gradientColors': widget.gradientColors,
-          },
-          'productImageConfig': {
-            'posX': _prodImgX,
-            'posY': _prodImgY,
-            'sizePct': _prodImgSizePct,
-            'frameMode': _prodImgFrameMode,
-            'wrapMode': _prodImgWrapMode,
-            'borderWidth': _prodImgBorderWidth,
-            'borderRadius': _prodImgBorderRadius,
-            'borderColor': _prodImgBorderColor,
-          },
-        },
+        if (_scope == 'stories_all') 'storyTemplateId': _templateId,
+        if (_scope == 'stories_all' && _feedOverride == null) 'feedTemplateId': _templateId,
+        if (_feedOverride?['templateId'] != null) 'feedTemplateId': _feedOverride!['templateId'],
+        'flyerStyleConfig': baseFsc,
       });
+      if (mounted) setState(() => _dirty = false);
     } catch (_) {}
+  }
+
+  void _discardAll() {
+    setState(() {
+      _initFromWidget();
+    });
+    _triggerPreview(immediate: true);
   }
 
   void _cancelHold() {
@@ -329,15 +535,19 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
   void _onPointerUpCanvas() {
     _cancelHold();
     if (_draggingNow) {
-      setState(() => _draggingNow = false);
+      setState(() {
+        _draggingNow = false;
+        _recordCurrentScopeOverride();
+      });
       _triggerPreview(immediate: true);
-      _persistNow();
     }
   }
 
   Future<void> _closeAndSave() async {
-    await _persistNow();
-    await widget.onRefreshBrand();
+    if (_dirty) {
+      await _persistNow();
+      await widget.onRefreshBrand();
+    }
     if (!mounted) return;
     Navigator.of(context).pop(
       FullscreenFlyerEditorResult(
@@ -359,24 +569,34 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
         prodImgBorderWidth: _prodImgBorderWidth,
         prodImgBorderRadius: _prodImgBorderRadius,
         prodImgBorderColor: _prodImgBorderColor,
+        updatedCopyDraft: _copyDraft,
+        copyDraftEdited: _copyEdited,
       ),
     );
   }
 
+  /// Superficie cristalina transparente (estilo GitHub Mobile) que deja ver el flyer en vivo detrás.
   Widget _glassPill({required Widget child, EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 10, vertical: 8), double radius = 24}) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
         child: Container(
           padding: padding,
           decoration: BoxDecoration(
-            color: const Color(0xB8121622),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                const Color(0x66161C2E),
+                const Color(0x4D0D111E),
+              ],
+            ),
             borderRadius: BorderRadius.circular(radius),
-            border: Border.all(color: Colors.white.withValues(alpha: 0.18), width: 1),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.28), width: 1),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.36),
+                color: Colors.black.withValues(alpha: 0.28),
                 blurRadius: 24,
                 offset: const Offset(0, 8),
               ),
@@ -408,7 +628,7 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
             onChanged: (v) => setState(() => _prodImgSizePct = v.round()),
             onChangeEnd: (_) {
               _triggerPreview(immediate: true);
-              _persistNow();
+              setState(() => _recordCurrentScopeOverride());
             },
           ),
           const Text('Ajuste con el contenido:', style: TextStyle(color: Colors.white70, fontSize: 11.5, fontWeight: FontWeight.w600)),
@@ -422,7 +642,7 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
                   onTap: () {
                     setState(() => _prodImgWrapMode = 'tight');
                     _triggerPreview(immediate: true);
-                    _persistNow();
+                    setState(() => _recordCurrentScopeOverride());
                   },
                 ),
               ),
@@ -434,7 +654,7 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
                   onTap: () {
                     setState(() => _prodImgWrapMode = 'front');
                     _triggerPreview(immediate: true);
-                    _persistNow();
+                    setState(() => _recordCurrentScopeOverride());
                   },
                 ),
               ),
@@ -452,7 +672,7 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
                   onTap: () {
                     setState(() => _prodImgFrameMode = 'framed');
                     _triggerPreview(immediate: true);
-                    _persistNow();
+                    setState(() => _recordCurrentScopeOverride());
                   },
                 ),
               ),
@@ -464,7 +684,7 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
                   onTap: () {
                     setState(() => _prodImgFrameMode = 'feathered');
                     _triggerPreview(immediate: true);
-                    _persistNow();
+                    setState(() => _recordCurrentScopeOverride());
                   },
                 ),
               ),
@@ -476,7 +696,7 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
                   onTap: () {
                     setState(() => _prodImgFrameMode = 'none');
                     _triggerPreview(immediate: true);
-                    _persistNow();
+                    setState(() => _recordCurrentScopeOverride());
                   },
                 ),
               ),
@@ -494,7 +714,7 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
               onChanged: (v) => setState(() => _prodImgBorderWidth = v.round()),
               onChangeEnd: (_) {
                 _triggerPreview(immediate: true);
-                _persistNow();
+                setState(() => _recordCurrentScopeOverride());
               },
             ),
             Wrap(
@@ -505,7 +725,7 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
                     onTap: () {
                       setState(() => _prodImgBorderColor = bc['hex'] as String);
                       _triggerPreview(immediate: true);
-                      _persistNow();
+                      setState(() => _recordCurrentScopeOverride());
                     },
                     child: Container(
                       width: 26,
@@ -535,7 +755,7 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
               onChanged: (v) => setState(() => _prodImgBorderRadius = v.round()),
               onChangeEnd: (_) {
                 _triggerPreview(immediate: true);
-                _persistNow();
+                setState(() => _recordCurrentScopeOverride());
               },
             ),
           ],
@@ -590,24 +810,96 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
         ],
       );
     } else if (_activeTool == 'text') {
+      void updateLiveCopy(String field, String val) {
+        if (_copyDraft == null) return;
+        if (_format == 'feed') {
+          if (_copyDraft!['feed'] is Map) (_copyDraft!['feed'] as Map)[field] = val;
+        } else if (_scope == 'stories_all') {
+          final st = (_copyDraft!['stories'] as List<dynamic>?) ?? [];
+          for (final item in st) {
+            if (item is Map) item[field] = val;
+          }
+        } else {
+          final slot = _activeCopySlot();
+          if (slot != null) slot[field] = val;
+        }
+        setState(() {
+          _copyEdited = true;
+          _dirty = true;
+        });
+        _triggerPreview();
+      }
+
+      InputDecoration darkInputDec(String lbl) => InputDecoration(
+            labelText: lbl,
+            labelStyle: const TextStyle(color: Colors.white70, fontSize: 11.5),
+            filled: true,
+            fillColor: Colors.white.withValues(alpha: 0.10),
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.24)),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.24)),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: const BorderSide(color: TrimixColors.pink, width: 1.4),
+            ),
+          );
+
       content = Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           _drawerHeader(
-            'Tamaños de textos (${widget.textSlots.length})',
+            'Textos y tamaños (${widget.textSlots.length})',
             extraAction: TextButton(
               onPressed: () {
                 setState(() {
                   _fontScale = 1.0;
                   _textSizes = _textSizes.map((k, _) => MapEntry(k, 1.0));
+                  _recordCurrentScopeOverride();
                 });
                 _triggerPreview(immediate: true);
-                _persistNow();
               },
               child: const Text('100%', style: TextStyle(color: TrimixColors.pink, fontSize: 11.5)),
             ),
           ),
+          if (_copyDraft != null) ...[
+            TextField(
+              controller: _liveHeadlineCtrl,
+              style: const TextStyle(color: Colors.white, fontSize: 12.5),
+              decoration: darkInputDec('Titular principal (en vivo)'),
+              onChanged: (v) => updateLiveCopy('headline', v),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _liveAccentCtrl,
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                    decoration: darkInputDec('Subtítulo / Acento'),
+                    onChanged: (v) => updateLiveCopy('accent', v),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: TextField(
+                    controller: _liveCtaCtrl,
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                    decoration: darkInputDec('Botón CTA'),
+                    onChanged: (v) => updateLiveCopy('ctaLabel', v),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
           Text('Escala general: ${(_fontScale * 100).round()}%', style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
           Slider(
             value: _fontScale,
@@ -615,11 +907,8 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
             max: 1.65,
             divisions: 20,
             activeColor: TrimixColors.pink,
-            onChanged: (v) => setState(() => _fontScale = v),
-            onChangeEnd: (_) {
-              _triggerPreview(immediate: true);
-              _persistNow();
-            },
+            onChanged: (v) => setState(() { _fontScale = v; _recordCurrentScopeOverride(); }),
+            onChangeEnd: (_) => _triggerPreview(immediate: true),
           ),
           for (final s in widget.textSlots) ...[
             Text('${s['label']}: ${((_textSizes[s['id']!] ?? 1.0) * 100).round()}%', style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
@@ -629,11 +918,8 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
               max: 1.85,
               divisions: 26,
               activeColor: TrimixColors.violet,
-              onChanged: (v) => setState(() => _textSizes[s['id']!] = v),
-              onChangeEnd: (_) {
-                _triggerPreview(immediate: true);
-                _persistNow();
-              },
+              onChanged: (v) => setState(() { _textSizes[s['id']!] = v; _recordCurrentScopeOverride(); }),
+              onChangeEnd: (_) => _triggerPreview(immediate: true),
             ),
           ],
         ],
@@ -653,7 +939,7 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
                   onTap: () {
                     setState(() => _colorMode = 'original');
                     _triggerPreview(immediate: true);
-                    _persistNow();
+                    setState(() => _recordCurrentScopeOverride());
                   },
                 ),
               ),
@@ -665,7 +951,7 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
                   onTap: () {
                     setState(() => _colorMode = 'random');
                     _triggerPreview(immediate: true);
-                    _persistNow();
+                    setState(() => _recordCurrentScopeOverride());
                   },
                 ),
               ),
@@ -683,7 +969,7 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
                   onTap: () {
                     setState(() => _colorFill = 'gradient');
                     _triggerPreview(immediate: true);
-                    _persistNow();
+                    setState(() => _recordCurrentScopeOverride());
                   },
                 ),
               ),
@@ -695,7 +981,7 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
                   onTap: () {
                     setState(() => _colorFill = 'gradient_transparent');
                     _triggerPreview(immediate: true);
-                    _persistNow();
+                    setState(() => _recordCurrentScopeOverride());
                   },
                 ),
               ),
@@ -707,7 +993,7 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
                   onTap: () {
                     setState(() => _colorFill = 'solid');
                     _triggerPreview(immediate: true);
-                    _persistNow();
+                    setState(() => _recordCurrentScopeOverride());
                   },
                 ),
               ),
@@ -752,7 +1038,7 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
                   onTap: () {
                     setState(() => _logoVariant = opt.$1);
                     _triggerPreview(immediate: true);
-                    _persistNow();
+                    setState(() => _recordCurrentScopeOverride());
                   },
                 ),
             ],
@@ -768,7 +1054,7 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
             onChanged: (v) => setState(() => _logoScale = v),
             onChangeEnd: (_) {
               _triggerPreview(immediate: true);
-              _persistNow();
+              setState(() => _recordCurrentScopeOverride());
             },
           ),
         ],
@@ -793,7 +1079,7 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
                   onTap: () {
                     setState(() => _templateId = id);
                     _triggerPreview(immediate: true);
-                    _persistNow();
+                    setState(() => _recordCurrentScopeOverride());
                   },
                   child: Container(
                     width: 78,
@@ -1092,63 +1378,144 @@ class _FullscreenFlyerEditorState extends State<FullscreenFlyerEditor> with Sing
             ),
           ),
 
-          // 2. Barra superior flotante transparente (Formato Historia 9:16 / Post 1:1 + Fijar + Listo)
+          // 2. Barra superior cristalina transparente: Alcance (3 Hist. / H1 / H2 / H3 / Post 1:1) + Aplicar / Descartar / Listo
           Positioned(
-            top: padTop + 8,
-            left: 12,
-            right: 12,
+            top: padTop + 6,
+            left: 10,
+            right: 10,
             child: _glassPill(
               radius: 20,
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  _darkPillChoice(
-                    label: '9:16',
-                    selected: isStory,
-                    onTap: () {
-                      setState(() => _format = 'story');
-                      _triggerPreview(immediate: true);
-                    },
-                  ),
-                  const SizedBox(width: 5),
-                  _darkPillChoice(
-                    label: '1:1',
-                    selected: !isStory,
-                    onTap: () {
-                      setState(() => _format = 'feed');
-                      _triggerPreview(immediate: true);
-                    },
-                  ),
-                  const Spacer(),
-                  if (_photoGrabbed) ...[
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: TrimixColors.ok,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        minimumSize: const Size(0, 32),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (final sc in const [
+                                ('stories_all', '3 Hist.'),
+                                ('story_0', 'H1'),
+                                ('story_1', 'H2'),
+                                ('story_2', 'H3'),
+                                ('feed', 'Post 1:1'),
+                              ]) ...[
+                                _darkPillChoice(
+                                  label: sc.$2,
+                                  selected: _scope == sc.$1,
+                                  onTap: () {
+                                    setState(() {
+                                      _scope = sc.$1;
+                                      _format = sc.$1 == 'feed' ? 'feed' : 'story';
+                                      _loadScopeValuesIntoState();
+                                    });
+                                    _triggerPreview(immediate: true);
+                                  },
+                                ),
+                                const SizedBox(width: 4),
+                              ],
+                            ],
+                          ),
+                        ),
                       ),
-                      onPressed: () {
-                        setState(() {
-                          _photoGrabbed = false;
-                          _draggingNow = false;
-                        });
-                        _triggerPreview(immediate: true);
-                        _persistNow();
-                      },
-                      child: const Text('✓ Fijar foto', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: TrimixColors.ink,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                      minimumSize: const Size(0, 32),
-                    ),
-                    onPressed: _closeAndSave,
-                    child: const Text('Listo', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                      const SizedBox(width: 6),
+                      if (_dirty) ...[
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.white70,
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            minimumSize: const Size(0, 30),
+                          ),
+                          onPressed: _discardAll,
+                          child: const Text('Descartar', style: TextStyle(fontSize: 11)),
+                        ),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: TrimixColors.pink,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            minimumSize: const Size(0, 30),
+                          ),
+                          onPressed: () async {
+                            await _persistNow();
+                            await widget.onRefreshBrand();
+                          },
+                          child: const Text('Aplicar', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: TrimixColors.ink,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                          minimumSize: const Size(0, 30),
+                        ),
+                        onPressed: _closeAndSave,
+                        child: const Text('Listo', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                      ),
+                    ],
                   ),
+                  if (_scope == 'stories_all' || _photoGrabbed) ...[
+                    const SizedBox(height: 5),
+                    Row(
+                      children: [
+                        if (_scope == 'stories_all') ...[
+                          const Text('Ver slide:', style: TextStyle(color: Colors.white70, fontSize: 10.5, fontWeight: FontWeight.w600)),
+                          const SizedBox(width: 6),
+                          for (var si = 0; si < 3; si++) ...[
+                            GestureDetector(
+                              onTap: () {
+                                setState(() {
+                                  _previewSlideIndex = si;
+                                  _syncLiveCopyControllers();
+                                });
+                                _triggerPreview(immediate: true);
+                              },
+                              child: Container(
+                                width: 22,
+                                height: 22,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: _previewSlideIndex == si ? Colors.white : Colors.white.withValues(alpha: 0.16),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Text(
+                                  '${si + 1}',
+                                  style: TextStyle(
+                                    color: _previewSlideIndex == si ? TrimixColors.ink : Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                          ],
+                        ],
+                        const Spacer(),
+                        if (_photoGrabbed)
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: TrimixColors.ok,
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              minimumSize: const Size(0, 26),
+                            ),
+                            onPressed: () {
+                              setState(() {
+                                _photoGrabbed = false;
+                                _draggingNow = false;
+                                _recordCurrentScopeOverride();
+                              });
+                              _triggerPreview(immediate: true);
+                            },
+                            child: const Text('✓ Fijar foto', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),

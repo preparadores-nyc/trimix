@@ -2789,6 +2789,9 @@ async function refreshSessionAndBrands() {
     renderReelCustomizer(b);
     updateSidebarStepCompletion(b);
     updateLaunchSummary();
+    if (brandSwitched || !tabSavedBrandSnapshots[b.id]) {
+      captureTabSnapshotsForBrand(b);
+    }
     if (brandSwitched || !currentJobId) {
       await loadActiveBrandJobs(b.id);
     }
@@ -4128,6 +4131,7 @@ async function loadCopyDraftFromServer({ resetDirty = true } = {}) {
     if ($('copyEditorStatus')) {
       $('copyEditorStatus').textContent = `Textos cargados (${stCount} Historias + Post Cuadrado + Reel) para "${prodLabel}". Puedes editar, aplicar llenado sugerido por tono o guardar como plantilla.`;
     }
+    syncDesignCaptionFromDraft();
     renderCopyEditorFields();
   } catch (err) {
     if ($('copyEditorStatus')) $('copyEditorStatus').textContent = `No se pudieron cargar los textos: ${err.message}`;
@@ -4284,6 +4288,7 @@ $('btnSuggestCopyByTone')?.addEventListener('click', async () => {
     copyDraftState = res.draft;
     copyDraftBrandId = activeBrandId;
     markCopyDraftDirty(`¡Llenado sugerido aplicado en tono "${tone}"! Revisa, ajusta o guarda como plantilla.`);
+    syncDesignCaptionFromDraft();
     renderCopyEditorFields();
   } catch (err) {
     if ($('copyEditorStatus')) $('copyEditorStatus').textContent = `Error generando sugerencia: ${err.message}`;
@@ -4486,15 +4491,434 @@ $('btnDlAndroid')?.addEventListener('click', () => {
   }
 })();
 
-// ===== EDITOR EN PANTALLA COMPLETA CON BARRA FLOTANTE TRANSPARENTE (HISTORIAS 9:16 Y POSTS 1:1) =====
+// =========================================================================
+// DESCRIPCIÓN PARA REDES EN PESTAÑA DISEÑO + BARRA APLICAR/DESCARTAR + REESTABLECER POR PESTAÑA
+// =========================================================================
+function syncDesignCaptionFromDraft() {
+  const ta = $('designCaptionTextarea');
+  if (!ta) return;
+  const txt = String(copyDraftState?.caption || '');
+  if (ta.value !== txt) ta.value = txt;
+  if ($('designCaptionBadge')) {
+    $('designCaptionBadge').textContent = copyDraftDirty ? 'Editada · Lista para publicar' : (txt ? 'Lista · Editable' : 'Instagram y Facebook · Opcional');
+  }
+}
+
+$('accSocialCaption')?.addEventListener('toggle', () => {
+  if ($('accSocialCaption')?.open && (!copyDraftState || copyDraftBrandId !== activeBrandId)) {
+    loadCopyDraftFromServer({ resetDirty: false });
+  } else if ($('accSocialCaption')?.open) {
+    syncDesignCaptionFromDraft();
+  }
+});
+
+$('designCaptionTextarea')?.addEventListener('input', () => {
+  const val = $('designCaptionTextarea')?.value || '';
+  if (!copyDraftState) {
+    copyDraftState = { stories: [], feed: null, reel: null, caption: val };
+    copyDraftBrandId = activeBrandId;
+  } else {
+    copyDraftState.caption = val;
+  }
+  markCopyDraftDirty('Descripción para redes actualizada.');
+  if ($('designCaptionBadge')) $('designCaptionBadge').textContent = 'Editada · Lista para publicar';
+  markTabDirty('style');
+});
+
+$('btnLoadDesignCaption')?.addEventListener('click', async () => {
+  if ($('designCaptionStatus')) $('designCaptionStatus').textContent = 'Cargando descripción sugerida...';
+  await loadCopyDraftFromServer({ resetDirty: false });
+  syncDesignCaptionFromDraft();
+  if ($('designCaptionStatus')) $('designCaptionStatus').textContent = 'Descripción sugerida cargada para esta página.';
+});
+
+$('btnSuggestDesignCaption')?.addEventListener('click', async () => {
+  if ($('designCaptionStatus')) $('designCaptionStatus').textContent = 'Generando descripción con el tono elegido...';
+  $('btnSuggestCopyByTone')?.click();
+  setTimeout(() => {
+    syncDesignCaptionFromDraft();
+    if ($('designCaptionStatus')) $('designCaptionStatus').textContent = 'Descripción regenerada según el tono activo.';
+  }, 900);
+});
+
+$('btnCopyDesignCaption')?.addEventListener('click', async () => {
+  const txt = $('designCaptionTextarea')?.value || '';
+  if (!txt) return;
+  try {
+    await navigator.clipboard.writeText(txt);
+    if ($('designCaptionStatus')) $('designCaptionStatus').textContent = '✓ Descripción copiada al portapapeles.';
+  } catch {}
+});
+
+// ---- Control Aplicar / Descartar / Reestablecer por cada pestaña (Pasos 1 a 5) ----
+const TAB_VIEW_TO_KEY = {
+  'paso-conectar': 'connect',
+  'paso-negocio': 'business',
+  'paso-tema': 'topics',
+  'paso-estilo': 'style',
+  'paso-publicar': 'publish'
+};
+const tabDirtyState = { connect: false, business: false, topics: false, style: false, publish: false };
+let tabSavedBrandSnapshots = {};
+let suppressTabDirty = false;
+
+function captureTabSnapshotsForBrand(brandObj) {
+  if (!brandObj) return;
+  const clone = JSON.parse(JSON.stringify(brandObj));
+  tabSavedBrandSnapshots[brandObj.id] = clone;
+  Object.keys(tabDirtyState).forEach((k) => setTabDirty(k, false));
+}
+
+function setTabDirty(tabKey, isDirty) {
+  if (!Object.prototype.hasOwnProperty.call(tabDirtyState, tabKey)) return;
+  tabDirtyState[tabKey] = Boolean(isDirty);
+  const bar = document.querySelector(`[data-tab-bar="${tabKey}"]`);
+  if (bar) bar.style.display = tabDirtyState[tabKey] ? 'flex' : 'none';
+}
+
+function markTabDirty(tabKey) {
+  if (suppressTabDirty) return;
+  setTabDirty(tabKey, true);
+}
+
+// Detectar cambios en cualquier campo dentro de cada pestaña
+Object.entries(TAB_VIEW_TO_KEY).forEach(([viewId, tabKey]) => {
+  const sec = $(`view-${viewId}`);
+  if (!sec) return;
+  const onMutate = (ev) => {
+    const t = ev.target;
+    if (!t || t.closest('[data-tab-bar]') || t.type === 'file') return;
+    if (t.matches('input, select, textarea')) {
+      markTabDirty(tabKey);
+    }
+  };
+  sec.addEventListener('input', onMutate);
+  sec.addEventListener('change', onMutate);
+});
+
+async function applyTabChanges(tabKey) {
+  if (!activeBrandId) return;
+  const b = getActiveBrandObj();
+  if (!b) return;
+  try {
+    if (tabKey === 'connect') {
+      const targets = selectedChannels();
+      await api('/api/brands', {
+        method: 'POST',
+        body: JSON.stringify({
+          id: activeBrandId,
+          schedule: { ...(b.schedule || {}), targets }
+        })
+      });
+      if ($('credsMsg')) $('credsMsg').textContent = '✓ Cambios aplicados en Conectar.';
+    } else if (tabKey === 'business') {
+      await api('/api/brands', {
+        method: 'POST',
+        body: JSON.stringify({
+          id: activeBrandId,
+          name: $('mName')?.value?.trim() || b.name,
+          website: $('mWeb')?.value?.trim() || '',
+          whatsapp: $('mWa')?.value?.trim() || $('anWa')?.value?.trim() || '',
+          analysisSourceUrl: $('anSource')?.value?.trim() || '',
+          analysisOptions: {
+            useWeb: Boolean($('chkAnalyzeWeb')?.checked),
+            usePdf: Boolean($('chkAnalyzePdf')?.checked)
+          }
+        })
+      });
+      if ($('brandMsg')) $('brandMsg').textContent = '✓ Cambios aplicados en Negocio.';
+    } else if (tabKey === 'topics') {
+      const checked = [...document.querySelectorAll('#contentAnglesGrid input[type="checkbox"]:checked')].map((i) => i.value);
+      await api('/api/brands', {
+        method: 'POST',
+        body: JSON.stringify({
+          id: activeBrandId,
+          topicMode: getSelectedTopicMode(),
+          dailyStoriesProductCount: Math.max(1, Math.min(20, Number($('dailyStoriesCountSelect')?.value || 1))),
+          customScope: getSelectedCustomScope(),
+          customTopic: $('customTopicInput')?.value?.trim() || '',
+          dailyCustomTopics: collectPerDayPlannerFromDom(),
+          contentAngles: checked.length ? checked : ['detallar_pedido'],
+          contentCustomPrompt: $('contentCustomPrompt')?.value?.trim() || ''
+        })
+      });
+      if ($('contentStrategyMsg')) $('contentStrategyMsg').textContent = '✓ Cambios aplicados en Temas.';
+    } else if (tabKey === 'style') {
+      await persistFlyerStyleConfig(false);
+      await persistReelConfig(null, false);
+    } else if (tabKey === 'publish') {
+      const enabled = $('schedEnabled')?.value === 'true';
+      const timeVal = $('schedTime')?.value || '11:00';
+      await api(`/api/brands/${activeBrandId}/schedule`, {
+        method: 'POST',
+        body: JSON.stringify({ enabled, time: timeVal, targets: selectedChannels() })
+      });
+      if ($('schedMsg')) $('schedMsg').textContent = '✓ Cambios aplicados en Publicar.';
+    }
+    suppressTabDirty = true;
+    await refreshSessionAndBrands();
+    captureTabSnapshotsForBrand(getActiveBrandObj());
+    suppressTabDirty = false;
+  } catch (err) {
+    suppressTabDirty = false;
+    alert(err.message || 'No se pudieron aplicar los cambios.');
+  }
+}
+
+async function discardTabChanges(tabKey) {
+  if (!activeBrandId) return;
+  const snap = tabSavedBrandSnapshots[activeBrandId];
+  if (!snap) {
+    suppressTabDirty = true;
+    await refreshSessionAndBrands();
+    setTabDirty(tabKey, false);
+    suppressTabDirty = false;
+    return;
+  }
+  try {
+    // Si en Diseño o Temas hubo auto-guardados en vivo, restaurar la versión previa guardada en el servidor
+    if (tabKey === 'style') {
+      await api('/api/brands', {
+        method: 'POST',
+        body: JSON.stringify({
+          id: activeBrandId,
+          storyTemplateId: snap.storyTemplateId,
+          feedTemplateId: snap.feedTemplateId,
+          templateRotation: snap.templateRotation,
+          flyerStyleConfig: snap.flyerStyleConfig,
+          reelConfig: snap.reelConfig
+        })
+      });
+    } else if (tabKey === 'topics') {
+      await api('/api/brands', {
+        method: 'POST',
+        body: JSON.stringify({
+          id: activeBrandId,
+          topicMode: snap.topicMode,
+          dailyStoriesProductCount: snap.dailyStoriesProductCount,
+          customScope: snap.customScope,
+          customTopic: snap.customTopic,
+          dailyCustomTopics: snap.dailyCustomTopics,
+          contentAngles: snap.contentAngles,
+          contentCustomPrompt: snap.contentCustomPrompt
+        })
+      });
+    } else if (tabKey === 'business') {
+      await api('/api/brands', {
+        method: 'POST',
+        body: JSON.stringify({
+          id: activeBrandId,
+          name: snap.name,
+          website: snap.website,
+          whatsapp: snap.whatsapp,
+          analysisSourceUrl: snap.analysisSourceUrl,
+          analysisOptions: snap.analysisOptions
+        })
+      });
+    } else if (tabKey === 'connect' || tabKey === 'publish') {
+      await api('/api/brands', {
+        method: 'POST',
+        body: JSON.stringify({
+          id: activeBrandId,
+          schedule: snap.schedule
+        })
+      });
+    }
+    suppressTabDirty = true;
+    await refreshSessionAndBrands();
+    setTabDirty(tabKey, false);
+    if (tabKey === 'style') scheduleLiveDesignPreviewReload(true);
+    suppressTabDirty = false;
+  } catch (err) {
+    suppressTabDirty = false;
+    alert(err.message || 'No se pudieron descartar los cambios.');
+  }
+}
+
+async function resetTabToFactoryDefaults(tabKey) {
+  if (!activeBrandId) return;
+  const labelMap = {
+    connect: 'Conectar',
+    business: 'Negocio',
+    topics: 'Temas',
+    style: 'Diseño',
+    publish: 'Publicar'
+  };
+  const lbl = labelMap[tabKey] || tabKey;
+  if (!confirm(`¿Reestablecer la pestaña "${lbl}" a sus valores de fábrica creados tras analizar tu página o PDF?`)) return;
+  try {
+    await api(`/api/brands/${encodeURIComponent(activeBrandId)}/reset-tab`, {
+      method: 'POST',
+      body: JSON.stringify({ tab: tabKey })
+    });
+    if (tabKey === 'style') {
+      copyDraftState = null;
+      copyDraftDirty = false;
+    }
+    suppressTabDirty = true;
+    await refreshSessionAndBrands();
+    captureTabSnapshotsForBrand(getActiveBrandObj());
+    if (tabKey === 'style') scheduleLiveDesignPreviewReload(true);
+    suppressTabDirty = false;
+  } catch (err) {
+    suppressTabDirty = false;
+    alert(err.message || 'No se pudo reestablecer esta pestaña.');
+  }
+}
+
+document.querySelectorAll('[data-tab-apply]').forEach((btn) => {
+  btn.addEventListener('click', () => applyTabChanges(btn.dataset.tabApply));
+});
+document.querySelectorAll('[data-tab-discard]').forEach((btn) => {
+  btn.addEventListener('click', () => discardTabChanges(btn.dataset.tabDiscard));
+});
+document.querySelectorAll('[data-reset-tab]').forEach((btn) => {
+  btn.addEventListener('click', () => resetTabToFactoryDefaults(btn.dataset.resetTab));
+});
+
+// ===== EDITOR EN PANTALLA COMPLETA CON BARRA CRISTALINA TRANSPARENTE (HISTORIAS 3 JUNTAS / DE A UNA Y POST 1:1) =====
 let fsModalOpen = false;
 let fsActiveTool = '';
+let fsScope = 'stories_all'; // 'stories_all' | 'story_0' | 'story_1' | 'story_2' | 'feed'
+let fsPreviewSlideIndex = 0; // 0 | 1 | 2
+let fsSnapshotBeforeOpen = null;
+let fsDirty = false;
 let fsPhotoGrabbed = false;
 let fsDraggingNow = false;
 let fsHoldTimer = null;
 let fsHoldRaf = null;
 let fsHoldStartMs = 0;
 let fsHoldStartPt = null;
+let fsWorkingConfig = null; // copia editable de flyerStyleConfig (incl. storyOverrides y feedOverride)
+
+function setFsDirty(v) {
+  fsDirty = Boolean(v);
+  if ($('btnFsApply')) $('btnFsApply').style.display = fsDirty ? 'inline-flex' : 'none';
+  if ($('btnFsDiscard')) $('btnFsDiscard').style.display = fsDirty ? 'inline-flex' : 'none';
+}
+
+function getFsEffectiveFormat() {
+  return fsScope === 'feed' ? 'feed' : 'story';
+}
+
+function getFsEffectiveSlideIndex() {
+  if (fsScope === 'story_0') return 0;
+  if (fsScope === 'story_1') return 1;
+  if (fsScope === 'story_2') return 2;
+  if (fsScope === 'feed') return 0;
+  return fsPreviewSlideIndex;
+}
+
+function getFsTargetStyleObject() {
+  if (!fsWorkingConfig) return collectFlyerStyleConfigFromDom();
+  const base = fsWorkingConfig;
+  if (fsScope === 'stories_all') return base;
+  if (fsScope === 'feed') {
+    const ov = base.feedOverride || {};
+    return {
+      ...base,
+      ...ov,
+      textSizes: { ...(base.textSizes || {}), ...(ov.textSizes || {}) },
+      colorVariation: { ...(base.colorVariation || {}), ...(ov.colorVariation || {}) },
+      productImageConfig: { ...(base.productImageConfig || {}), ...(ov.productImageConfig || {}) }
+    };
+  }
+  const idx = String(getFsEffectiveSlideIndex());
+  const ov = (base.storyOverrides && base.storyOverrides[idx]) || {};
+  return {
+    ...base,
+    ...ov,
+    textSizes: { ...(base.textSizes || {}), ...(ov.textSizes || {}) },
+    colorVariation: { ...(base.colorVariation || {}), ...(ov.colorVariation || {}) },
+    productImageConfig: { ...(base.productImageConfig || {}), ...(ov.productImageConfig || {}) }
+  };
+}
+
+function getFsActiveTemplateId() {
+  const b = getActiveBrandObj();
+  const fallbackTpl = (b?.storyTemplateId && b.storyTemplateId !== 'ai-auto') ? b.storyTemplateId : 'glass-pink';
+  if (!fsWorkingConfig) return fallbackTpl;
+  if (fsScope === 'feed') return fsWorkingConfig.feedOverride?.templateId || b?.feedTemplateId || fallbackTpl;
+  if (fsScope.startsWith('story_')) {
+    const idx = String(getFsEffectiveSlideIndex());
+    return fsWorkingConfig.storyOverrides?.[idx]?.templateId || fallbackTpl;
+  }
+  return fallbackTpl;
+}
+
+function patchFsWorkingStyle(mutator) {
+  if (!fsWorkingConfig) fsWorkingConfig = JSON.parse(JSON.stringify(collectFlyerStyleConfigFromDom()));
+  if (fsScope === 'stories_all') {
+    mutator(fsWorkingConfig);
+  } else if (fsScope === 'feed') {
+    if (!fsWorkingConfig.feedOverride) fsWorkingConfig.feedOverride = {};
+    mutator(fsWorkingConfig.feedOverride, fsWorkingConfig);
+  } else {
+    const idx = String(getFsEffectiveSlideIndex());
+    if (!fsWorkingConfig.storyOverrides) fsWorkingConfig.storyOverrides = {};
+    if (!fsWorkingConfig.storyOverrides[idx]) fsWorkingConfig.storyOverrides[idx] = {};
+    mutator(fsWorkingConfig.storyOverrides[idx], fsWorkingConfig);
+  }
+  setFsDirty(true);
+}
+
+function buildFsPreviewUrl() {
+  const eff = getFsTargetStyleObject();
+  const tplId = getFsActiveTemplateId();
+  const fmt = getFsEffectiveFormat();
+  const slideIdx = getFsEffectiveSlideIndex();
+  const params = new URLSearchParams({
+    format: fmt,
+    slideIndex: String(slideIdx),
+    brandId: activeBrandId || '',
+    logoVariant: eff.logoVariant || 'auto',
+    logoScale: String(eff.logoScale ?? 1.0),
+    fontScale: String(eff.fontScale ?? 1.0),
+    textSizes: JSON.stringify(eff.textSizes || {}),
+    colorMode: eff.colorVariation?.mode || 'original',
+    colorFreq: eff.colorVariation?.frequency || 'per_piece',
+    colorFill: eff.colorVariation?.fillMode || 'gradient',
+    seedSalt: String(liveDesignSeedSalt),
+    prodImgX: String(eff.productImageConfig?.posX ?? 50),
+    prodImgY: String(eff.productImageConfig?.posY ?? 24),
+    prodImgSizePct: String(eff.productImageConfig?.sizePct ?? 36),
+    prodImgFrameMode: eff.productImageConfig?.frameMode || 'framed',
+    prodImgWrapMode: eff.productImageConfig?.wrapMode || 'tight',
+    prodImgBorderWidth: String(eff.productImageConfig?.borderWidth ?? 6),
+    prodImgBorderRadius: String(eff.productImageConfig?.borderRadius ?? 20),
+    prodImgBorderColor: eff.productImageConfig?.borderColor || '#ffffff'
+  });
+  if (Array.isArray(eff.colorVariation?.gradientColors) && eff.colorVariation.gradientColors.length >= 2) {
+    params.set('gradColors', eff.colorVariation.gradientColors.join(','));
+  }
+  // Inyectar textos editados en vivo si existen en copyDraftState
+  const slotCopy = fmt === 'feed' ? copyDraftState?.feed : copyDraftState?.stories?.[slideIdx];
+  if (slotCopy && copyDraftDirty) {
+    if (slotCopy.tag) params.set('overrideTag', slotCopy.tag);
+    if (slotCopy.headline) params.set('overrideHeadline', slotCopy.headline);
+    if (slotCopy.accent !== undefined) params.set('overrideAccent', slotCopy.accent);
+    if (slotCopy.detailDescription) params.set('overrideDetail', slotCopy.detailDescription);
+    if (slotCopy.ctaLabel) params.set('overrideCta', slotCopy.ctaLabel);
+  }
+  if (authToken) params.set('token', authToken);
+  return `${API_BASE}/api/templates/${encodeURIComponent(tplId)}/preview?${params.toString()}`;
+}
+
+function pushInstantFsStyleToIframe() {
+  const eff = getFsTargetStyleObject();
+  updateFsPhotoOverlayBox();
+  const ifr = $('fsDesignIframe');
+  if (!ifr || !ifr.contentWindow) return;
+  try {
+    ifr.contentWindow.postMessage({
+      type: 'trimix-live-style',
+      fontScale: eff.fontScale ?? 1.0,
+      logoScale: eff.logoScale ?? 1.0,
+      textSizes: eff.textSizes || {},
+      productImageConfig: eff.productImageConfig || {}
+    }, '*');
+  } catch {}
+}
 
 function fitFullScreenIframe() {
   const modal = $('fullScreenDesignModal');
@@ -4504,7 +4928,7 @@ function fitFullScreenIframe() {
   if (!modal || !vp || !ifr || !stage || !fsModalOpen) return;
   const maxW = Math.max(240, stage.clientWidth - 28);
   const maxH = Math.max(260, stage.clientHeight - 16);
-  const isFeed = liveDesignFormat === 'feed';
+  const isFeed = getFsEffectiveFormat() === 'feed';
   const aspect = isFeed ? 1 : (9 / 16);
   let targetH = maxH;
   let targetW = targetH * aspect;
@@ -4545,13 +4969,15 @@ function updateFsPhotoOverlayBox() {
   surf.classList.toggle('is-grabbed', fsPhotoGrabbed);
   box.classList.toggle('is-grabbed', fsPhotoGrabbed);
   if (!hasPhoto) return;
-  const posX = Math.max(8, Math.min(92, Number($('prodImgPosX')?.value || 50)));
-  const posY = Math.max(10, Math.min(88, Number($('prodImgPosY')?.value || 24)));
-  const sizePct = Math.max(16, Math.min(72, Number($('prodImgSizePct')?.value || 36)));
+  const eff = getFsTargetStyleObject();
+  const pic = eff.productImageConfig || {};
+  const posX = Math.max(8, Math.min(92, Number(pic.posX ?? 50)));
+  const posY = Math.max(10, Math.min(88, Number(pic.posY ?? 24)));
+  const sizePct = Math.max(16, Math.min(72, Number(pic.sizePct ?? 36)));
   box.style.left = `${posX}%`;
   box.style.top = `${posY}%`;
   box.style.width = `${sizePct}%`;
-  box.style.height = liveDesignFormat === 'feed'
+  box.style.height = getFsEffectiveFormat() === 'feed'
     ? `${sizePct}%`
     : `${Math.min(48, Math.round(sizePct * (1080 / 1920)))}%`;
   if (badge) {
@@ -4562,28 +4988,107 @@ function updateFsPhotoOverlayBox() {
 function reloadFullScreenIframe() {
   const ifr = $('fsDesignIframe');
   if (!ifr || !fsModalOpen) return;
-  const b = getActiveBrandObj();
-  const activeTplId = b?.storyTemplateId && b.storyTemplateId !== 'ai-auto' ? b.storyTemplateId : 'glass-pink';
-  const tplObj = myTemplates.find((x) => x.id === activeTplId);
-  if ($('fsStudioTitle')) $('fsStudioTitle').textContent = tplObj?.name || activeTplId;
-  if ($('btnFsFmtStory')) $('btnFsFmtStory').classList.toggle('active', liveDesignFormat === 'story');
-  if ($('btnFsFmtFeed')) $('btnFsFmtFeed').classList.toggle('active', liveDesignFormat === 'feed');
+  const tplId = getFsActiveTemplateId();
+  const tplObj = myTemplates.find((x) => x.id === tplId);
+  const scopeLabel = fsScope === 'stories_all'
+    ? `3 Historias juntas (Viendo H${fsPreviewSlideIndex + 1})`
+    : fsScope === 'feed'
+      ? 'Post Cuadrado 1:1'
+      : `Historia ${getFsEffectiveSlideIndex() + 1} individual`;
+  if ($('fsStudioTitle')) $('fsStudioTitle').textContent = `${tplObj?.name || tplId} · ${scopeLabel}`;
+  document.querySelectorAll('[data-fs-scope]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.fsScope === fsScope);
+  });
+  if ($('fsSlidePreviewPills')) {
+    $('fsSlidePreviewPills').style.display = fsScope === 'stories_all' ? 'inline-flex' : 'none';
+  }
+  document.querySelectorAll('[data-fs-slide]').forEach((btn) => {
+    btn.classList.toggle('active', Number(btn.dataset.fsSlide) === fsPreviewSlideIndex);
+  });
   fitFullScreenIframe();
-  ifr.src = buildLiveDesignPreviewUrl();
+  ifr.src = buildFsPreviewUrl();
 }
 
 function openFullScreenDesignEditor() {
   const modal = $('fullScreenDesignModal');
-  if (!modal) return;
+  const b = getActiveBrandObj();
+  if (!modal || !b) return;
   fsModalOpen = true;
   fsPhotoGrabbed = false;
   fsDraggingNow = false;
   fsActiveTool = '';
+  fsScope = liveDesignFormat === 'feed' ? 'feed' : 'stories_all';
+  fsPreviewSlideIndex = 0;
+  const domCfg = collectFlyerStyleConfigFromDom();
+  fsWorkingConfig = JSON.parse(JSON.stringify({
+    ...domCfg,
+    ...(b.flyerStyleConfig?.storyOverrides ? { storyOverrides: b.flyerStyleConfig.storyOverrides } : {}),
+    ...(b.flyerStyleConfig?.feedOverride ? { feedOverride: b.flyerStyleConfig.feedOverride } : {})
+  }));
+  fsSnapshotBeforeOpen = {
+    storyTemplateId: b.storyTemplateId,
+    feedTemplateId: b.feedTemplateId,
+    flyerStyleConfig: JSON.parse(JSON.stringify(fsWorkingConfig)),
+    copyDraft: copyDraftState ? JSON.parse(JSON.stringify(copyDraftState)) : null,
+    copyDirty: copyDraftDirty
+  };
+  setFsDirty(false);
   modal.style.display = 'flex';
   document.body.style.overflow = 'hidden';
   if ($('fsToolDrawer')) $('fsToolDrawer').style.display = 'none';
-  document.querySelectorAll('[data-fs-tool]').forEach((b) => b.classList.remove('active'));
+  document.querySelectorAll('[data-fs-tool]').forEach((el) => el.classList.remove('active'));
+  if (!copyDraftState || copyDraftBrandId !== activeBrandId) {
+    loadCopyDraftFromServer({ resetDirty: false }).catch(() => {});
+  }
   reloadFullScreenIframe();
+}
+
+async function applyFullScreenChanges({ closeAfter = false } = {}) {
+  if (!activeBrandId || !fsWorkingConfig) {
+    if (closeAfter) closeFullScreenDesignEditor();
+    return;
+  }
+  const b = getActiveBrandObj();
+  const nextStoryTpl = b?.storyTemplateId || 'glass-pink';
+  const nextFeedTpl = fsWorkingConfig.feedOverride?.templateId || b?.feedTemplateId || nextStoryTpl;
+  try {
+    await api('/api/brands', {
+      method: 'POST',
+      body: JSON.stringify({
+        id: activeBrandId,
+        storyTemplateId: nextStoryTpl,
+        feedTemplateId: nextFeedTpl,
+        flyerStyleConfig: fsWorkingConfig
+      })
+    });
+    setFsDirty(false);
+    suppressTabDirty = true;
+    await refreshSessionAndBrands();
+    captureTabSnapshotsForBrand(getActiveBrandObj());
+    suppressTabDirty = false;
+    if (closeAfter) closeFullScreenDesignEditor();
+  } catch (err) {
+    suppressTabDirty = false;
+    alert(err.message || 'No se pudieron aplicar los cambios.');
+  }
+}
+
+function discardFullScreenChanges() {
+  if (!fsSnapshotBeforeOpen) return;
+  const b = getActiveBrandObj();
+  if (b) {
+    b.storyTemplateId = fsSnapshotBeforeOpen.storyTemplateId;
+    b.feedTemplateId = fsSnapshotBeforeOpen.feedTemplateId;
+    b.flyerStyleConfig = JSON.parse(JSON.stringify(fsSnapshotBeforeOpen.flyerStyleConfig));
+  }
+  fsWorkingConfig = JSON.parse(JSON.stringify(fsSnapshotBeforeOpen.flyerStyleConfig));
+  if (fsSnapshotBeforeOpen.copyDraft) {
+    copyDraftState = JSON.parse(JSON.stringify(fsSnapshotBeforeOpen.copyDraft));
+    copyDraftDirty = fsSnapshotBeforeOpen.copyDirty;
+  }
+  setFsDirty(false);
+  reloadFullScreenIframe();
+  if (fsActiveTool) renderFsToolDrawer(fsActiveTool);
 }
 
 function closeFullScreenDesignEditor() {
@@ -4612,24 +5117,38 @@ function renderFsToolDrawer(tool) {
     drawer.innerHTML = '';
     return;
   }
-  const cfg = collectFlyerStyleConfigFromDom();
-  const b = getActiveBrandObj();
-  const activeTplId = b?.storyTemplateId && b.storyTemplateId !== 'ai-auto' ? b.storyTemplateId : 'glass-pink';
+  const eff = getFsTargetStyleObject();
+  const activeTplId = getFsActiveTemplateId();
   const tplObj = myTemplates.find((x) => x.id === activeTplId);
   const slots = Array.isArray(tplObj?.textSlots) && tplObj.textSlots.length ? tplObj.textSlots : ALL_TEXT_SLOTS_FALLBACK;
+  const fmt = getFsEffectiveFormat();
+  const slideIdx = getFsEffectiveSlideIndex();
+  const scopeTag = fsScope === 'stories_all'
+    ? 'Las 3 Historias'
+    : fsScope === 'feed'
+      ? 'Post 1:1'
+      : `Historia ${slideIdx + 1}`;
 
   let bodyHtml = '';
   if (tool === 'photo') {
-    const pic = cfg.productImageConfig;
+    const pic = eff.productImageConfig || {};
     bodyHtml = `
       <div class="fs-drawer-head">
-        <strong>Foto de producto (mantén 2s para mover)</strong>
+        <strong>Foto de producto · ${escHtml(scopeTag)} (mantén 2s para mover)</strong>
         <button type="button" class="fs-drawer-close" data-fs-close-drawer>Ocultar</button>
       </div>
       <div class="fs-drawer-grid">
         <div>
-          <label>Tamaño de imagen: <span id="fsLblSize">${pic.sizePct}%</span></label>
-          <input type="range" min="16" max="72" step="1" value="${pic.sizePct}" id="fsRngSize" />
+          <label>Posición X: <span id="fsLblX">${pic.posX ?? 50}%</span></label>
+          <input type="range" min="8" max="92" step="1" value="${pic.posX ?? 50}" id="fsRngX" />
+        </div>
+        <div>
+          <label>Posición Y: <span id="fsLblY">${pic.posY ?? 24}%</span></label>
+          <input type="range" min="10" max="88" step="1" value="${pic.posY ?? 24}" id="fsRngY" />
+        </div>
+        <div>
+          <label>Tamaño de imagen: <span id="fsLblSize">${pic.sizePct ?? 36}%</span></label>
+          <input type="range" min="16" max="72" step="1" value="${pic.sizePct ?? 36}" id="fsRngSize" />
         </div>
         <div>
           <label>Ajuste con el contenido</label>
@@ -4641,15 +5160,15 @@ function renderFsToolDrawer(tool) {
         <div>
           <label>Marco de la imagen</label>
           <select id="fsSelFrame">
-            <option value="framed" ${pic.frameMode === 'framed' ? 'selected' : ''}>Con marco (grosor ajustable)</option>
+            <option value="framed" ${(pic.frameMode || 'framed') === 'framed' ? 'selected' : ''}>Con marco (grosor ajustable)</option>
             <option value="feathered" ${pic.frameMode === 'feathered' ? 'selected' : ''}>Sin marco (borde difuminado)</option>
             <option value="none" ${pic.frameMode === 'none' ? 'selected' : ''}>Sin marco (eliminación completa)</option>
           </select>
         </div>
-        ${pic.frameMode === 'framed' ? `
+        ${(pic.frameMode || 'framed') === 'framed' ? `
           <div>
-            <label>Grosor del borde: <span id="fsLblBw">${pic.borderWidth}px</span></label>
-            <input type="range" min="0" max="24" step="1" value="${pic.borderWidth}" id="fsRngBw" />
+            <label>Grosor del borde: <span id="fsLblBw">${pic.borderWidth ?? 6}px</span></label>
+            <input type="range" min="0" max="24" step="1" value="${pic.borderWidth ?? 6}" id="fsRngBw" />
           </div>
           <div>
             <label>Color del borde</label>
@@ -4658,25 +5177,38 @@ function renderFsToolDrawer(tool) {
         ` : ''}
         ${pic.frameMode !== 'feathered' ? `
           <div>
-            <label>Esquinas redondeadas: <span id="fsLblBr">${pic.borderRadius}%</span></label>
-            <input type="range" min="0" max="50" step="2" value="${pic.borderRadius}" id="fsRngBr" />
+            <label>Esquinas redondeadas: <span id="fsLblBr">${pic.borderRadius ?? 20}%</span></label>
+            <input type="range" min="0" max="50" step="2" value="${pic.borderRadius ?? 20}" id="fsRngBr" />
           </div>
         ` : ''}
       </div>
     `;
   } else if (tool === 'text') {
+    const slotCopy = fmt === 'feed' ? (copyDraftState?.feed || {}) : (copyDraftState?.stories?.[slideIdx] || {});
     bodyHtml = `
       <div class="fs-drawer-head">
-        <strong>Tamaños de textos (${slots.length} bloques)</strong>
+        <strong>Textos y tamaños · ${escHtml(scopeTag)}</strong>
         <button type="button" class="fs-drawer-close" data-fs-close-drawer>Ocultar</button>
       </div>
-      <div class="fs-drawer-grid">
+      <div class="fs-drawer-grid" style="margin-bottom:10px;">
         <div>
-          <label>Escala general: <span id="fsLblFont">${Math.round(cfg.fontScale * 100)}%</span></label>
-          <input type="range" min="65" max="165" step="5" value="${Math.round(cfg.fontScale * 100)}" id="fsRngFont" />
+          <label>Titular principal (en vivo)</label>
+          <input type="text" id="fsTxtHeadline" value="${escHtml(slotCopy.headline || '')}" placeholder="Titular..." />
+        </div>
+        <div>
+          <label>Subtítulo / Acento (en vivo)</label>
+          <input type="text" id="fsTxtAccent" value="${escHtml(slotCopy.accent || '')}" placeholder="Subtítulo..." />
+        </div>
+        <div>
+          <label>Botón CTA (en vivo)</label>
+          <input type="text" id="fsTxtCta" value="${escHtml(slotCopy.ctaLabel || '')}" placeholder="SOLICITAR AHORA" />
+        </div>
+        <div>
+          <label>Escala general: <span id="fsLblFont">${Math.round((eff.fontScale ?? 1.0) * 100)}%</span></label>
+          <input type="range" min="65" max="165" step="5" value="${Math.round((eff.fontScale ?? 1.0) * 100)}" id="fsRngFont" />
         </div>
         ${slots.map((s) => {
-          const pct = Math.round((Number(cfg.textSizes?.[s.id]) || 1.0) * 100);
+          const pct = Math.round((Number(eff.textSizes?.[s.id]) || 1.0) * 100);
           return `<div>
             <label>${escHtml(s.label)}: <span id="fsLblSlot_${escHtml(s.id)}">${pct}%</span></label>
             <input type="range" min="55" max="185" step="5" value="${pct}" data-fs-slot="${escHtml(s.id)}" />
@@ -4685,10 +5217,10 @@ function renderFsToolDrawer(tool) {
       </div>
     `;
   } else if (tool === 'colors') {
-    const cv = cfg.colorVariation;
+    const cv = eff.colorVariation || {};
     bodyHtml = `
       <div class="fs-drawer-head">
-        <strong>Paletas y degradados en tiempo real</strong>
+        <strong>Paletas y degradados · ${escHtml(scopeTag)}</strong>
         <button type="button" class="fs-drawer-close" data-fs-close-drawer>Ocultar</button>
       </div>
       <div class="fs-drawer-grid">
@@ -4702,12 +5234,19 @@ function renderFsToolDrawer(tool) {
         <div>
           <label>Acabado</label>
           <select id="fsSelColFill">
-            <option value="gradient" ${cv.fillMode === 'gradient' ? 'selected' : ''}>Degradado: color a otro color</option>
+            <option value="gradient" ${(cv.fillMode || 'gradient') === 'gradient' ? 'selected' : ''}>Degradado: color a otro color</option>
             <option value="gradient_transparent" ${cv.fillMode === 'gradient_transparent' ? 'selected' : ''}>Degradado: color a transparente</option>
             <option value="solid" ${cv.fillMode === 'solid' ? 'selected' : ''}>Color fijo uniforme</option>
           </select>
         </div>
         ${cv.mode === 'random' ? `
+          <div>
+            <label>Frecuencia</label>
+            <select id="fsSelColFreq">
+              <option value="per_piece" ${cv.frequency !== 'daily' ? 'selected' : ''}>Distinta en cada Historia/Post</option>
+              <option value="daily" ${cv.frequency === 'daily' ? 'selected' : ''}>Cambiar 1 vez al día</option>
+            </select>
+          </div>
           <div style="display:flex;align-items:flex-end;">
             <button type="button" id="fsBtnNextPal" class="fs-release-btn" style="background:#ec4899;width:100%;">✦ Probar otra paleta aleatoria</button>
           </div>
@@ -4717,34 +5256,40 @@ function renderFsToolDrawer(tool) {
   } else if (tool === 'logo') {
     bodyHtml = `
       <div class="fs-drawer-head">
-        <strong>Logo en el flyer</strong>
+        <strong>Logo en el flyer · ${escHtml(scopeTag)}</strong>
         <button type="button" class="fs-drawer-close" data-fs-close-drawer>Ocultar</button>
       </div>
       <div class="fs-drawer-grid">
         <div>
           <label>Versión del logo</label>
           <select id="fsSelLogoVar">
-            <option value="auto" ${cfg.logoVariant === 'auto' ? 'selected' : ''}>Automático (Light / Dark)</option>
-            <option value="light" ${cfg.logoVariant === 'light' ? 'selected' : ''}>Siempre Logo Light</option>
-            <option value="dark" ${cfg.logoVariant === 'dark' ? 'selected' : ''}>Siempre Logo Dark</option>
-            <option value="none" ${cfg.logoVariant === 'none' ? 'selected' : ''}>Sin logo</option>
+            <option value="auto" ${(eff.logoVariant || 'auto') === 'auto' ? 'selected' : ''}>Automático (Light / Dark)</option>
+            <option value="light" ${eff.logoVariant === 'light' ? 'selected' : ''}>Siempre Logo Light</option>
+            <option value="dark" ${eff.logoVariant === 'dark' ? 'selected' : ''}>Siempre Logo Dark</option>
+            <option value="none" ${eff.logoVariant === 'none' ? 'selected' : ''}>Sin logo</option>
           </select>
         </div>
         <div>
-          <label>Tamaño del logo: <span id="fsLblLogo">${Math.round(cfg.logoScale * 100)}%</span></label>
-          <input type="range" min="60" max="180" step="5" value="${Math.round(cfg.logoScale * 100)}" id="fsRngLogo" />
+          <label>Tamaño del logo: <span id="fsLblLogo">${Math.round((eff.logoScale ?? 1.0) * 100)}%</span></label>
+          <input type="range" min="60" max="180" step="5" value="${Math.round((eff.logoScale ?? 1.0) * 100)}" id="fsRngLogo" />
         </div>
       </div>
     `;
   } else if (tool === 'template') {
     bodyHtml = `
       <div class="fs-drawer-head">
-        <strong>Cambiar plantilla en vivo</strong>
+        <strong>Cambiar plantilla en vivo · ${escHtml(scopeTag)}</strong>
         <button type="button" class="fs-drawer-close" data-fs-close-drawer>Ocultar</button>
       </div>
-      <select id="fsSelTpl">
-        ${myTemplates.map((t) => `<option value="${escHtml(t.id)}" ${t.id === activeTplId ? 'selected' : ''}>${escHtml(t.name)} (${escHtml(t.badge || 'PRO')})</option>`).join('')}
-      </select>
+      <div class="fs-tpl-strip">
+        ${myTemplates.map((t) => {
+          const thumb = t.thumbFeedUrl ? (/^https?:/i.test(t.thumbFeedUrl) ? t.thumbFeedUrl : `${API_BASE}${t.thumbFeedUrl}`) : '';
+          return `<button type="button" class="fs-tpl-thumb ${t.id === activeTplId ? 'active' : ''}" data-fs-pick-tpl="${escHtml(t.id)}" title="${escHtml(t.name)}">
+            ${thumb ? `<img src="${escHtml(thumb)}" alt="${escHtml(t.name)}" loading="lazy" />` : ''}
+            <span>${escHtml(t.name)}</span>
+          </button>`;
+        }).join('')}
+      </div>
     `;
   }
 
@@ -4757,73 +5302,108 @@ function renderFsToolDrawer(tool) {
     renderFsToolDrawer('');
   });
 
-  // Bindings instantáneos sincronizados con los controles principales
-  $('fsRngSize')?.addEventListener('input', (e) => {
-    if ($('prodImgSizePct')) $('prodImgSizePct').value = e.target.value;
-    if ($('prodImgSizePctVal')) $('prodImgSizePctVal').textContent = `${e.target.value}%`;
-    if ($('fsLblSize')) $('fsLblSize').textContent = `${e.target.value}%`;
-    pushInstantLiveStyleToIframe();
-  });
-  $('fsRngSize')?.addEventListener('change', () => persistFlyerStyleConfig(false));
+  // Photo controls
+  const updatePicProp = (key, val, instant = true) => {
+    patchFsWorkingStyle((t, base) => {
+      t.productImageConfig = { ...(base?.productImageConfig || {}), ...(t.productImageConfig || {}), [key]: val };
+    });
+    if (instant) pushInstantFsStyleToIframe();
+    else reloadFullScreenIframe();
+  };
 
-  $('fsSelWrap')?.addEventListener('change', (e) => {
-    if ($('prodImgWrapModeSelect')) $('prodImgWrapModeSelect').value = e.target.value;
-    persistFlyerStyleConfig(false);
+  $('fsRngX')?.addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    if ($('fsLblX')) $('fsLblX').textContent = `${v}%`;
+    updatePicProp('posX', v, true);
   });
+  $('fsRngY')?.addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    if ($('fsLblY')) $('fsLblY').textContent = `${v}%`;
+    updatePicProp('posY', v, true);
+  });
+  $('fsRngSize')?.addEventListener('input', (e) => {
+    const v = Number(e.target.value);
+    if ($('fsLblSize')) $('fsLblSize').textContent = `${v}%`;
+    updatePicProp('sizePct', v, true);
+  });
+  $('fsSelWrap')?.addEventListener('change', (e) => updatePicProp('wrapMode', e.target.value, false));
   $('fsSelFrame')?.addEventListener('change', (e) => {
-    if ($('prodImgFrameModeSelect')) $('prodImgFrameModeSelect').value = e.target.value;
-    syncProdPhotoControlsUi();
-    persistFlyerStyleConfig(false);
+    updatePicProp('frameMode', e.target.value, false);
     renderFsToolDrawer('photo');
   });
   $('fsRngBw')?.addEventListener('input', (e) => {
-    if ($('prodImgBorderWidth')) $('prodImgBorderWidth').value = e.target.value;
-    if ($('prodImgBorderWidthVal')) $('prodImgBorderWidthVal').textContent = `${e.target.value}px`;
-    if ($('fsLblBw')) $('fsLblBw').textContent = `${e.target.value}px`;
-    pushInstantLiveStyleToIframe();
+    const v = Number(e.target.value);
+    if ($('fsLblBw')) $('fsLblBw').textContent = `${v}px`;
+    updatePicProp('borderWidth', v, true);
   });
-  $('fsRngBw')?.addEventListener('change', () => persistFlyerStyleConfig(false));
-  $('fsColBorder')?.addEventListener('input', (e) => {
-    if ($('prodImgBorderColor')) $('prodImgBorderColor').value = e.target.value;
-    pushInstantLiveStyleToIframe();
-  });
-  $('fsColBorder')?.addEventListener('change', () => persistFlyerStyleConfig(false));
+  $('fsColBorder')?.addEventListener('input', (e) => updatePicProp('borderColor', e.target.value, true));
   $('fsRngBr')?.addEventListener('input', (e) => {
-    if ($('prodImgBorderRadius')) $('prodImgBorderRadius').value = e.target.value;
-    if ($('prodImgBorderRadiusVal')) $('prodImgBorderRadiusVal').textContent = `${e.target.value}%`;
-    if ($('fsLblBr')) $('fsLblBr').textContent = `${e.target.value}%`;
-    pushInstantLiveStyleToIframe();
+    const v = Number(e.target.value);
+    if ($('fsLblBr')) $('fsLblBr').textContent = `${v}%`;
+    updatePicProp('borderRadius', v, true);
   });
-  $('fsRngBr')?.addEventListener('change', () => persistFlyerStyleConfig(false));
+
+  // Live text editing + sizes
+  let fsTextReloadTimer = null;
+  const bindLiveCopyField = (elId, fieldName) => {
+    $(elId)?.addEventListener('input', (e) => {
+      if (!copyDraftState) return;
+      const val = e.target.value;
+      if (fmt === 'feed') {
+        if (!copyDraftState.feed) copyDraftState.feed = {};
+        copyDraftState.feed[fieldName] = val;
+      } else if (fsScope === 'stories_all') {
+        (copyDraftState.stories || []).forEach((s) => { if (s) s[fieldName] = val; });
+      } else if (copyDraftState.stories?.[slideIdx]) {
+        copyDraftState.stories[slideIdx][fieldName] = val;
+      }
+      markCopyDraftDirty();
+      setFsDirty(true);
+      clearTimeout(fsTextReloadTimer);
+      fsTextReloadTimer = setTimeout(() => reloadFullScreenIframe(), 350);
+    });
+  };
+  bindLiveCopyField('fsTxtHeadline', 'headline');
+  bindLiveCopyField('fsTxtAccent', 'accent');
+  bindLiveCopyField('fsTxtCta', 'ctaLabel');
 
   $('fsRngFont')?.addEventListener('input', (e) => {
-    if ($('flyerFontScale')) $('flyerFontScale').value = e.target.value;
-    if ($('flyerFontScaleVal')) $('flyerFontScaleVal').textContent = `${e.target.value}%`;
+    const v = Number(e.target.value) / 100;
     if ($('fsLblFont')) $('fsLblFont').textContent = `${e.target.value}%`;
-    pushInstantLiveStyleToIframe();
+    patchFsWorkingStyle((t) => { t.fontScale = v; });
+    pushInstantFsStyleToIframe();
   });
-  $('fsRngFont')?.addEventListener('change', () => persistFlyerStyleConfig(false));
 
   drawer.querySelectorAll('[data-fs-slot]').forEach((inp) => {
     inp.addEventListener('input', () => {
       const sid = inp.dataset.fsSlot;
-      if ($(`slotSlider_${sid}`)) $(`slotSlider_${sid}`).value = inp.value;
-      if ($(`slotVal_${sid}`)) $(`slotVal_${sid}`).textContent = `${inp.value}%`;
+      const v = Number(inp.value) / 100;
       if ($(`fsLblSlot_${sid}`)) $(`fsLblSlot_${sid}`).textContent = `${inp.value}%`;
-      pushInstantLiveStyleToIframe();
+      patchFsWorkingStyle((t, base) => {
+        t.textSizes = { ...(base?.textSizes || {}), ...(t.textSizes || {}), [sid]: v };
+      });
+      pushInstantFsStyleToIframe();
     });
-    inp.addEventListener('change', () => persistFlyerStyleConfig(false));
   });
 
+  // Colors
   $('fsSelColMode')?.addEventListener('change', (e) => {
-    if ($('colorVariationModeSelect')) $('colorVariationModeSelect').value = e.target.value;
-    persistFlyerStyleConfig(true);
+    patchFsWorkingStyle((t, base) => {
+      t.colorVariation = { ...(base?.colorVariation || {}), ...(t.colorVariation || {}), mode: e.target.value };
+    });
     reloadFullScreenIframe();
     renderFsToolDrawer('colors');
   });
   $('fsSelColFill')?.addEventListener('change', (e) => {
-    if ($('colorVariationFillSelect')) $('colorVariationFillSelect').value = e.target.value;
-    persistFlyerStyleConfig(true);
+    patchFsWorkingStyle((t, base) => {
+      t.colorVariation = { ...(base?.colorVariation || {}), ...(t.colorVariation || {}), fillMode: e.target.value };
+    });
+    reloadFullScreenIframe();
+  });
+  $('fsSelColFreq')?.addEventListener('change', (e) => {
+    patchFsWorkingStyle((t, base) => {
+      t.colorVariation = { ...(base?.colorVariation || {}), ...(t.colorVariation || {}), frequency: e.target.value };
+    });
     reloadFullScreenIframe();
   });
   $('fsBtnNextPal')?.addEventListener('click', () => {
@@ -4831,46 +5411,62 @@ function renderFsToolDrawer(tool) {
     reloadFullScreenIframe();
   });
 
+  // Logo
   $('fsSelLogoVar')?.addEventListener('change', (e) => {
-    if ($('flyerLogoVariant')) $('flyerLogoVariant').value = e.target.value;
-    persistFlyerStyleConfig(true);
+    patchFsWorkingStyle((t) => { t.logoVariant = e.target.value; });
     reloadFullScreenIframe();
   });
   $('fsRngLogo')?.addEventListener('input', (e) => {
-    if ($('flyerLogoScale')) $('flyerLogoScale').value = e.target.value;
-    if ($('flyerLogoScaleVal')) $('flyerLogoScaleVal').textContent = `${e.target.value}%`;
+    const v = Number(e.target.value) / 100;
     if ($('fsLblLogo')) $('fsLblLogo').textContent = `${e.target.value}%`;
-    pushInstantLiveStyleToIframe();
+    patchFsWorkingStyle((t) => { t.logoScale = v; });
+    pushInstantFsStyleToIframe();
   });
-  $('fsRngLogo')?.addEventListener('change', () => persistFlyerStyleConfig(false));
 
-  $('fsSelTpl')?.addEventListener('change', async (e) => {
-    const nextTpl = e.target.value;
-    if (!nextTpl || !activeBrandId) return;
-    const idx = brands.findIndex((x) => x.id === activeBrandId);
-    if (idx >= 0) brands[idx] = { ...brands[idx], storyTemplateId: nextTpl, feedTemplateId: nextTpl };
-    await api('/api/brands', {
-      method: 'POST',
-      body: JSON.stringify({ id: activeBrandId, storyTemplateId: nextTpl, feedTemplateId: nextTpl })
-    }).catch(() => {});
-    renderDynamicTextSlotsForActiveTemplate(nextTpl, brands[idx]?.flyerStyleConfig?.textSizes || {});
-    reloadFullScreenIframe();
+  // Template picker strip
+  drawer.querySelectorAll('[data-fs-pick-tpl]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextTpl = btn.dataset.fsPickTpl;
+      if (!nextTpl) return;
+      const b = getActiveBrandObj();
+      if (fsScope === 'stories_all' && b) {
+        b.storyTemplateId = nextTpl;
+        if (!fsWorkingConfig?.feedOverride?.templateId) b.feedTemplateId = nextTpl;
+        setFsDirty(true);
+      } else {
+        patchFsWorkingStyle((t) => { t.templateId = nextTpl; });
+      }
+      reloadFullScreenIframe();
+      renderFsToolDrawer('template');
+    });
   });
 }
 
 $('btnOpenFullScreenEditor')?.addEventListener('click', openFullScreenDesignEditor);
-$('liveDesignViewport')?.addEventListener('click', (ev) => {
+$('liveDesignViewport')?.addEventListener('click', () => {
   if (photoDragModeActive) return;
   openFullScreenDesignEditor();
 });
-$('btnCloseFullScreenEditor')?.addEventListener('click', closeFullScreenDesignEditor);
+$('btnFsApply')?.addEventListener('click', () => applyFullScreenChanges({ closeAfter: false }));
+$('btnFsDiscard')?.addEventListener('click', discardFullScreenChanges);
+$('btnCloseFullScreenEditor')?.addEventListener('click', async () => {
+  if (fsDirty) await applyFullScreenChanges({ closeAfter: true });
+  else closeFullScreenDesignEditor();
+});
 
-document.querySelectorAll('[data-fs-fmt]').forEach((btn) => {
+document.querySelectorAll('[data-fs-scope]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    liveDesignFormat = btn.dataset.fsFmt === 'feed' ? 'feed' : 'story';
-    if ($('btnLiveFmtStory')) $('btnLiveFmtStory').classList.toggle('active', liveDesignFormat === 'story');
-    if ($('btnLiveFmtFeed')) $('btnLiveFmtFeed').classList.toggle('active', liveDesignFormat === 'feed');
+    fsScope = btn.dataset.fsScope || 'stories_all';
     reloadFullScreenIframe();
+    if (fsActiveTool) renderFsToolDrawer(fsActiveTool);
+  });
+});
+
+document.querySelectorAll('[data-fs-slide]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    fsPreviewSlideIndex = Number(btn.dataset.fsSlide) || 0;
+    reloadFullScreenIframe();
+    if (fsActiveTool === 'text') renderFsToolDrawer('text');
   });
 });
 
@@ -4887,7 +5483,6 @@ $('btnFsReleaseGrab')?.addEventListener('click', () => {
   fsPhotoGrabbed = false;
   fsDraggingNow = false;
   updateFsPhotoOverlayBox();
-  persistFlyerStyleConfig(false);
 });
 
 // Mantener presionado 2 segundos sobre la imagen -> queda tomada para arrastrar libremente
@@ -4902,11 +5497,14 @@ $('btnFsReleaseGrab')?.addEventListener('click', () => {
     if (!rect.width || !rect.height) return;
     const xPct = Math.max(8, Math.min(92, Math.round(((ev.clientX - rect.left) / rect.width) * 100)));
     const yPct = Math.max(10, Math.min(88, Math.round(((ev.clientY - rect.top) / rect.height) * 100)));
-    if ($('prodImgPosX')) $('prodImgPosX').value = String(xPct);
-    if ($('prodImgPosXVal')) $('prodImgPosXVal').textContent = `${xPct}%`;
-    if ($('prodImgPosY')) $('prodImgPosY').value = String(yPct);
-    if ($('prodImgPosYVal')) $('prodImgPosYVal').textContent = `${yPct}%`;
-    pushInstantLiveStyleToIframe();
+    patchFsWorkingStyle((t, base) => {
+      t.productImageConfig = { ...(base?.productImageConfig || {}), ...(t.productImageConfig || {}), posX: xPct, posY: yPct };
+    });
+    if ($('fsRngX')) $('fsRngX').value = String(xPct);
+    if ($('fsLblX')) $('fsLblX').textContent = `${xPct}%`;
+    if ($('fsRngY')) $('fsRngY').value = String(yPct);
+    if ($('fsLblY')) $('fsLblY').textContent = `${yPct}%`;
+    pushInstantFsStyleToIframe();
   };
 
   const animateRing = () => {
@@ -4966,7 +5564,6 @@ $('btnFsReleaseGrab')?.addEventListener('click', () => {
     cancelFsHold();
     if (fsDraggingNow) {
       fsDraggingNow = false;
-      persistFlyerStyleConfig(false);
     }
   };
   surf.addEventListener('pointerup', endPointer);
