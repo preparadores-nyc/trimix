@@ -9,6 +9,7 @@
  */
 
 const { cleanPublicWebsite, cleanPublicWhatsapp, stripEmojis } = require('./templateUtils');
+const { buildReelPaletteFromVariation } = require('./colorPaletteEngine');
 
 const REEL_STYLE_OPTIONS = [
   {
@@ -291,7 +292,7 @@ function splitPromptClauses(prompt) {
   return parts.length ? parts : [clean];
 }
 
-function buildLocalStoryboard({ brand, productOfTheDay, featuredProduct, feedTopic, storyTopics, reelConfig }) {
+function buildLocalStoryboard({ brand, productOfTheDay, featuredProduct, feedTopic, storyTopics, reelConfig, colorPaletteVariation = null }) {
   const cfg = sanitizeReelConfig(reelConfig);
   const paceObj = REEL_PACE_OPTIONS.find((p) => p.id === cfg.pace) || REEL_PACE_OPTIONS[1];
   const brandName = stripEmojis(brand?.name || 'Tu Marca');
@@ -300,7 +301,7 @@ function buildLocalStoryboard({ brand, productOfTheDay, featuredProduct, feedTop
   const website = cleanPublicWebsite(feedTopic?.ctaUrl || productOfTheDay?.ctaUrl || brand?.website || '');
   const whatsapp = cleanPublicWhatsapp(brand?.whatsapp || '');
   const ctaLabel = stripEmojis(feedTopic?.ctaLabel || 'SOLICITAR AHORA').toUpperCase();
-  const palette = detectMoodPalette(cfg.prompt, cfg.style);
+  const palette = buildReelPaletteFromVariation(colorPaletteVariation, cfg.style) || detectMoodPalette(cfg.prompt, cfg.style);
 
   const clauses = splitPromptClauses(cfg.prompt);
   const feat0 = stripEmojis(productOfTheDay?.features?.[0] || storyTopics?.[0]?.cards?.[0]?.desc || feedTopic?.detailDescription || `Conoce ${productName} en ${brandName}.`);
@@ -381,10 +382,11 @@ async function buildReelStoryboard({
   feedTopic = null,
   storyTopics = [],
   reelConfig = null,
+  colorPaletteVariation = null,
   allowAi = true
 } = {}) {
   const cfg = sanitizeReelConfig(reelConfig || brand?.reelConfig || {});
-  const local = buildLocalStoryboard({ brand, productOfTheDay, featuredProduct, feedTopic, storyTopics, reelConfig: cfg });
+  const local = buildLocalStoryboard({ brand, productOfTheDay, featuredProduct, feedTopic, storyTopics, reelConfig: cfg, colorPaletteVariation });
 
   if (!allowAi || !cfg.prompt || cfg.prompt.length < 10) {
     return local;

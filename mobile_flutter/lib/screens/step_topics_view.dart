@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ class StepTopicsView extends StatefulWidget {
   final TrimixApiClient api;
   final Map<String, dynamic>? activeBrand;
   final List<Map<String, dynamic>> contentAngles;
+  final List<Map<String, dynamic>> templates;
   final Future<void> Function() onRefresh;
   final VoidCallback onBack;
   final VoidCallback onNext;
@@ -17,6 +19,7 @@ class StepTopicsView extends StatefulWidget {
     required this.api,
     required this.activeBrand,
     required this.contentAngles,
+    this.templates = const [],
     required this.onRefresh,
     required this.onBack,
     required this.onNext,
@@ -172,6 +175,219 @@ class _StepTopicsViewState extends State<StepTopicsView> {
     } finally {
       if (mounted) setState(() => _savingOrder = false);
     }
+  }
+
+  Future<void> _openProductVisualSheet(Map<String, dynamic> prod) async {
+    final b = widget.activeBrand;
+    if (b == null) return;
+    final pid = (prod['id'] ?? '').toString();
+    if (pid.isEmpty) return;
+
+    final defaultImgCfg = (b['flyerStyleConfig']?['productImageConfig'] as Map<String, dynamic>?) ?? {};
+    final curImgCfg = (prod['imageConfig'] as Map<String, dynamic>?) ?? {};
+    String prefTpl = (prod['preferredTemplateId'] ?? '').toString();
+    String size = (curImgCfg['size'] ?? defaultImgCfg['size'] ?? 'medium').toString();
+    String pos = (curImgCfg['position'] ?? defaultImgCfg['position'] ?? 'auto').toString();
+    String frame = (curImgCfg['frame'] ?? defaultImgCfg['frame'] ?? 'card_glass').toString();
+    String imgUrl = (prod['imageUrl'] ?? '').toString();
+    bool sheetBusy = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: TrimixColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final tplValid = prefTpl.isEmpty || widget.templates.any((t) => t['id'].toString() == prefTpl);
+          final safeTpl = tplValid ? prefTpl : '';
+          return Padding(
+            padding: EdgeInsets.fromLTRB(20, 14, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(color: TrimixColors.border, borderRadius: BorderRadius.circular(999)),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Foto y Flyer · ${(prod['name'] ?? 'Producto').toString()}',
+                    style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: imgUrl.isNotEmpty
+                            ? Image.network(
+                                widget.api.resolveUrl(imgUrl),
+                                width: 64,
+                                height: 64,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const SizedBox(width: 64, height: 64, child: Icon(CupertinoIcons.photo)),
+                              )
+                            : Container(
+                                width: 64,
+                                height: 64,
+                                color: TrimixColors.tint,
+                                alignment: Alignment.center,
+                                child: const Icon(CupertinoIcons.photo, color: TrimixColors.muted),
+                              ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            FilledButton.tonalIcon(
+                              onPressed: sheetBusy
+                                  ? null
+                                  : () async {
+                                      final picked = await FilePicker.platform.pickFiles(type: FileType.image, withData: true);
+                                      if (picked == null || picked.files.isEmpty || picked.files.first.bytes == null) return;
+                                      setSheetState(() => sheetBusy = true);
+                                      try {
+                                        final f = picked.files.first;
+                                        final res = await widget.api.uploadProductImage(
+                                          brandId: b['id'].toString(),
+                                          productId: pid,
+                                          bytes: f.bytes!,
+                                          fileName: f.name,
+                                          size: size,
+                                          position: pos,
+                                          frame: frame,
+                                        );
+                                        await widget.onRefresh();
+                                        setSheetState(() {
+                                          imgUrl = (res['imageUrl'] ?? '').toString();
+                                        });
+                                      } finally {
+                                        setSheetState(() => sheetBusy = false);
+                                      }
+                                    },
+                              icon: const Icon(CupertinoIcons.cloud_upload, size: 16),
+                              label: Text(imgUrl.isNotEmpty ? 'Cambiar foto' : 'Subir foto', style: const TextStyle(fontSize: 12.5)),
+                            ),
+                            if (imgUrl.isNotEmpty)
+                              TextButton(
+                                onPressed: sheetBusy
+                                    ? null
+                                    : () async {
+                                        setSheetState(() => sheetBusy = true);
+                                        try {
+                                          await widget.api.deleteProductImage(b['id'].toString(), pid);
+                                          await widget.onRefresh();
+                                          setSheetState(() => imgUrl = '');
+                                        } finally {
+                                          setSheetState(() => sheetBusy = false);
+                                        }
+                                      },
+                                child: const Text('Quitar', style: TextStyle(color: TrimixColors.danger, fontSize: 12.5)),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  DropdownButtonFormField<String>(
+                    initialValue: safeTpl,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Plantilla de flyer para este producto'),
+                    items: [
+                      const DropdownMenuItem(value: '', child: Text('Usar plantilla general de la página')),
+                      for (final t in widget.templates)
+                        DropdownMenuItem(
+                          value: t['id'].toString(),
+                          child: Text((t['name'] ?? t['id']).toString(), overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
+                    onChanged: (v) => setSheetState(() => prefTpl = v ?? ''),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: const ['compact', 'medium', 'large', 'hero'].contains(size) ? size : 'medium',
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Tamaño de la foto en el flyer'),
+                    items: const [
+                      DropdownMenuItem(value: 'compact', child: Text('Compacta (acompaña textos largos)')),
+                      DropdownMenuItem(value: 'medium', child: Text('Mediana equilibrada (recomendada)')),
+                      DropdownMenuItem(value: 'large', child: Text('Grande protagonista (ropa / catálogo)')),
+                      DropdownMenuItem(value: 'hero', child: Text('Escaparate XL (máximo foco visual)')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setSheetState(() => size = v);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: const ['auto', 'top_center', 'center_float', 'right_showcase', 'left_showcase', 'bottom_feature'].contains(pos) ? pos : 'auto',
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Posición de la foto'),
+                    items: const [
+                      DropdownMenuItem(value: 'auto', child: Text('Automática (adaptada a la plantilla)')),
+                      DropdownMenuItem(value: 'top_center', child: Text('Arriba centrada')),
+                      DropdownMenuItem(value: 'center_float', child: Text('Centro flotante 3D')),
+                      DropdownMenuItem(value: 'right_showcase', child: Text('Derecha destacada')),
+                      DropdownMenuItem(value: 'left_showcase', child: Text('Izquierda destacada')),
+                      DropdownMenuItem(value: 'bottom_feature', child: Text('Inferior sobre el CTA')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setSheetState(() => pos = v);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    initialValue: const ['card_glass', 'polaroid', 'clean_cutout', 'circle_badge'].contains(frame) ? frame : 'card_glass',
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Estilo de marco'),
+                    items: const [
+                      DropdownMenuItem(value: 'card_glass', child: Text('Tarjeta flotante con sombra pro')),
+                      DropdownMenuItem(value: 'polaroid', child: Text('Marco editorial limpio')),
+                      DropdownMenuItem(value: 'clean_cutout', child: Text('Sin marco (ideal PNG sin fondo)')),
+                      DropdownMenuItem(value: 'circle_badge', child: Text('Medallón circular con aro')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setSheetState(() => frame = v);
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  TrimixGradientButton(
+                    label: 'Guardar ajustes del producto',
+                    loading: sheetBusy,
+                    onPressed: () async {
+                      setSheetState(() => sheetBusy = true);
+                      try {
+                        await widget.api.updateProductSettings(
+                          b['id'].toString(),
+                          pid,
+                          preferredTemplateId: prefTpl,
+                          imageConfig: {'size': size, 'position': pos, 'frame': frame},
+                        );
+                        await widget.onRefresh();
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      } finally {
+                        if (ctx.mounted) setSheetState(() => sheetBusy = false);
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _editProductDialog(Map<String, dynamic> prod) async {
@@ -526,23 +742,34 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                       child: ListTile(
                         dense: true,
                         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-                        leading: Container(
-                          width: 28,
-                          height: 28,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: i == 0 ? TrimixColors.pink : TrimixColors.tint,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            '${i + 1}',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: i == 0 ? Colors.white : TrimixColors.inkSoft,
-                            ),
-                          ),
-                        ),
+                        leading: (p['imageUrl'] ?? '').toString().isNotEmpty
+                            ? ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: Image.network(
+                                  widget.api.resolveUrl((p['imageUrl'] ?? '').toString()),
+                                  width: 34,
+                                  height: 34,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => const Icon(CupertinoIcons.photo, size: 22),
+                                ),
+                              )
+                            : Container(
+                                width: 28,
+                                height: 28,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: i == 0 ? TrimixColors.pink : TrimixColors.tint,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '${i + 1}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: i == 0 ? Colors.white : TrimixColors.inkSoft,
+                                  ),
+                                ),
+                              ),
                         title: Row(
                           children: [
                             Expanded(
@@ -577,6 +804,19 @@ class _StepTopicsViewState extends State<StepTopicsView> {
                         trailing: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            IconButton(
+                              tooltip: 'Foto y plantilla del producto',
+                              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                              padding: EdgeInsets.zero,
+                              icon: Icon(
+                                CupertinoIcons.photo_on_rectangle,
+                                size: 18,
+                                color: ((p['imageUrl'] ?? '').toString().isNotEmpty || (p['preferredTemplateId'] ?? '').toString().isNotEmpty)
+                                    ? TrimixColors.pinkDeep
+                                    : TrimixColors.inkSoft,
+                              ),
+                              onPressed: () => _openProductVisualSheet(p),
+                            ),
                             IconButton(
                               tooltip: 'Editar',
                               constraints: const BoxConstraints(minWidth: 32, minHeight: 32),

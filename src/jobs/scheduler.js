@@ -10,6 +10,7 @@ const { getPlan, assertPlanAllowsAction } = require('../plans/planCatalog');
 const { getUserById, incrementUserUsage } = require('../auth/userStore');
 const { sanitizeReelConfig, resolveReelStyleForDay } = require('../creative/reelDirector');
 const { sanitizeTemplateRotation } = require('../creative/templateCatalog');
+const { sanitizeColorVariationConfig } = require('../creative/colorPaletteEngine');
 
 const STATE_FILE = path.join(DATA_DIR, 'trimix-state.json');
 const BATCHES_DIR = path.join(DATA_DIR, 'batches');
@@ -41,6 +42,16 @@ function defaultBrands(ownerId = 'guest') {
           detail: 1.0,
           points: 1.0,
           cta: 1.0
+        },
+        colorVariation: {
+          mode: 'original',
+          frequency: 'per_piece',
+          applyToReel: true
+        },
+        productImageConfig: {
+          size: 'medium',
+          position: 'auto',
+          frame: 'card_glass'
         }
       },
       palette: 'nycCoral',
@@ -195,6 +206,20 @@ function writeState(state) {
   fs.renameSync(tmp, STATE_FILE);
 }
 
+function sanitizeProductImageConfig(raw = {}) {
+  const src = (raw && typeof raw === 'object') ? raw : {};
+  const size = ['compact', 'medium', 'large', 'hero'].includes(String(src.size || '').toLowerCase())
+    ? String(src.size).toLowerCase()
+    : 'medium';
+  const position = ['auto', 'top_center', 'center_float', 'right_showcase', 'left_showcase', 'bottom_feature'].includes(String(src.position || '').toLowerCase())
+    ? String(src.position).toLowerCase()
+    : 'auto';
+  const frame = ['card_glass', 'polaroid', 'clean_cutout', 'circle_badge'].includes(String(src.frame || '').toLowerCase())
+    ? String(src.frame).toLowerCase()
+    : 'card_glass';
+  return { size, position, frame };
+}
+
 function sanitizeFlyerStyleConfig(raw = {}) {
   const src = (raw && typeof raw === 'object') ? raw : {};
   const variant = ['auto', 'light', 'dark', 'none'].includes(String(src.logoVariant || '').toLowerCase())
@@ -216,7 +241,9 @@ function sanitizeFlyerStyleConfig(raw = {}) {
     points: clampTxt(ts.points),
     cta: clampTxt(ts.cta)
   };
-  return { logoVariant: variant, logoScale, fontScale, textSizes };
+  const colorVariation = sanitizeColorVariationConfig(src.colorVariation);
+  const productImageConfig = sanitizeProductImageConfig(src.productImageConfig);
+  return { logoVariant: variant, logoScale, fontScale, textSizes, colorVariation, productImageConfig };
 }
 
 function sanitizeDailyStoriesProductCount(raw) {
@@ -362,6 +389,14 @@ function upsertBrand(payload, ownerId = 'guest') {
       textSizes: {
         ...(prev.flyerStyleConfig?.textSizes || {}),
         ...(payload.flyerStyleConfig?.textSizes || {})
+      },
+      colorVariation: {
+        ...(prev.flyerStyleConfig?.colorVariation || {}),
+        ...(payload.flyerStyleConfig?.colorVariation || {})
+      },
+      productImageConfig: {
+        ...(prev.flyerStyleConfig?.productImageConfig || {}),
+        ...(payload.flyerStyleConfig?.productImageConfig || {})
       }
     }),
     dailyStoriesProductCount: sanitizeDailyStoriesProductCount(

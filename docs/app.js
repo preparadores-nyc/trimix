@@ -1035,26 +1035,80 @@ function renderContentAndTopicTab(b) {
                 ? `<span class="badge">${escHtml(nextDay.weekday)} ${escHtml(nextDay.dayLabel)}</span>`
                 : '';
 
+        const prodImgSrc = p.imageUrl ? (/^https?:/i.test(p.imageUrl) ? p.imageUrl : `${API_BASE}${p.imageUrl}`) : '';
+        const prefTplId = String(p.preferredTemplateId || '').trim();
+        const imgCfg = p.imageConfig || b.flyerStyleConfig?.productImageConfig || { size: 'medium', position: 'auto', frame: 'card_glass' };
+        const prefTplObj = prefTplId ? myTemplates.find((t) => t.id === prefTplId) : null;
+
         return `
-          <div class="rotation-row ${isToday ? 'today' : ''} ${isPaused ? 'paused' : ''}" draggable="true" data-prod-idx="${i}">
-            <div class="rot-left">
-              <span class="drag-handle" title="Arrastra para reordenar">⋮⋮</span>
-              <span class="rot-order-num">${i + 1}</span>
-              <div class="rot-info">
-                <strong>${escHtml(p.name)}</strong>
-                <div class="rot-meta">
-                  <span class="badge">${escHtml(sourceLabelSpanish(p.source))}</span>
-                  ${p.price ? `<span class="accent-text" style="font-weight:600;">${escHtml(p.price)}</span>` : ''}
-                  ${whenBadge}
+          <div class="rotation-row-shell rotation-row ${isToday ? 'today' : ''} ${isPaused ? 'paused' : ''}" draggable="true" data-prod-idx="${i}">
+            <div class="rotation-row-main">
+              <div class="rot-left">
+                <span class="drag-handle" title="Arrastra para reordenar">⋮⋮</span>
+                <span class="rot-order-num">${i + 1}</span>
+                ${prodImgSrc
+                  ? `<img src="${escHtml(prodImgSrc)}" alt="${escHtml(p.name)}" class="rot-prod-thumb" />`
+                  : `<span class="rot-prod-thumb-empty" title="Sin foto cargada">📷</span>`}
+                <div class="rot-info">
+                  <strong>${escHtml(p.name)}</strong>
+                  <div class="rot-meta">
+                    <span class="badge">${escHtml(sourceLabelSpanish(p.source))}</span>
+                    ${p.price ? `<span class="accent-text" style="font-weight:600;">${escHtml(p.price)}</span>` : ''}
+                    ${prefTplObj ? `<span class="badge ok">Flyer: ${escHtml(prefTplObj.name)}</span>` : ''}
+                    ${whenBadge}
+                  </div>
                 </div>
               </div>
+              <div class="rot-controls">
+                <label class="text-btn" style="cursor:pointer;" title="Subir o cambiar foto de este producto">
+                  ${prodImgSrc ? 'Cambiar foto' : '+ Foto'}
+                  <input type="file" accept="image/png,image/jpeg,image/webp" data-upload-prod-img="${escHtml(p.id)}" style="display:none;" />
+                </label>
+                ${prodImgSrc ? `<button type="button" class="text-btn danger" data-del-prod-img="${escHtml(p.id)}" title="Quitar foto">Quitar foto</button>` : ''}
+                <button type="button" class="mini-move-btn" data-move-up="${i}" ${i === 0 ? 'disabled' : ''} title="Subir en el orden">↑</button>
+                <button type="button" class="mini-move-btn" data-move-down="${i}" ${i === prods.length - 1 ? 'disabled' : ''} title="Bajar en el orden">↓</button>
+                <button type="button" class="text-btn" data-edit-prod="${i}">Editar</button>
+                <button type="button" class="text-btn" data-toggle-pause="${escHtml(p.id)}" title="${isPaused ? 'Reactivar en el calendario' : 'Pausar temporalmente'}">${isPaused ? 'Activar' : 'Pausar'}</button>
+                <button type="button" class="text-btn danger" data-del-prod="${i}">Eliminar</button>
+              </div>
             </div>
-            <div class="rot-controls">
-              <button type="button" class="mini-move-btn" data-move-up="${i}" ${i === 0 ? 'disabled' : ''} title="Subir en el orden">↑</button>
-              <button type="button" class="mini-move-btn" data-move-down="${i}" ${i === prods.length - 1 ? 'disabled' : ''} title="Bajar en el orden">↓</button>
-              <button type="button" class="text-btn" data-edit-prod="${i}">Editar</button>
-              <button type="button" class="text-btn" data-toggle-pause="${escHtml(p.id)}" title="${isPaused ? 'Reactivar en el calendario' : 'Pausar temporalmente'}">${isPaused ? 'Activar' : 'Pausar'}</button>
-              <button type="button" class="text-btn danger" data-del-prod="${i}">Eliminar</button>
+            <div class="rot-product-custom-row">
+              <div>
+                <label>Plantilla de flyer para este producto</label>
+                <select data-prod-tpl-id="${escHtml(p.id)}">
+                  <option value="">Usar plantilla general de la página</option>
+                  ${myTemplates.map((t) => `<option value="${escHtml(t.id)}" ${prefTplId === t.id ? 'selected' : ''}>${escHtml(t.name)}</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label>Tamaño de foto en el flyer</label>
+                <select data-prod-img-cfg="${escHtml(p.id)}" data-cfg-key="size">
+                  <option value="compact" ${imgCfg.size === 'compact' ? 'selected' : ''}>Compacta</option>
+                  <option value="medium" ${(imgCfg.size || 'medium') === 'medium' ? 'selected' : ''}>Mediana equilibrada</option>
+                  <option value="large" ${imgCfg.size === 'large' ? 'selected' : ''}>Grande (ropa / catálogo)</option>
+                  <option value="hero" ${imgCfg.size === 'hero' ? 'selected' : ''}>Escaparate XL</option>
+                </select>
+              </div>
+              <div>
+                <label>Posición de foto</label>
+                <select data-prod-img-cfg="${escHtml(p.id)}" data-cfg-key="position">
+                  <option value="auto" ${(imgCfg.position || 'auto') === 'auto' ? 'selected' : ''}>Automática (plantilla)</option>
+                  <option value="top_center" ${imgCfg.position === 'top_center' ? 'selected' : ''}>Arriba centrada</option>
+                  <option value="center_float" ${imgCfg.position === 'center_float' ? 'selected' : ''}>Centro flotante</option>
+                  <option value="right_showcase" ${imgCfg.position === 'right_showcase' ? 'selected' : ''}>Derecha destacada</option>
+                  <option value="left_showcase" ${imgCfg.position === 'left_showcase' ? 'selected' : ''}>Izquierda destacada</option>
+                  <option value="bottom_feature" ${imgCfg.position === 'bottom_feature' ? 'selected' : ''}>Inferior sobre CTA</option>
+                </select>
+              </div>
+              <div>
+                <label>Marco de foto</label>
+                <select data-prod-img-cfg="${escHtml(p.id)}" data-cfg-key="frame">
+                  <option value="card_glass" ${(imgCfg.frame || 'card_glass') === 'card_glass' ? 'selected' : ''}>Tarjeta flotante pro</option>
+                  <option value="polaroid" ${imgCfg.frame === 'polaroid' ? 'selected' : ''}>Marco editorial</option>
+                  <option value="clean_cutout" ${imgCfg.frame === 'clean_cutout' ? 'selected' : ''}>Sin marco (PNG)</option>
+                  <option value="circle_badge" ${imgCfg.frame === 'circle_badge' ? 'selected' : ''}>Medallón circular</option>
+                </select>
+              </div>
             </div>
           </div>
         `;
@@ -1136,6 +1190,82 @@ function renderContentAndTopicTab(b) {
           const idx = Number(btn.dataset.delProd);
           const nextProds = prods.filter((_, i) => i !== idx);
           await saveBrandProductOrder(nextProds);
+        });
+      });
+
+      rotBox.querySelectorAll('[data-upload-prod-img]').forEach((inp) => {
+        inp.addEventListener('change', async () => {
+          const file = inp.files?.[0];
+          const pid = inp.dataset.uploadProdImg;
+          if (!file || !pid || !activeBrandId) return;
+          if ($('orderSaveMsg')) $('orderSaveMsg').textContent = 'Subiendo foto del producto...';
+          try {
+            const fd = new FormData();
+            fd.append('image', file);
+            await api(`/api/brands/${encodeURIComponent(activeBrandId)}/products/${encodeURIComponent(pid)}/image`, {
+              method: 'POST',
+              body: fd
+            });
+            if ($('orderSaveMsg')) $('orderSaveMsg').textContent = 'Foto del producto guardada y lista para insertarse en el flyer.';
+            await refreshSessionAndBrands();
+          } catch (err) {
+            if ($('orderSaveMsg')) $('orderSaveMsg').textContent = err.message;
+          }
+        });
+      });
+
+      rotBox.querySelectorAll('[data-del-prod-img]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const pid = btn.dataset.delProdImg;
+          if (!pid || !activeBrandId) return;
+          try {
+            await api(`/api/brands/${encodeURIComponent(activeBrandId)}/products/${encodeURIComponent(pid)}/image`, { method: 'DELETE' });
+            if ($('orderSaveMsg')) $('orderSaveMsg').textContent = 'Foto quitada de este producto.';
+            await refreshSessionAndBrands();
+          } catch (err) {
+            if ($('orderSaveMsg')) $('orderSaveMsg').textContent = err.message;
+          }
+        });
+      });
+
+      rotBox.querySelectorAll('[data-prod-tpl-id]').forEach((selEl) => {
+        selEl.addEventListener('change', async () => {
+          const pid = selEl.dataset.prodTplId;
+          if (!pid || !activeBrandId) return;
+          try {
+            await api(`/api/brands/${encodeURIComponent(activeBrandId)}/products/${encodeURIComponent(pid)}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ preferredTemplateId: selEl.value || '' })
+            });
+            if ($('orderSaveMsg')) $('orderSaveMsg').textContent = 'Plantilla asignada específicamente a este producto.';
+            await refreshSessionAndBrands();
+          } catch (err) {
+            if ($('orderSaveMsg')) $('orderSaveMsg').textContent = err.message;
+          }
+        });
+      });
+
+      rotBox.querySelectorAll('[data-prod-img-cfg]').forEach((selEl) => {
+        selEl.addEventListener('change', async () => {
+          const pid = selEl.dataset.prodImgCfg;
+          const key = selEl.dataset.cfgKey;
+          const prodObj = prods.find((x) => x.id === pid);
+          if (!pid || !key || !activeBrandId) return;
+          const nextCfg = {
+            ...(b.flyerStyleConfig?.productImageConfig || { size: 'medium', position: 'auto', frame: 'card_glass' }),
+            ...(prodObj?.imageConfig || {}),
+            [key]: selEl.value
+          };
+          try {
+            await api(`/api/brands/${encodeURIComponent(activeBrandId)}/products/${encodeURIComponent(pid)}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ imageConfig: nextCfg })
+            });
+            if ($('orderSaveMsg')) $('orderSaveMsg').textContent = 'Ajuste de imagen guardado para este producto.';
+            await refreshSessionAndBrands();
+          } catch (err) {
+            if ($('orderSaveMsg')) $('orderSaveMsg').textContent = err.message;
+          }
         });
       });
     }
@@ -1306,6 +1436,23 @@ function renderMyTemplatesGallery({ scrollToActive = false } = {}) {
     if ($(inpId)) $(inpId).value = String(pct);
     if ($(valId)) $(valId).textContent = `${pct}%`;
   }
+  const cv = fsc.colorVariation || { mode: 'original', frequency: 'per_piece', applyToReel: true };
+  if ($('colorVariationModeSelect')) $('colorVariationModeSelect').value = cv.mode === 'random' ? 'random' : 'original';
+  if ($('colorVariationFreqSelect')) $('colorVariationFreqSelect').value = cv.frequency === 'daily' ? 'daily' : 'per_piece';
+  if ($('chkColorApplyReel')) $('chkColorApplyReel').checked = cv.applyToReel !== false;
+  const isRandColor = cv.mode === 'random';
+  if ($('colorVariationFreqWrap')) $('colorVariationFreqWrap').style.display = isRandColor ? 'flex' : 'none';
+  if ($('colorVariationExtraWrap')) $('colorVariationExtraWrap').style.display = isRandColor ? 'block' : 'none';
+  if ($('colorVariationBadge')) {
+    $('colorVariationBadge').textContent = !isRandColor
+      ? 'Original'
+      : (cv.frequency === 'daily' ? 'Random · 1 cambio/día' : 'Random · Cada pieza');
+    $('colorVariationBadge').className = `badge ${isRandColor ? 'ok' : ''}`;
+  }
+  const pic = fsc.productImageConfig || { size: 'medium', position: 'auto', frame: 'card_glass' };
+  if ($('prodImgSizeSelect')) $('prodImgSizeSelect').value = pic.size || 'medium';
+  if ($('prodImgPosSelect')) $('prodImgPosSelect').value = pic.position || 'auto';
+  if ($('prodImgFrameSelect')) $('prodImgFrameSelect').value = pic.frame || 'card_glass';
 
   grid.innerHTML = filtered.map((t) => {
     const isSel = !rotEnabled && activeTplId === t.id;
@@ -1682,8 +1829,27 @@ function persistFlyerStyleConfig() {
       detail: Number($('flyerSizeDetail')?.value || 100) / 100,
       points: Number($('flyerSizePoints')?.value || 100) / 100,
       cta: Number($('flyerSizeCta')?.value || 100) / 100
+    },
+    colorVariation: {
+      mode: $('colorVariationModeSelect')?.value === 'random' ? 'random' : 'original',
+      frequency: $('colorVariationFreqSelect')?.value === 'daily' ? 'daily' : 'per_piece',
+      applyToReel: $('chkColorApplyReel') ? Boolean($('chkColorApplyReel').checked) : true
+    },
+    productImageConfig: {
+      size: $('prodImgSizeSelect')?.value || 'medium',
+      position: $('prodImgPosSelect')?.value || 'auto',
+      frame: $('prodImgFrameSelect')?.value || 'card_glass'
     }
   };
+  const isRandColor = cfg.colorVariation.mode === 'random';
+  if ($('colorVariationFreqWrap')) $('colorVariationFreqWrap').style.display = isRandColor ? 'flex' : 'none';
+  if ($('colorVariationExtraWrap')) $('colorVariationExtraWrap').style.display = isRandColor ? 'block' : 'none';
+  if ($('colorVariationBadge')) {
+    $('colorVariationBadge').textContent = !isRandColor
+      ? 'Original'
+      : (cfg.colorVariation.frequency === 'daily' ? 'Random · 1 cambio/día' : 'Random · Cada pieza');
+    $('colorVariationBadge').className = `badge ${isRandColor ? 'ok' : ''}`;
+  }
   if ($('flyerLogoScaleVal')) $('flyerLogoScaleVal').textContent = `${Math.round(cfg.logoScale * 100)}%`;
   if ($('flyerFontScaleVal')) $('flyerFontScaleVal').textContent = `${Math.round(cfg.fontScale * 100)}%`;
   if ($('flyerSizeTitleVal')) $('flyerSizeTitleVal').textContent = `${Math.round(cfg.textSizes.title * 100)}%`;
@@ -1708,7 +1874,13 @@ function persistFlyerStyleConfig() {
   ['flyerSizeAccent', 'flyerSizeAccentVal'],
   ['flyerSizeDetail', 'flyerSizeDetailVal'],
   ['flyerSizePoints', 'flyerSizePointsVal'],
-  ['flyerSizeCta', 'flyerSizeCtaVal']
+  ['flyerSizeCta', 'flyerSizeCtaVal'],
+  ['colorVariationModeSelect', null],
+  ['colorVariationFreqSelect', null],
+  ['chkColorApplyReel', null],
+  ['prodImgSizeSelect', null],
+  ['prodImgPosSelect', null],
+  ['prodImgFrameSelect', null]
 ].forEach(([id, valId]) => {
   $(id)?.addEventListener('input', () => {
     if (valId && $(valId) && $(id)) $(valId).textContent = `${$(id).value}%`;
@@ -2067,10 +2239,11 @@ $('btnAddProductManual')?.addEventListener('click', async () => {
     return;
   }
   const existing = Array.isArray(b.products) ? b.products : [];
+  const newProdId = `manual-${Date.now()}`;
   const nextProds = [
     ...existing,
     {
-      id: `manual-${Date.now()}`,
+      id: newProdId,
       name,
       price,
       summary: desc || `${name} disponible en ${b.name}`,
@@ -2087,9 +2260,20 @@ $('btnAddProductManual')?.addEventListener('click', async () => {
     }
   ];
   await saveBrandProductOrder(nextProds);
+  const imgFile = $('newProdImage')?.files?.[0];
+  if (imgFile && activeBrandId) {
+    const fd = new FormData();
+    fd.append('image', imgFile);
+    await api(`/api/brands/${encodeURIComponent(activeBrandId)}/products/${encodeURIComponent(newProdId)}/image`, {
+      method: 'POST',
+      body: fd
+    }).catch(() => {});
+    await refreshSessionAndBrands();
+  }
   if ($('newProdName')) $('newProdName').value = '';
   if ($('newProdPrice')) $('newProdPrice').value = '';
   if ($('newProdDesc')) $('newProdDesc').value = '';
+  if ($('newProdImage')) $('newProdImage').value = '';
 });
 
 $('btnAutoOrganizeCalendar')?.addEventListener('click', async () => {
@@ -2697,21 +2881,23 @@ function renderBatchPreviews(job, { scrollIntoView = false } = {}) {
   const items = [];
   const totalStories = (m.stories || []).length || 3;
   for (const s of m.stories || []) {
+    const palTag = s.colorPaletteName && s.colorPaletteName !== 'Original' ? ` · Paleta: ${s.colorPaletteName}` : '';
     items.push({
       type: 'image',
       badge: `Historia ${s.index}/${totalStories}`,
       title: `Historia ${s.index}/${totalStories} · ${s.title || 'Flyer 9:16'}`,
-      subtitle: s.productName ? `Producto: ${s.productName}${s.productPrice ? ` (${s.productPrice})` : ''} · Formato 9:16` : 'Formato vertical 9:16 para Instagram y Facebook Stories',
+      subtitle: `${s.productName ? `Producto: ${s.productName}${s.productPrice ? ` (${s.productPrice})` : ''} · ` : ''}Plantilla: ${s.templateName || 'Pro'}${palTag}`,
       fileName: s.fileName,
       url: `${API_BASE}/api/batches/${job.id}/${s.fileName}?t=${stamp}`
     });
   }
   if (m.feedFlyer) {
+    const fPal = m.feedFlyer.colorPaletteName && m.feedFlyer.colorPaletteName !== 'Original' ? ` · Paleta: ${m.feedFlyer.colorPaletteName}` : '';
     items.push({
       type: 'image',
       badge: 'Post 1:1',
       title: `Post Cuadrado · ${m.feedFlyer.title || 'Publicación 1:1'}`,
-      subtitle: 'Formato cuadrado 1:1 para el Feed (1 producto principal)',
+      subtitle: `Formato cuadrado 1:1 · Plantilla: ${m.feedFlyer.templateName || 'Pro'}${fPal}`,
       fileName: m.feedFlyer.fileName,
       url: `${API_BASE}/api/batches/${job.id}/${m.feedFlyer.fileName}?t=${stamp}`
     });

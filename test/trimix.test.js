@@ -2062,3 +2062,152 @@ test('v3.5.0: account-wide copy templates, tone prefill, per-text sizes, 13 Reel
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('v3.6.0: per-product flyer template & photo upload (sizes/positions) + professional random color palettes (per_piece & daily, preserving logos/photos)', async () => {
+  const { resolveColorPaletteForSlot, buildReelPaletteFromVariation } = require('../src/creative/colorPaletteEngine');
+  const { buildHtmlFlyer } = require('../src/creative/htmlTemplates');
+
+  // 1) Color palette modes: original vs random (per_piece vs daily)
+  const brandOrig = { id: 'ropa-test', flyerStyleConfig: { colorVariation: { mode: 'original', frequency: 'per_piece', applyToReel: true } } };
+  assert.equal(resolveColorPaletteForSlot({ brand: brandOrig, dayOffset: 0, slotIndex: 0, slotKind: 'story' }), null);
+
+  const brandPerPiece = { id: 'ropa-test', flyerStyleConfig: { colorVariation: { mode: 'random', frequency: 'per_piece', applyToReel: true } } };
+  const pS1 = resolveColorPaletteForSlot({ brand: brandPerPiece, dayOffset: 0, slotIndex: 0, slotKind: 'story' });
+  const pS2 = resolveColorPaletteForSlot({ brand: brandPerPiece, dayOffset: 0, slotIndex: 1, slotKind: 'story' });
+  const pS3 = resolveColorPaletteForSlot({ brand: brandPerPiece, dayOffset: 0, slotIndex: 2, slotKind: 'story' });
+  const pFeed = resolveColorPaletteForSlot({ brand: brandPerPiece, dayOffset: 0, slotIndex: 0, slotKind: 'feed' });
+  const pReel = resolveColorPaletteForSlot({ brand: brandPerPiece, dayOffset: 0, slotIndex: 0, slotKind: 'reel' });
+  const uniqueIds = new Set([pS1.id, pS2.id, pS3.id, pFeed.id, pReel.id]);
+  assert.equal(uniqueIds.size, 5, 'per_piece mode must assign 5 distinct curated palettes to Story 1, 2, 3, Post and Reel on the same day');
+  const reelPal = buildReelPaletteFromVariation(pReel, 'spokesperson_pro');
+  assert.equal(reelPal.accent, pReel.accent);
+
+  const brandDaily = { id: 'ropa-test', flyerStyleConfig: { colorVariation: { mode: 'random', frequency: 'daily', applyToReel: true } } };
+  const d0S1 = resolveColorPaletteForSlot({ brand: brandDaily, dayOffset: 0, slotIndex: 0, slotKind: 'story' });
+  const d0S2 = resolveColorPaletteForSlot({ brand: brandDaily, dayOffset: 0, slotIndex: 1, slotKind: 'story' });
+  const d0Feed = resolveColorPaletteForSlot({ brand: brandDaily, dayOffset: 0, slotIndex: 0, slotKind: 'feed' });
+  const d0Reel = resolveColorPaletteForSlot({ brand: brandDaily, dayOffset: 0, slotIndex: 0, slotKind: 'reel' });
+  const d1S1 = resolveColorPaletteForSlot({ brand: brandDaily, dayOffset: 1, slotIndex: 0, slotKind: 'story' });
+  assert.equal(d0S1.id, d0S2.id, 'daily mode keeps the same palette across all stories of the same day');
+  assert.equal(d0S1.id, d0Feed.id, 'daily mode keeps the same palette on Post');
+  assert.equal(d0S1.id, d0Reel.id, 'daily mode keeps the same palette on Reel');
+  assert.notEqual(d0S1.id, d1S1.id, 'daily mode switches to a new curated palette on the next day');
+
+  // 2) HTML injection of product photo (size + position + frame) + protected logo/photo + palette remapper script
+  const sampleImg = 'data:image/png;base64,PRODUCT_JACKET_SAMPLE';
+  const htmlWithPhotoAndPal = buildHtmlFlyer({
+    brand: brandPerPiece,
+    topic: { headline: 'Chaqueta Denim', accent: '$39.990', productName: 'Chaqueta Denim', productPrice: '$39.990' },
+    template: TEMPLATES[0],
+    format: 'story',
+    logoDataUri: 'data:image/png;base64,LOGO_SAMPLE',
+    productImageDataUri: sampleImg,
+    productImageConfig: { size: 'large', position: 'center_float', frame: 'polaroid' },
+    colorPaletteVariation: pS1
+  });
+  assert.ok(htmlWithPhotoAndPal.includes('trimix-product-photo-wrap'));
+  assert.ok(htmlWithPhotoAndPal.includes(sampleImg));
+  assert.ok(htmlWithPhotoAndPal.includes('data-preserve-color="1"'));
+  assert.ok(htmlWithPhotoAndPal.includes('applyPaletteRemap'));
+  assert.ok(htmlWithPhotoAndPal.includes(pS1.id));
+
+  // 3) Full HTTP API flow: upload product photo, patch per-product template & imageConfig, verify batch honors per-product template & palette
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const base = `http://127.0.0.1:${port}`;
+  const reg = registerUser({ name: 'Boutique Owner', email: `v36_${Date.now()}@trimix.cl`, password: 'Password123!' });
+  const hdrJson = { Authorization: `Bearer ${reg.token}`, 'Content-Type': 'application/json' };
+  const hdrAuth = { Authorization: `Bearer ${reg.token}` };
+  try {
+    const opts = await fetch(`${base}/api/flyer-customization-options`).then((r) => r.json());
+    assert.equal(opts.ok, true);
+    assert.equal(opts.productImageSizes.length, 4);
+    assert.equal(opts.productImagePositions.length, 6);
+    assert.equal(opts.colorVariationModes.length, 2);
+
+    const br = await fetch(`${base}/api/brands`, {
+      method: 'POST',
+      headers: hdrJson,
+      body: JSON.stringify({
+        name: 'Boutique Moda Sur',
+        website: 'modasur.cl',
+        dailyStoriesProductCount: 2,
+        flyerStyleConfig: {
+          colorVariation: { mode: 'random', frequency: 'per_piece', applyToReel: true },
+          productImageConfig: { size: 'large', position: 'auto', frame: 'card_glass' }
+        },
+        products: [
+          { id: 'prenda-1', name: 'Chaqueta Cuero Negra', price: '$49.990', description: 'Tallas S a XL' },
+          { id: 'prenda-2', name: 'Vestido Lino Verano', price: '$34.990', description: 'Lino 100% natural' }
+        ]
+      })
+    }).then((r) => r.json());
+    assert.equal(br.ok, true);
+    assert.equal(br.brand.flyerStyleConfig.colorVariation.mode, 'random');
+
+    // Upload image to prenda-1
+    const samplePng = path.join(__dirname, '..', 'docs', 'assets', 'trimix-symbol.png');
+    const fd = new FormData();
+    fd.append('image', new Blob([fs.readFileSync(samplePng)], { type: 'image/png' }), 'chaqueta.png');
+    fd.append('size', 'hero');
+    fd.append('position', 'top_center');
+    const upImg = await fetch(`${base}/api/brands/${br.brand.id}/products/prenda-1/image`, {
+      method: 'POST',
+      headers: hdrAuth,
+      body: fd
+    }).then((r) => r.json());
+    assert.equal(upImg.ok, true);
+    assert.match(upImg.imageUrl, /^\/api\/product-images\//);
+
+    // Assign different flyer template to prenda-2
+    const patch2 = await fetch(`${base}/api/brands/${br.brand.id}/products/prenda-2`, {
+      method: 'PATCH',
+      headers: hdrJson,
+      body: JSON.stringify({
+        preferredTemplateId: 'gold-stage-3d',
+        imageConfig: { size: 'compact', position: 'right_showcase', frame: 'circle_badge' }
+      })
+    }).then((r) => r.json());
+    assert.equal(patch2.ok, true);
+    assert.equal(patch2.product.preferredTemplateId, 'gold-stage-3d');
+
+    // Run mock batch generation verifying per-product template + distinct color palettes + product photo
+    const tmpOut = fs.mkdtempSync(path.join(os.tmpdir(), 'trimix-v36-'));
+    const calls = [];
+    try {
+      const freshBrand = patch2.brand;
+      const manifest = await generateTrimixBatch({
+        brand: freshBrand,
+        outDir: tmpOut,
+        batchId: 'batch-v36',
+        includeVideo: false,
+        imageGenerator: async (args) => {
+          calls.push(args);
+          fs.writeFileSync(args.outPath, 'jpg');
+          return { outPath: args.outPath, model: `mock:${args.template.id}` };
+        }
+      });
+      assert.equal(manifest.stories.length, 2);
+      const storyForP2 = manifest.stories.find((s) => s.productName === 'Vestido Lino Verano');
+      const storyForP1 = manifest.stories.find((s) => s.productName === 'Chaqueta Cuero Negra');
+      assert.equal(storyForP2.templateId, 'gold-stage-3d', 'Product 2 must use its own preferred flyer template');
+      assert.equal(storyForP1.hasProductImage, true, 'Product 1 story must include its uploaded product photo');
+      assert.notEqual(manifest.stories[0].colorPaletteName, manifest.stories[1].colorPaletteName, 'per_piece random palettes must differ across stories');
+      assert.notEqual(manifest.stories[0].colorPaletteName, manifest.feedFlyer.colorPaletteName, 'Feed must get its own distinct palette in per_piece mode');
+    } finally {
+      fs.rmSync(tmpOut, { recursive: true, force: true });
+    }
+
+    // Delete image cleanly
+    const delImg = await fetch(`${base}/api/brands/${br.brand.id}/products/prenda-1/image`, {
+      method: 'DELETE',
+      headers: hdrAuth
+    }).then((r) => r.json());
+    assert.equal(delImg.ok, true);
+    assert.equal(delImg.brand.products[0].imageUrl, '');
+  } finally {
+    deleteUserAccount(reg.user.id);
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

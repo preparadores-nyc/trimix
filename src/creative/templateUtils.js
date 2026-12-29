@@ -13,6 +13,29 @@ function esc(v) {
     .replace(/"/g, '&quot;');
 }
 
+const PRODUCT_IMAGE_SIZE_OPTIONS = [
+  { id: 'compact', label: 'Compacta (acompaña textos largos)', storyPx: 270, feedPx: 220 },
+  { id: 'medium', label: 'Mediana equilibrada (recomendada)', storyPx: 360, feedPx: 290 },
+  { id: 'large', label: 'Grande protagonista (ideal ropa / catálogo)', storyPx: 450, feedPx: 360 },
+  { id: 'hero', label: 'Escaparate XL (máximo foco visual)', storyPx: 540, feedPx: 430 }
+];
+
+const PRODUCT_IMAGE_POSITION_OPTIONS = [
+  { id: 'auto', label: 'Automática (adaptada a la plantilla)' },
+  { id: 'top_center', label: 'Arriba centrada (escaparate superior)' },
+  { id: 'center_float', label: 'Centro flotante con sombra 3D' },
+  { id: 'right_showcase', label: 'Derecha destacada (editorial)' },
+  { id: 'left_showcase', label: 'Izquierda destacada' },
+  { id: 'bottom_feature', label: 'Inferior sobre el botón CTA' }
+];
+
+const PRODUCT_IMAGE_FRAME_OPTIONS = [
+  { id: 'card_glass', label: 'Tarjeta flotante con sombra pro' },
+  { id: 'polaroid', label: 'Marco editorial limpio' },
+  { id: 'clean_cutout', label: 'Sin marco (ideal PNG sin fondo)' },
+  { id: 'circle_badge', label: 'Medallón circular con aro' }
+];
+
 function stripEmojis(str) {
   return String(str || '')
     .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}\u200d\ufe0f]/gu, '')
@@ -168,7 +191,18 @@ function cleanPublicWhatsapp(rawWa = '') {
   return s;
 }
 
-function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'story', slideIndex = 0, logoDataUri = '', customTopic = '' }) {
+function extractFlyerData({
+  brand,
+  topic,
+  productOfTheDay = null,
+  format = 'story',
+  slideIndex = 0,
+  logoDataUri = '',
+  customTopic = '',
+  productImageDataUri = '',
+  productImageConfig = null,
+  colorPaletteVariation = null
+}) {
   const isStory = format !== 'feed';
   const W = 1080;
   const H = isStory ? 1920 : 1080; // Post cuadrado 1:1 (1080x1080) e Historia vertical 9:16 (1080x1920)
@@ -191,6 +225,23 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
     detail: clampTxtScale(rawTs.detail),
     points: clampTxtScale(rawTs.points),
     cta: clampTxtScale(rawTs.cta)
+  };
+  const baseProdImgCfg = (fsc.productImageConfig && typeof fsc.productImageConfig === 'object') ? fsc.productImageConfig : {};
+  const overrideProdImgCfg = (productImageConfig && typeof productImageConfig === 'object')
+    ? productImageConfig
+    : ((topic?.productImageConfig && typeof topic.productImageConfig === 'object')
+      ? topic.productImageConfig
+      : ((productOfTheDay?.imageConfig && typeof productOfTheDay.imageConfig === 'object') ? productOfTheDay.imageConfig : {}));
+  const resolvedProductImageConfig = {
+    size: ['compact', 'medium', 'large', 'hero'].includes(String(overrideProdImgCfg.size || baseProdImgCfg.size || ''))
+      ? String(overrideProdImgCfg.size || baseProdImgCfg.size)
+      : 'medium',
+    position: ['auto', 'top_center', 'center_float', 'right_showcase', 'left_showcase', 'bottom_feature'].includes(String(overrideProdImgCfg.position || baseProdImgCfg.position || ''))
+      ? String(overrideProdImgCfg.position || baseProdImgCfg.position)
+      : 'auto',
+    frame: ['card_glass', 'polaroid', 'clean_cutout', 'circle_badge'].includes(String(overrideProdImgCfg.frame || baseProdImgCfg.frame || ''))
+      ? String(overrideProdImgCfg.frame || baseProdImgCfg.frame)
+      : 'card_glass'
   };
 
   const brandName = clampText(brand?.name || 'Tu Marca', 52);
@@ -374,6 +425,9 @@ function extractFlyerData({ brand, topic, productOfTheDay = null, format = 'stor
     logoScale,
     fontScale,
     textSizes,
+    productImageDataUri: String(productImageDataUri || '').trim(),
+    productImageConfig: resolvedProductImageConfig,
+    colorPaletteVariation: (colorPaletteVariation && typeof colorPaletteVariation === 'object') ? colorPaletteVariation : null,
     year,
     dayNum,
     monthNum,
@@ -385,7 +439,7 @@ function renderLogoImg(d, { size = 44, radius = 12, pad = 3, bg = 'rgba(255,255,
   if (!d?.logoDataUri || d?.logoVariant === 'none') return '';
   const sc = Number.isFinite(Number(d?.logoScale)) ? Number(d.logoScale) : 1.0;
   const effSize = Math.max(24, Math.round(size * sc));
-  return `<img src="${esc(d.logoDataUri)}" alt="${esc(d.brandName)}" style="width:${effSize}px;height:${effSize}px;border-radius:${Math.round(radius * sc)}px;object-fit:contain;background:${bg};padding:${pad}px;border:${border};flex-shrink:0;vertical-align:middle;" />`;
+  return `<img class="trimix-brand-logo" data-preserve-color="1" src="${esc(d.logoDataUri)}" alt="${esc(d.brandName)}" style="width:${effSize}px;height:${effSize}px;border-radius:${Math.round(radius * sc)}px;object-fit:contain;background:${bg};padding:${pad}px;border:${border};flex-shrink:0;vertical-align:middle;" />`;
 }
 
 function renderBrandBadgeInline(d, { size = 42, fontSize = 22, color = '#ffffff', light = true, letterSpacing = '0.12em', uppercase = true } = {}) {
@@ -413,7 +467,7 @@ function renderBrandMark(d, { light = true, size = 46, showBox = false } = {}) {
   }
   if (d.logoDataUri) {
     return `<div style="display:inline-flex;align-items:center;gap:12px;">
-      <img src="${esc(d.logoDataUri)}" alt="${esc(d.brandName)}" style="width:${effSize}px;height:${effSize}px;border-radius:${Math.round(effSize * 0.24)}px;object-fit:contain;${showBox ? `background:${light ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.06)'};padding:4px;` : ''}" />
+      <img class="trimix-brand-logo" data-preserve-color="1" src="${esc(d.logoDataUri)}" alt="${esc(d.brandName)}" style="width:${effSize}px;height:${effSize}px;border-radius:${Math.round(effSize * 0.24)}px;object-fit:contain;${showBox ? `background:${light ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.06)'};padding:4px;` : ''}" />
       <span style="font-weight:800;font-size:${textPx}px;letter-spacing:0.05em;color:${color};">${esc(d.brandName)}</span>
     </div>`;
   }
@@ -490,8 +544,35 @@ function buildAutoFitRuntimeScript(fontScale = 1.0, textSizes = null) {
       }
     }
   }
+  function reserveSpaceForProductPhoto() {
+    var photoWrap = document.querySelector('.trimix-product-photo-wrap');
+    if (!photoWrap) return;
+    var pos = photoWrap.getAttribute('data-photo-pos') || 'top_center';
+    var pr = photoWrap.getBoundingClientRect();
+    var fitNodes = document.querySelectorAll('[data-autofit]');
+    for (var i = 0; i < fitNodes.length; i++) {
+      var fn = fitNodes[i];
+      var fr = fn.getBoundingClientRect();
+      var overlaps = !(pr.right < fr.left + 8 || pr.left > fr.right - 8 || pr.bottom < fr.top + 8 || pr.top > fr.bottom - 8);
+      if (!overlaps) continue;
+      if (pos === 'top_center') {
+        var pushDown = Math.max(0, Math.round(pr.bottom - fr.top + 24));
+        if (pushDown > 0) {
+          fn.style.paddingTop = pushDown + 'px';
+          fn.style.justifyContent = 'flex-start';
+        }
+      } else if (pos === 'bottom_feature') {
+        var pushUp = Math.max(0, Math.round(fr.bottom - pr.top + 24));
+        if (pushUp > 0) {
+          fn.style.paddingBottom = pushUp + 'px';
+          fn.style.justifyContent = 'flex-start';
+        }
+      }
+    }
+  }
   function runAutoFit() {
     applyUserFontScale();
+    reserveSpaceForProductPhoto();
     var nodes = document.querySelectorAll('[data-autofit]');
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
@@ -543,10 +624,225 @@ function buildAutoFitRuntimeScript(fontScale = 1.0, textSizes = null) {
 </script>`;
 }
 
+function renderProductPhotoShowcaseHtml(d) {
+  if (!d?.productImageDataUri) return '';
+  const cfg = d.productImageConfig || { size: 'medium', position: 'auto', frame: 'card_glass' };
+  const isStory = Boolean(d.isStory);
+  const sizeObj = PRODUCT_IMAGE_SIZE_OPTIONS.find((o) => o.id === cfg.size) || PRODUCT_IMAGE_SIZE_OPTIONS[1];
+  const dim = isStory ? sizeObj.storyPx : sizeObj.feedPx;
+  const maxW = Math.min(isStory ? 860 : 540, Math.round(dim * (cfg.frame === 'circle_badge' ? 1.0 : 1.04)));
+  const maxH = Math.min(isStory ? 860 : 520, dim);
+
+  // Posición inteligente por defecto (`auto`) adaptada a Historia 9:16 vs Post 1:1
+  const effPos = cfg.position === 'auto'
+    ? (isStory ? 'top_center' : 'right_showcase')
+    : cfg.position;
+
+  let posStyle = '';
+  if (effPos === 'top_center') {
+    posStyle = isStory
+      ? 'top:165px;left:50%;transform:translateX(-50%);'
+      : 'top:72px;left:50%;transform:translateX(-50%);';
+  } else if (effPos === 'center_float') {
+    posStyle = 'top:50%;left:50%;transform:translate(-50%,-50%);';
+  } else if (effPos === 'right_showcase') {
+    posStyle = isStory
+      ? 'top:50%;right:44px;transform:translateY(-50%);'
+      : 'top:50%;right:40px;transform:translateY(-50%);';
+  } else if (effPos === 'left_showcase') {
+    posStyle = isStory
+      ? 'top:50%;left:44px;transform:translateY(-50%);'
+      : 'top:50%;left:40px;transform:translateY(-50%);';
+  } else {
+    // bottom_feature (encima del pie / botón CTA, sin tapar el dominio)
+    posStyle = isStory
+      ? 'bottom:265px;left:50%;transform:translateX(-50%);'
+      : 'bottom:165px;right:44px;';
+  }
+
+  const accent = d.colorPaletteVariation?.accent || '#ec4899';
+  const accent2 = d.colorPaletteVariation?.accent2 || '#8b5cf6';
+  let frameStyle = '';
+  let imgStyle = `width:100%;height:100%;object-fit:contain;display:block;`;
+
+  if (cfg.frame === 'clean_cutout') {
+    frameStyle = `width:${maxW}px;height:${maxH}px;background:transparent;filter:drop-shadow(0 28px 46px rgba(0,0,0,0.48));`;
+  } else if (cfg.frame === 'polaroid') {
+    frameStyle = `width:${maxW}px;height:${maxH}px;background:#ffffff;padding:16px 16px 38px;border-radius:18px;box-shadow:0 28px 64px rgba(0,0,0,0.44);`;
+    imgStyle = 'width:100%;height:100%;object-fit:cover;border-radius:10px;display:block;';
+  } else if (cfg.frame === 'circle_badge') {
+    frameStyle = `width:${maxH}px;height:${maxH}px;border-radius:50%;padding:10px;background:linear-gradient(135deg,${accent},${accent2});box-shadow:0 24px 56px rgba(0,0,0,0.45);overflow:hidden;`;
+    imgStyle = 'width:100%;height:100%;object-fit:cover;border-radius:50%;background:#ffffff;display:block;';
+  } else {
+    // card_glass (default editorial showcase)
+    frameStyle = `width:${maxW}px;height:${maxH}px;border-radius:30px;padding:14px;background:rgba(255,255,255,0.14);backdrop-filter:blur(16px);border:2px solid rgba(255,255,255,0.34);box-shadow:0 30px 68px rgba(0,0,0,0.45),0 0 0 1px rgba(0,0,0,0.12);overflow:hidden;`;
+    imgStyle = 'width:100%;height:100%;object-fit:contain;border-radius:20px;background:rgba(255,255,255,0.92);display:block;';
+  }
+
+  const priceChip = d.priceShort
+    ? `<div data-preserve-color="1" style="position:absolute;top:-14px;right:-10px;padding:10px 20px;border-radius:999px;background:linear-gradient(135deg,${accent},${accent2});color:#ffffff;font-weight:900;font-size:${isStory ? 26 : 22}px;letter-spacing:0.02em;box-shadow:0 12px 28px rgba(0,0,0,0.36);border:2px solid rgba(255,255,255,0.75);">${esc(d.priceShort)}</div>`
+    : '';
+
+  return `<div class="trimix-product-photo-wrap" data-preserve-color="1" data-photo-pos="${esc(effPos)}" style="position:absolute;${posStyle}z-index:26;pointer-events:none;">
+    <div style="position:relative;${frameStyle}">
+      <img class="trimix-product-photo" data-preserve-color="1" src="${esc(d.productImageDataUri)}" alt="${esc(d.productName || 'Producto')}" style="${imgStyle}" />
+      ${cfg.frame !== 'clean_cutout' ? priceChip : ''}
+    </div>
+  </div>`;
+}
+
+function buildColorPaletteRemapRuntimeScript(variation) {
+  if (!variation || variation.mode !== 'random') return '';
+  const payload = {
+    id: variation.id,
+    name: variation.name,
+    h1: Number(variation.h1 || 218),
+    s1: Number(variation.s1 || 0.84),
+    h2: Number(variation.h2 || 188),
+    s2: Number(variation.s2 || 0.88)
+  };
+  return `<script>
+(function(){
+  var PAL_VAR = ${JSON.stringify(payload)};
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    var max = Math.max(r, g, b), min = Math.min(r, g, b);
+    var h = 0, s = 0, l = (max + min) / 2;
+    if (max !== min) {
+      var d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h *= 60;
+    }
+    return [h, s, l];
+  }
+  function hslToRgb(h, s, l) {
+    h = ((h % 360) + 360) % 360;
+    var c = (1 - Math.abs(2 * l - 1)) * s;
+    var x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    var m = l - c / 2;
+    var r = 0, g = 0, b = 0;
+    if (h < 60) { r = c; g = x; }
+    else if (h < 120) { r = x; g = c; }
+    else if (h < 180) { g = c; b = x; }
+    else if (h < 240) { g = x; b = c; }
+    else if (h < 300) { r = x; b = c; }
+    else { r = c; b = x; }
+    return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+  }
+  function shortestHueDiff(a, b) {
+    var d = ((b - a + 540) % 360) - 180;
+    return d;
+  }
+  function remapRgb(r, g, b, a, dominantHue) {
+    var hsl = rgbToHsl(r, g, b);
+    var h = hsl[0], s = hsl[1], l = hsl[2];
+    // Conservar blancos puros, negros puros y grises neutros de lectura
+    if (s < 0.12 || l > 0.96 || l < 0.04) return null;
+    // Mapear suavemente el rango cromático original (primario -> h1, secundario -> h2)
+    // preservando la luminancia exacta L y la opacidad A para no romper degradados ni contraste
+    var delta = Math.abs(shortestHueDiff(h, dominantHue));
+    var mix = Math.min(1, delta / 115);
+    var targetH = PAL_VAR.h1 + shortestHueDiff(PAL_VAR.h1, PAL_VAR.h2) * mix;
+    var targetS = Math.max(0.18, Math.min(0.96, s * 0.65 + (PAL_VAR.s1 * (1 - mix) + PAL_VAR.s2 * mix) * 0.35));
+    var rgb = hslToRgb(targetH, targetS, l);
+    return a !== undefined && a !== null && a < 0.999
+      ? 'rgba(' + rgb[0] + ', ' + rgb[1] + ', ' + rgb[2] + ', ' + a + ')'
+      : 'rgb(' + rgb[0] + ', ' + rgb[1] + ', ' + rgb[2] + ')';
+  }
+  function remapColorString(str, dominantHue) {
+    if (!str || str === 'none' || str === 'transparent') return str;
+    var changed = false;
+    var out = String(str).replace(/rgba?\\(\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)\\s*,\\s*(\\d+(?:\\.\\d+)?)(?:\\s*,\\s*(\\d+(?:\\.\\d+)?))?\\s*\\)/g, function(m, r, g, b, a) {
+      var mapped = remapRgb(Number(r), Number(g), Number(b), a !== undefined ? Number(a) : null, dominantHue);
+      if (!mapped) return m;
+      changed = true;
+      return mapped;
+    });
+    return changed ? out : null;
+  }
+  function detectDominantHue(canvas) {
+    var buckets = new Array(12).fill(0);
+    var all = canvas.querySelectorAll('*');
+    for (var i = 0; i < Math.min(all.length, 180); i++) {
+      var el = all[i];
+      if (el.closest('[data-preserve-color="1"]') || el.tagName === 'IMG') continue;
+      var cs = window.getComputedStyle(el);
+      var sample = (cs.backgroundImage && cs.backgroundImage !== 'none' ? cs.backgroundImage : '') + ' ' + cs.backgroundColor + ' ' + cs.color;
+      var matches = sample.match(/rgba?\\(\\s*\\d+\\s*,\\s*\\d+\\s*,\\s*\\d+(?:\\s*,\\s*[\\d.]+)?\\s*\\)/g) || [];
+      for (var j = 0; j < matches.length; j++) {
+        var nums = matches[j].match(/[\\d.]+/g);
+        if (!nums || nums.length < 3) continue;
+        var hsl = rgbToHsl(Number(nums[0]), Number(nums[1]), Number(nums[2]));
+        if (hsl[1] >= 0.20 && hsl[2] > 0.08 && hsl[2] < 0.92) {
+          var bIdx = Math.floor(((hsl[0] % 360) + 360) % 360 / 30) % 12;
+          buckets[bIdx] += hsl[1];
+        }
+      }
+    }
+    var bestIdx = 0, bestVal = -1;
+    for (var k = 0; k < 12; k++) {
+      if (buckets[k] > bestVal) { bestVal = buckets[k]; bestIdx = k; }
+    }
+    return bestVal > 0 ? bestIdx * 30 + 15 : 330;
+  }
+  function applyPaletteRemap() {
+    var canvas = document.querySelector('.canvas');
+    if (!canvas) return;
+    var domHue = detectDominantHue(canvas);
+    var hueDelta = Math.round(shortestHueDiff(domHue, PAL_VAR.h1));
+    var nodes = [canvas].concat(Array.prototype.slice.call(canvas.querySelectorAll('*')));
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (el.closest && el.closest('[data-preserve-color="1"]')) continue;
+      var tag = (el.tagName || '').toUpperCase();
+      if (tag === 'IMG' || tag === 'SCRIPT' || tag === 'STYLE') continue;
+      if (tag === 'CANVAS' && el.classList.contains('layer-3d')) {
+        el.style.filter = 'hue-rotate(' + hueDelta + 'deg) saturate(1.06)';
+        continue;
+      }
+      var cs = window.getComputedStyle(el);
+      var bgImg = remapColorString(cs.backgroundImage, domHue);
+      if (bgImg) el.style.backgroundImage = bgImg;
+      var bgCol = remapColorString(cs.backgroundColor, domHue);
+      if (bgCol) el.style.backgroundColor = bgCol;
+      var col = remapColorString(cs.color, domHue);
+      if (col) el.style.color = col;
+      var bCol = remapColorString(cs.borderColor, domHue);
+      if (bCol) el.style.borderColor = bCol;
+      var bSh = remapColorString(cs.boxShadow, domHue);
+      if (bSh) el.style.boxShadow = bSh;
+      var tSh = remapColorString(cs.textShadow, domHue);
+      if (tSh) el.style.textShadow = tSh;
+      if (tag === 'STOP') {
+        var sc = remapColorString(cs.stopColor, domHue);
+        if (sc) el.style.stopColor = sc;
+      } else if (tag === 'PATH' || tag === 'CIRCLE' || tag === 'RECT' || tag === 'POLYGON' || tag === 'ELLIPSE' || tag === 'LINE') {
+        var fl = remapColorString(cs.fill, domHue);
+        if (fl) el.style.fill = fl;
+        var st = remapColorString(cs.stroke, domHue);
+        if (st) el.style.stroke = st;
+      }
+    }
+    window.__TRIMIX_PALETTE_APPLIED__ = PAL_VAR.id;
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', applyPaletteRemap);
+  } else {
+    applyPaletteRemap();
+  }
+})();
+</script>`;
+}
+
 function wrapHtml(d, extraFonts, styles, bodyHtml, extraScripts = '') {
   const baseFonts = 'family=Montserrat:wght@200;300;400;600;700;800;900&family=Plus+Jakarta+Sans:wght@300;400;600;700;800';
   const fontUrl = `https://fonts.googleapis.com/css2?${baseFonts}${extraFonts ? `&${extraFonts}` : ''}&display=swap`;
   const readyFallback = extraScripts ? '' : '<script>window.__TRIMIX_3D_READY__ = true;</script>';
+  const productPhotoOverlay = renderProductPhotoShowcaseHtml(d);
+  const paletteScript = buildColorPaletteRemapRuntimeScript(d?.colorPaletteVariation);
   return `<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -592,13 +888,16 @@ function wrapHtml(d, extraFonts, styles, bodyHtml, extraScripts = '') {
 </style>
 </head>
 <body>
-  <div class="canvas">${bodyHtml}</div>
-  ${extraScripts}${readyFallback}${buildAutoFitRuntimeScript(d?.fontScale, d?.textSizes)}
+  <div class="canvas">${bodyHtml}${productPhotoOverlay}</div>
+  ${extraScripts}${readyFallback}${paletteScript}${buildAutoFitRuntimeScript(d?.fontScale, d?.textSizes)}
 </body>
 </html>`;
 }
 
 module.exports = {
+  PRODUCT_IMAGE_SIZE_OPTIONS,
+  PRODUCT_IMAGE_POSITION_OPTIONS,
+  PRODUCT_IMAGE_FRAME_OPTIONS,
   esc,
   stripEmojis,
   clampText,
@@ -612,5 +911,7 @@ module.exports = {
   renderLogoImg,
   renderBrandBadgeInline,
   renderBrandMark,
+  renderProductPhotoShowcaseHtml,
+  buildColorPaletteRemapRuntimeScript,
   wrapHtml
 };

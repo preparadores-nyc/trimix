@@ -47,6 +47,12 @@ class _StepStyleViewState extends State<StepStyleView> {
   double _sizeDetail = 1.0;
   double _sizePoints = 1.0;
   double _sizeCta = 1.0;
+  String _colorVarMode = 'original';
+  String _colorVarFreq = 'per_piece';
+  bool _colorApplyReel = true;
+  String _prodImgSize = 'medium';
+  String _prodImgPos = 'auto';
+  String _prodImgFrame = 'card_glass';
   String _reelStyle = 'flyer_sync';
   bool _reelRotEnabled = false;
   List<String> _reelRotStyles = [];
@@ -93,6 +99,14 @@ class _StepStyleViewState extends State<StepStyleView> {
     _sizeDetail = parseTs(ts['detail']);
     _sizePoints = parseTs(ts['points']);
     _sizeCta = parseTs(ts['cta']);
+    final cv = (fsc['colorVariation'] as Map<String, dynamic>?) ?? {};
+    _colorVarMode = (cv['mode'] == 'random') ? 'random' : 'original';
+    _colorVarFreq = (cv['frequency'] == 'daily') ? 'daily' : 'per_piece';
+    _colorApplyReel = cv['applyToReel'] != false;
+    final pic = (fsc['productImageConfig'] as Map<String, dynamic>?) ?? {};
+    _prodImgSize = const ['compact', 'medium', 'large', 'hero'].contains((pic['size'] ?? '').toString()) ? pic['size'].toString() : 'medium';
+    _prodImgPos = const ['auto', 'top_center', 'center_float', 'right_showcase', 'left_showcase', 'bottom_feature'].contains((pic['position'] ?? '').toString()) ? pic['position'].toString() : 'auto';
+    _prodImgFrame = const ['card_glass', 'polaroid', 'clean_cutout', 'circle_badge'].contains((pic['frame'] ?? '').toString()) ? pic['frame'].toString() : 'card_glass';
     final rc = (b['reelConfig'] as Map<String, dynamic>?) ?? {};
     _reelStyle = (rc['style'] ?? 'flyer_sync').toString();
     final rrot = (rc['rotation'] as Map<String, dynamic>?) ?? {};
@@ -133,6 +147,16 @@ class _StepStyleViewState extends State<StepStyleView> {
             'detail': double.parse(_sizeDetail.toStringAsFixed(2)),
             'points': double.parse(_sizePoints.toStringAsFixed(2)),
             'cta': double.parse(_sizeCta.toStringAsFixed(2)),
+          },
+          'colorVariation': {
+            'mode': _colorVarMode,
+            'frequency': _colorVarFreq,
+            'applyToReel': _colorApplyReel,
+          },
+          'productImageConfig': {
+            'size': _prodImgSize,
+            'position': _prodImgPos,
+            'frame': _prodImgFrame,
           },
         },
       });
@@ -693,6 +717,124 @@ class _StepStyleViewState extends State<StepStyleView> {
                   onChangeEnd: (_) => _saveFlyerStyleConfig(),
                 ),
               ],
+              const Divider(height: 20, color: TrimixColors.border),
+              const Text(
+                'Paleta de color profesional (Original vs. Aleatoria)',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Adapta degradados, luces y acentos a cada diseño sin alterar tu logo ni tus fotos de producto.',
+                style: TextStyle(fontSize: 11.5, color: TrimixColors.muted),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: _colorVarMode,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Modo de color'),
+                items: const [
+                  DropdownMenuItem(value: 'original', child: Text('Colores originales de la plantilla')),
+                  DropdownMenuItem(value: 'random', child: Text('Paletas de color aleatorias (profesionales)')),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() => _colorVarMode = v);
+                    _saveFlyerStyleConfig();
+                  }
+                },
+              ),
+              if (_colorVarMode == 'random') ...[
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  initialValue: _colorVarFreq,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Frecuencia de cambio'),
+                  items: const [
+                    DropdownMenuItem(value: 'per_piece', child: Text('Diferente en cada Historia, Post y Reel del día')),
+                    DropdownMenuItem(value: 'daily', child: Text('Cambiar 1 vez al día (mismo color todo el día)')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(() => _colorVarFreq = v);
+                      _saveFlyerStyleConfig();
+                    }
+                  },
+                ),
+                Material(
+                  color: Colors.transparent,
+                  child: SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    activeTrackColor: TrimixColors.pink,
+                    title: const Text('Adaptar también la paleta del Video Reel', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500)),
+                    value: _colorApplyReel,
+                    onChanged: (v) {
+                      setState(() => _colorApplyReel = v);
+                      _saveFlyerStyleConfig();
+                    },
+                  ),
+                ),
+              ],
+              const Divider(height: 20, color: TrimixColors.border),
+              const Text(
+                'Foto de producto predeterminada en el flyer',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: TrimixColors.ink),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: _prodImgSize,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Tamaño predeterminado de foto'),
+                items: const [
+                  DropdownMenuItem(value: 'compact', child: Text('Compacta (acompaña textos largos)')),
+                  DropdownMenuItem(value: 'medium', child: Text('Mediana equilibrada (recomendada)')),
+                  DropdownMenuItem(value: 'large', child: Text('Grande protagonista (ropa / catálogo)')),
+                  DropdownMenuItem(value: 'hero', child: Text('Escaparate XL (máximo foco visual)')),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() => _prodImgSize = v);
+                    _saveFlyerStyleConfig();
+                  }
+                },
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: _prodImgPos,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Posición predeterminada'),
+                items: const [
+                  DropdownMenuItem(value: 'auto', child: Text('Automática (adaptada a la plantilla)')),
+                  DropdownMenuItem(value: 'top_center', child: Text('Arriba centrada')),
+                  DropdownMenuItem(value: 'center_float', child: Text('Centro flotante 3D')),
+                  DropdownMenuItem(value: 'right_showcase', child: Text('Derecha destacada')),
+                  DropdownMenuItem(value: 'left_showcase', child: Text('Izquierda destacada')),
+                  DropdownMenuItem(value: 'bottom_feature', child: Text('Inferior sobre el CTA')),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() => _prodImgPos = v);
+                    _saveFlyerStyleConfig();
+                  }
+                },
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: _prodImgFrame,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Marco de presentación'),
+                items: const [
+                  DropdownMenuItem(value: 'card_glass', child: Text('Tarjeta flotante con sombra pro')),
+                  DropdownMenuItem(value: 'polaroid', child: Text('Marco editorial limpio')),
+                  DropdownMenuItem(value: 'clean_cutout', child: Text('Sin marco (PNG sin fondo)')),
+                  DropdownMenuItem(value: 'circle_badge', child: Text('Medallón circular con aro')),
+                ],
+                onChanged: (v) {
+                  if (v != null) {
+                    setState(() => _prodImgFrame = v);
+                    _saveFlyerStyleConfig();
+                  }
+                },
+              ),
             ],
           ),
         ),

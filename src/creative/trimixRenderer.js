@@ -16,14 +16,16 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { chromium } = require('playwright-core');
 const { DATA_DIR } = require('../vault/cryptoVault');
-const { resolveTemplateForSlot, resolveTemplateForDay } = require('./templateCatalog');
+const { resolveTemplateForSlot, resolveTemplateForDay, getTemplateById } = require('./templateCatalog');
 const { buildDailyBatchForBrand, buildBrandGroundedTopics, cleanBrandDomain, cleanBrandWhatsapp } = require('../analyzer/contentStrategy');
 const { buildHtmlFlyer } = require('./htmlTemplates');
 const { renderProReelMp4 } = require('./reelStudioEngine');
 const { buildReelStoryboard, resolveReelStyleForDay } = require('./reelDirector');
+const { resolveColorPaletteForSlot } = require('./colorPaletteEngine');
 
 const DOCS_ASSETS_DIR = path.join(__dirname, '..', '..', 'docs', 'assets');
 const LOGOS_DISK_DIR = path.join(DATA_DIR, 'logos');
+const PRODUCT_IMAGES_DISK_DIR = path.join(DATA_DIR, 'product-images');
 
 const PALETTES = {
   trimixPink: { name: 'Rosado Energético 3D', a: '#ec4899', b: '#8b5cf6', dot: '#f472b6', soft: '#fdf2f8', text: '#db2777', badgeBg: '#fce7f3', badgeText: '#be185d' },
@@ -83,6 +85,10 @@ async function resolveLogoDataUri(logoUrlOrData) {
   if (src.startsWith('/api/logos/')) {
     const fileName = path.basename(src.split('?')[0]);
     const cand = path.join(LOGOS_DISK_DIR, fileName);
+    if (fs.existsSync(cand)) localPath = cand;
+  } else if (src.startsWith('/api/product-images/')) {
+    const fileName = path.basename(src.split('?')[0]);
+    const cand = path.join(PRODUCT_IMAGES_DISK_DIR, fileName);
     if (fs.existsSync(cand)) localPath = cand;
   } else if (src.startsWith('/assets/')) {
     const fileName = path.basename(src.split('?')[0]);
@@ -330,7 +336,7 @@ function selectBatchTopics(brand, dayOffset = 0, productIndex = null, customTopi
 /**
  * Vista previa HTML real del template seleccionado con los datos reales de la marca activa.
  */
-function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story', resolvedLogoDataUri = '') {
+function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story', resolvedLogoDataUri = '', resolvedProductImageDataUri = '') {
   const safeBrand = brand || { name: 'Tu Marca', website: '', whatsapp: '' };
   let batch = null;
   try {
@@ -355,6 +361,12 @@ function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story', resolvedLogo
   }
   const enrichedTpl = refDataUri ? { ...tpl, referenceImageDataUri: refDataUri } : tpl;
   const effectiveLogo = resolvedLogoDataUri || (safeBrand.logoCustom ? safeBrand.logoUrl : (safeBrand.logoUrl && safeBrand.logoUrl !== '/assets/trimix-symbol.png' ? safeBrand.logoUrl : ''));
+  const previewColorVar = resolveColorPaletteForSlot({
+    brand: safeBrand,
+    dayOffset: 0,
+    slotIndex: 0,
+    slotKind: format === 'feed' ? 'feed' : 'story'
+  });
   return buildHtmlFlyer({
     brand: safeBrand,
     topic: sampleTopic,
@@ -363,7 +375,10 @@ function buildTemplateInfoPreviewHtml(brand, tpl, format = 'story', resolvedLogo
     format,
     slideIndex: 0,
     logoDataUri: effectiveLogo,
-    customTopic: batch?.customTopic || safeBrand.customTopic || ''
+    customTopic: batch?.customTopic || safeBrand.customTopic || '',
+    productImageDataUri: resolvedProductImageDataUri || '',
+    productImageConfig: sampleTopic?.productImageConfig || null,
+    colorPaletteVariation: previewColorVar
   });
 }
 
@@ -413,6 +428,8 @@ async function buildReelFromAiStories({
   feedTopic = null,
   storyTopics = [],
   logoDataUri = '',
+  productImageDataUri = '',
+  colorPaletteVariation = null,
   reelConfig = null,
   customReelCopy = null,
   onProgress = () => {}
@@ -430,6 +447,8 @@ async function buildReelFromAiStories({
     feedTopic,
     storyTopics,
     logoDataUri,
+    productImageDataUri,
+    colorPaletteVariation,
     reelConfig,
     customReelCopy,
     onProgress
@@ -663,10 +682,10 @@ async function generateTrimixBatch({
     return page;
   };
 
-  const runImage = async ({ topic, format, slideIndex, tpl, outPath }) => {
+  const runImage = async ({ topic, format, slideIndex, tpl, outPath, productImageDataUri = '', colorPaletteVariation = null }) => {
     const tplLogoUri = pickLogoForTpl(tpl);
     if (typeof imageGenerator === 'function') {
-      return imageGenerator({ brand, topic, productOfTheDay, format, slideIndex, template: tpl, logoDataUri: tplLogoUri, customTopic: activeCustomTopic, angles, outPath });
+      return imageGenerator({ brand, topic, productOfTheDay, format, slideIndex, template: tpl, logoDataUri: tplLogoUri, productImageDataUri, colorPaletteVariation, customTopic: activeCustomTopic, angles, outPath });
     }
     const html = buildHtmlFlyer({
       brand,
@@ -676,6 +695,9 @@ async function generateTrimixBatch({
       format,
       slideIndex,
       logoDataUri: tplLogoUri,
+      productImageDataUri,
+      productImageConfig: topic?.productImageConfig || null,
+      colorPaletteVariation,
       customTopic: activeCustomTopic
     });
     const p = await ensureBrowserPage();
@@ -688,6 +710,14 @@ async function generateTrimixBatch({
     return { outPath, model: `html:${tpl.id}`, templateId: tpl.id };
   };
 
+  const resolveTemplateForProductTopic = async (topic, fallbackTpl) => {
+    const prefId = String(topic?.preferredTemplateId || '').trim();
+    if (!prefId || prefId === 'auto' || prefId === 'default') return fallbackTpl;
+    const found = getTemplateById(prefId, brand.ownerId || null) || getTemplateById(prefId, null);
+    if (!found) return fallbackTpl;
+    return attachRefData(found);
+  };
+
   const storyPaths = [];
   try {
     // 1) Historias 9:16 (3 por defecto para 1 producto, o hasta 20 productos distintos al día SOLO en Historias)
@@ -696,8 +726,19 @@ async function generateTrimixBatch({
       const topic = storyTopics[i];
       const fileName = `story-${i + 1}.jpg`;
       const outPath = path.join(outDir, fileName);
-      onProgress(`Renderizando Historia ${i + 1}/${totalStories} (${storyTpl.name} · ${topic.headline})...`);
-      const res = await runImage({ topic, format: 'story', slideIndex: i, tpl: storyTpl, outPath });
+      const effectiveStoryTpl = await resolveTemplateForProductTopic(topic, storyTpl);
+      const storyProdImgUri = topic?.productImageUrl ? await resolveLogoDataUri(topic.productImageUrl) : '';
+      const storyColorVar = resolveColorPaletteForSlot({ brand, dayOffset, slotIndex: i, slotKind: 'story' });
+      onProgress(`Renderizando Historia ${i + 1}/${totalStories} (${effectiveStoryTpl.name}${storyColorVar ? ` · ${storyColorVar.name}` : ''} · ${topic.headline})...`);
+      const res = await runImage({
+        topic,
+        format: 'story',
+        slideIndex: i,
+        tpl: effectiveStoryTpl,
+        outPath,
+        productImageDataUri: storyProdImgUri,
+        colorPaletteVariation: storyColorVar
+      });
       storyPaths.push(outPath);
       manifest.stories.push({
         index: i + 1,
@@ -706,9 +747,11 @@ async function generateTrimixBatch({
         productName: topic.productName || featuredProduct?.name || '',
         productPrice: topic.productPrice || '',
         title: `${topic.headline} ${topic.accent}`.trim(),
-        templateId: storyTpl.id,
-        templateName: storyTpl.name,
-        aiModel: res?.model || `html:${storyTpl.id}`,
+        templateId: effectiveStoryTpl.id,
+        templateName: effectiveStoryTpl.name,
+        colorPaletteName: storyColorVar?.name || 'Original',
+        hasProductImage: Boolean(storyProdImgUri),
+        aiModel: res?.model || `html:${effectiveStoryTpl.id}`,
         fileName,
         path: outPath
       });
@@ -716,21 +759,37 @@ async function generateTrimixBatch({
 
     // 2) 1 Post Cuadrado 1:1 (1080x1080) — siempre enfocado en 1 producto (el destacado del día)
     const feedOutPath = path.join(outDir, 'feed-1.jpg');
-    onProgress(`Renderizando Post Cuadrado 1:1 (${feedTpl.name} · ${feedTopic.headline})...`);
-    const feedRes = await runImage({ topic: feedTopic, format: 'feed', slideIndex: 0, tpl: feedTpl, outPath: feedOutPath });
+    const effectiveFeedTpl = await resolveTemplateForProductTopic(feedTopic, feedTpl);
+    const feedProdImgUri = (feedTopic?.productImageUrl || productOfTheDay?.imageUrl)
+      ? await resolveLogoDataUri(feedTopic?.productImageUrl || productOfTheDay?.imageUrl)
+      : '';
+    const feedColorVar = resolveColorPaletteForSlot({ brand, dayOffset, slotIndex: 0, slotKind: 'feed' });
+    onProgress(`Renderizando Post Cuadrado 1:1 (${effectiveFeedTpl.name}${feedColorVar ? ` · ${feedColorVar.name}` : ''} · ${feedTopic.headline})...`);
+    const feedRes = await runImage({
+      topic: feedTopic,
+      format: 'feed',
+      slideIndex: 0,
+      tpl: effectiveFeedTpl,
+      outPath: feedOutPath,
+      productImageDataUri: feedProdImgUri,
+      colorPaletteVariation: feedColorVar
+    });
     manifest.feedFlyer = {
       slug: feedTopic.slug || 'feed-1',
       title: `${feedTopic.headline} ${feedTopic.accent}`.trim(),
-      templateId: feedTpl.id,
-      templateName: feedTpl.name,
-      aiModel: feedRes?.model || `html:${feedTpl.id}`,
+      templateId: effectiveFeedTpl.id,
+      templateName: effectiveFeedTpl.name,
+      colorPaletteName: feedColorVar?.name || 'Original',
+      hasProductImage: Boolean(feedProdImgUri),
+      aiModel: feedRes?.model || `html:${effectiveFeedTpl.id}`,
       fileName: 'feed-1.jpg',
       path: feedOutPath
     };
 
     // 3) 1 Video Reel MP4 Pro 9:16 (30fps cinético + subtítulos palabra por palabra + música procedural + cierre CTA) — siempre 1 producto
     if (includeVideo && storyPaths.length) {
-      onProgress('Creando Video Reel Pro vertical con animaciones, subtítulos dinámicos y música...');
+      const reelColorVar = resolveColorPaletteForSlot({ brand, dayOffset, slotIndex: 0, slotKind: 'reel' });
+      onProgress(`Creando Video Reel Pro vertical${reelColorVar ? ` (paleta ${reelColorVar.name})` : ''} con animaciones, subtítulos dinámicos y música...`);
       const mp4Path = path.join(outDir, 'reel-1.mp4');
       try {
         const reelInfo = await buildReelFromAiStories({
@@ -743,6 +802,8 @@ async function generateTrimixBatch({
           feedTopic,
           storyTopics: storyTopics.slice(0, 3),
           logoDataUri,
+          productImageDataUri: feedProdImgUri,
+          colorPaletteVariation: reelColorVar,
           reelConfig: reelRot.effectiveReelConfig,
           customReelCopy,
           onProgress
@@ -755,6 +816,7 @@ async function generateTrimixBatch({
           durationSec: reelInfo?.durationSec || 12.0,
           fps: reelInfo?.fps || 30,
           style: reelInfo?.style || reelRot.style || 'flyer_sync',
+          colorPaletteName: reelColorVar?.name || 'Original',
           prompt: reelInfo?.prompt || reelRot.effectiveReelConfig?.prompt || '',
           engine: reelInfo?.engine || 'trimix_pro_reel_canvas_30fps',
           hasAudio: Boolean(reelInfo?.hasAudio)

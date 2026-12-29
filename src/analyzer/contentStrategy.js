@@ -596,10 +596,17 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
       ];
 
   const customNote = preserveCompleteText(customInstruction, 220);
+  const productMediaMeta = {
+    preferredTemplateId: String(product?.preferredTemplateId || '').trim(),
+    productImageUrl: String(product?.imageUrl || '').trim(),
+    productImageConfig: (product?.imageConfig && typeof product.imageConfig === 'object') ? product.imageConfig : null
+  };
+
+  const attachProductMeta = (topicObj) => ({ ...productMediaMeta, ...topicObj });
 
   switch (angleId) {
     case 'como_solicitar':
-      return {
+      return attachProductMeta({
         slug: `como-solicitar-${product?.id || slotIndex}`,
         productId: product?.id || '',
         productName: prodName,
@@ -627,10 +634,10 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
           { icon: '2️⃣', title: 'Paso 2 · Envía tus datos', desc: steps[1], tag: 'PASO 2', time: 'Paso 2' },
           { icon: '3️⃣', title: 'Paso 3 · Recibe tu entrega', desc: steps[2], tag: 'LISTO', time: 'Paso 3' }
         ]
-      };
+      });
 
     case 'precios_ofertas':
-      return {
+      return attachProductMeta({
         slug: `oferta-${product?.id || slotIndex}`,
         productId: product?.id || '',
         productName: prodName,
@@ -658,7 +665,7 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
           { icon: '📦', title: 'Qué incluye tu pedido', desc: features[1] || summary, tag: 'INCLUYE', time: '100%' },
           { icon: '⚡', title: 'Pedido directo hoy', desc: wa ? `Escríbenos al ${wa}${domain ? ` o ingresa a ${domain}` : ''}.` : `Disponible directamente en ${contactDisplay}.`, tag: 'ONLINE', time: 'HOY' }
         ]
-      };
+      });
 
     case 'preguntas_frecuentes': {
       const faqs = Array.isArray(brand?.deepProfile?.faqs) ? brand.deepProfile.faqs.filter((f) => f?.q && f?.a) : [];
@@ -668,7 +675,7 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
       const a2 = preserveCompleteText(faqs[1]?.a || steps[2] || 'Proceso ágil y 100% digital con confirmación directa.', 180);
       const q3 = faqs[2]?.q || (price ? '¿Cuál es su valor y cómo pedirlo?' : '¿Cómo puedo solicitarlo hoy?');
       const a3 = preserveCompleteText(faqs[2]?.a || `${price ? `Valor: ${price}. ` : ''}${steps[0]}`, 180);
-      return {
+      return attachProductMeta({
         slug: `faq-${product?.id || slotIndex}`,
         productId: product?.id || '',
         productName: prodName,
@@ -696,11 +703,11 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
           { icon: '⏱️', title: preserveCompleteText(q2, 62), desc: a2, tag: 'FAQ 2', time: '02' },
           { icon: '🛡️', title: preserveCompleteText(q3, 62), desc: a3, tag: 'FAQ 3', time: '03' }
         ]
-      };
+      });
     }
 
     case 'casos_exito':
-      return {
+      return attachProductMeta({
         slug: `confianza-${product?.id || slotIndex}`,
         productId: product?.id || '',
         productName: prodName,
@@ -728,10 +735,10 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
           { icon: '🛡️', title: 'Transparencia y respaldo', desc: benefits[1] || features[0], tag: 'SEGURO', time: '100%' },
           { icon: '💬', title: 'Atención cercana y directa', desc: benefits[2] || `Soporte rápido en ${contactDisplay}.`, tag: 'DIRECTO', time: 'HOY' }
         ]
-      };
+      });
 
     case 'beneficios_diferenciales':
-      return {
+      return attachProductMeta({
         slug: `beneficios-${product?.id || slotIndex}`,
         productId: product?.id || '',
         productName: prodName,
@@ -759,11 +766,11 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
           { icon: '💎', title: 'Calidad garantizada', desc: benefits[1] || features[0], tag: 'PRO', time: '02' },
           { icon: '🎯', title: 'Proceso simple sin fricción', desc: benefits[2] || steps[0], tag: 'SIMPLE', time: '03' }
         ]
-      };
+      });
 
     case 'detallar_pedido':
     default:
-      return {
+      return attachProductMeta({
         slug: `detalle-${product?.id || slotIndex}`,
         productId: product?.id || '',
         productName: prodName,
@@ -791,7 +798,7 @@ function buildTopicForAngle({ brand, product, angleId, customInstruction = '', s
           { icon: '✨', title: makeShortBulletTitle(features[1] || benefits[0], 'Especificaciones y detalle'), desc: features[1] || benefits[0], tag: 'DETALLE', time: '02' },
           { icon: '📲', title: makeShortBulletTitle(features[2] || steps[0], 'Entrega y solicitud'), desc: features[2] || steps[0], tag: 'PEDIR', time: shortPriceToken(price, '03') }
         ]
-      };
+      });
   }
 }
 

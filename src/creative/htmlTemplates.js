@@ -100,8 +100,31 @@ const RENDERERS = {
   'clean-app-oferta-badge': renderCleanAppOfertaBadge
 };
 
-function buildHtmlFlyer({ brand, topic, productOfTheDay = null, template, format = 'story', slideIndex = 0, logoDataUri = '', customTopic = '' }) {
-  const data = extractFlyerData({ brand, topic, productOfTheDay, format, slideIndex, logoDataUri, customTopic });
+function buildHtmlFlyer({
+  brand,
+  topic,
+  productOfTheDay = null,
+  template,
+  format = 'story',
+  slideIndex = 0,
+  logoDataUri = '',
+  customTopic = '',
+  productImageDataUri = '',
+  productImageConfig = null,
+  colorPaletteVariation = null
+}) {
+  const data = extractFlyerData({
+    brand,
+    topic,
+    productOfTheDay,
+    format,
+    slideIndex,
+    logoDataUri,
+    customTopic,
+    productImageDataUri,
+    productImageConfig,
+    colorPaletteVariation
+  });
   const tplId = String(template?.id || 'glass-pink').trim();
 
   if (template?.isCustom) {

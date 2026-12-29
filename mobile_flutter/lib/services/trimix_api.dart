@@ -327,6 +327,51 @@ class TrimixApiClient {
   Future<Map<String, dynamic>> autoOrganizeCalendar(String brandId) =>
       _request('POST', '/api/brands/${Uri.encodeComponent(brandId)}/calendar/auto-organize');
 
+  Future<Map<String, dynamic>> uploadProductImage({
+    required String brandId,
+    required String productId,
+    required Uint8List bytes,
+    required String fileName,
+    String? size,
+    String? position,
+    String? frame,
+  }) =>
+      _uploadMultipart(
+        '/api/brands/${Uri.encodeComponent(brandId)}/products/${Uri.encodeComponent(productId)}/image',
+        fieldName: 'image',
+        bytes: bytes,
+        fileName: fileName,
+        fields: {
+          if (size != null && size.isNotEmpty) 'size': size,
+          if (position != null && position.isNotEmpty) 'position': position,
+          if (frame != null && frame.isNotEmpty) 'frame': frame,
+        },
+      );
+
+  Future<Map<String, dynamic>> deleteProductImage(String brandId, String productId) =>
+      _request('DELETE', '/api/brands/${Uri.encodeComponent(brandId)}/products/${Uri.encodeComponent(productId)}/image');
+
+  Future<Map<String, dynamic>> updateProductSettings(
+    String brandId,
+    String productId, {
+    String? name,
+    String? price,
+    String? description,
+    String? preferredTemplateId,
+    Map<String, dynamic>? imageConfig,
+  }) =>
+      _request(
+        'PATCH',
+        '/api/brands/${Uri.encodeComponent(brandId)}/products/${Uri.encodeComponent(productId)}',
+        body: {
+          if (name != null) 'name': name,
+          if (price != null) 'price': price,
+          if (description != null) 'description': description,
+          if (preferredTemplateId != null) 'preferredTemplateId': preferredTemplateId,
+          if (imageConfig != null) 'imageConfig': imageConfig,
+        },
+      );
+
   Future<Map<String, dynamic>> saveSchedule(
     String brandId, {
     required bool enabled,

@@ -541,6 +541,7 @@ class _TrimixNativeShellState extends State<TrimixNativeShell> {
                       api: _api,
                       activeBrand: activeB,
                       contentAngles: _contentAngles,
+                      templates: _templates,
                       onRefresh: _refreshAll,
                       onBack: () => setState(() => _tabIndex = 1),
                       onNext: () => setState(() => _tabIndex = 3),

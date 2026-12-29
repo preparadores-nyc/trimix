@@ -78,6 +78,15 @@ const {
   COPY_TONE_OPTIONS,
   applyToneToDraft
 } = require('./creative/copyTonePrefill');
+const {
+  COLOR_VARIATION_MODES,
+  COLOR_VARIATION_FREQUENCIES
+} = require('./creative/colorPaletteEngine');
+const {
+  PRODUCT_IMAGE_SIZE_OPTIONS,
+  PRODUCT_IMAGE_POSITION_OPTIONS,
+  PRODUCT_IMAGE_FRAME_OPTIONS
+} = require('./creative/templateUtils');
 const { submitTwoFactorCode } = require('./rpa/socialPublisher');
 const connectSessions = require('./rpa/connectSessions');
 
@@ -87,10 +96,12 @@ app.set('trust proxy', 1);
 const PORT = Number(process.env.PORT || 3600);
 const LOGOS_DIR = path.join(DATA_DIR, 'logos');
 const AVATARS_DIR = path.join(DATA_DIR, 'avatars');
+const PRODUCT_IMAGES_DIR = path.join(DATA_DIR, 'product-images');
 const BRAND_PDFS_DIR = path.join(DATA_DIR, 'brand-pdfs');
 const DOCS_DIR = path.join(__dirname, '..', 'docs');
 fs.mkdirSync(LOGOS_DIR, { recursive: true });
 fs.mkdirSync(AVATARS_DIR, { recursive: true });
+fs.mkdirSync(PRODUCT_IMAGES_DIR, { recursive: true });
 fs.mkdirSync(BRAND_PDFS_DIR, { recursive: true });
 
 const MP_ACCESS_TOKEN = String(process.env.MP_ACCESS_TOKEN || '').trim();
@@ -111,7 +122,7 @@ function readMobileAppVersion() {
       if (m) return m[1].trim();
     }
   } catch {}
-  return '3.5.1';
+  return '3.6.0';
 }
 const MOBILE_APP_VERSION = readMobileAppVersion();
 
@@ -172,6 +183,20 @@ const uploadAvatar = multer({
     }
   }),
   limits: { fileSize: 4 * 1024 * 1024 }
+});
+
+const uploadProductImage = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, PRODUCT_IMAGES_DIR),
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname || '.jpg').toLowerCase();
+      const safeExt = ['.png', '.jpg', '.jpeg', '.webp'].includes(ext) ? ext : '.jpg';
+      const safeBid = String(req.params.brandId || 'brand').replace(/[^a-z0-9_-]/gi, '_').slice(0, 24);
+      const safePid = String(req.params.productId || 'prod').replace(/[^a-z0-9_-]/gi, '_').slice(0, 24);
+      cb(null, `${safeBid}-${safePid}-${Date.now()}${safeExt}`);
+    }
+  }),
+  limits: { fileSize: 8 * 1024 * 1024 }
 });
 
 fs.mkdirSync(CUSTOM_IMG_DIR, { recursive: true });
@@ -839,7 +864,9 @@ app.get('/api/templates/:templateId/preview', async (req, res) => {
     };
 
     const logoDataUri = await resolveEffectiveBrandLogo(brand, tpl.dark !== false);
-    const html = buildTemplateInfoPreviewHtml(brand, tpl, format, logoDataUri);
+    const activeProd = Array.isArray(brand?.products) && brand.products.length ? brand.products[0] : null;
+    const productImageDataUri = activeProd?.imageUrl ? await resolveLogoDataUri(activeProd.imageUrl) : '';
+    const html = buildTemplateInfoPreviewHtml(brand, tpl, format, logoDataUri, productImageDataUri);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
     return res.send(html);
@@ -1591,6 +1618,129 @@ app.get('/api/logos/:file', (req, res) => {
   const full = path.join(LOGOS_DIR, safe);
   if (!fs.existsSync(full)) return res.status(404).end();
   res.sendFile(full);
+});
+
+app.get('/api/product-images/:file', (req, res) => {
+  const safe = path.basename(req.params.file);
+  const full = path.join(PRODUCT_IMAGES_DIR, safe);
+  if (!fs.existsSync(full)) return res.status(404).end();
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.sendFile(full);
+});
+
+app.get('/api/flyer-customization-options', (_req, res) => {
+  res.json({
+    ok: true,
+    productImageSizes: PRODUCT_IMAGE_SIZE_OPTIONS,
+    productImagePositions: PRODUCT_IMAGE_POSITION_OPTIONS,
+    productImageFrames: PRODUCT_IMAGE_FRAME_OPTIONS,
+    colorVariationModes: COLOR_VARIATION_MODES,
+    colorVariationFrequencies: COLOR_VARIATION_FREQUENCIES
+  });
+});
+
+// Foto personalizada por producto (ej. prendas de ropa o catálogo 1..20 productos diarios)
+app.post('/api/brands/:brandId/products/:productId/image', uploadProductImage.single('image'), (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    if (!req.file) return res.status(400).json({ ok: false, error: 'Selecciona una imagen del producto (PNG, JPG o WEBP).' });
+
+    const pid = String(req.params.productId || '').trim();
+    const prods = Array.isArray(brand.products) ? [...brand.products] : [];
+    const idx = prods.findIndex((p) => String(p?.id || '') === pid);
+    if (idx < 0) {
+      try { fs.unlinkSync(req.file.path); } catch {}
+      return res.status(404).json({ ok: false, error: 'Producto no encontrado en esta página.' });
+    }
+
+    const prevImg = String(prods[idx]?.imageUrl || '');
+    if (prevImg.startsWith('/api/product-images/')) {
+      const oldFile = path.join(PRODUCT_IMAGES_DIR, path.basename(prevImg.split('?')[0]));
+      if (fs.existsSync(oldFile)) try { fs.unlinkSync(oldFile); } catch {}
+    }
+
+    const imageUrl = `/api/product-images/${encodeURIComponent(path.basename(req.file.path))}`;
+    const prevCfg = (prods[idx].imageConfig && typeof prods[idx].imageConfig === 'object') ? prods[idx].imageConfig : {};
+    const nextCfg = {
+      size: String(req.body?.size || prevCfg.size || brand.flyerStyleConfig?.productImageConfig?.size || 'medium'),
+      position: String(req.body?.position || prevCfg.position || brand.flyerStyleConfig?.productImageConfig?.position || 'auto'),
+      frame: String(req.body?.frame || prevCfg.frame || brand.flyerStyleConfig?.productImageConfig?.frame || 'card_glass')
+    };
+    prods[idx] = { ...prods[idx], imageUrl, imageConfig: nextCfg };
+    const updated = upsertBrand({ id: brand.id, products: prods }, actor.ownerId);
+    return res.json({
+      ok: true,
+      imageUrl,
+      product: prods[idx],
+      brand: sanitizeBrandForClient(updated, !actor.isGuest)
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete('/api/brands/:brandId/products/:productId/image', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    const pid = String(req.params.productId || '').trim();
+    const prods = Array.isArray(brand.products) ? [...brand.products] : [];
+    const idx = prods.findIndex((p) => String(p?.id || '') === pid);
+    if (idx < 0) return res.status(404).json({ ok: false, error: 'Producto no encontrado.' });
+    const prevImg = String(prods[idx]?.imageUrl || '');
+    if (prevImg.startsWith('/api/product-images/')) {
+      const oldFile = path.join(PRODUCT_IMAGES_DIR, path.basename(prevImg.split('?')[0]));
+      if (fs.existsSync(oldFile)) try { fs.unlinkSync(oldFile); } catch {}
+    }
+    prods[idx] = { ...prods[idx], imageUrl: '' };
+    const updated = upsertBrand({ id: brand.id, products: prods }, actor.ownerId);
+    return res.json({ ok: true, brand: sanitizeBrandForClient(updated, !actor.isGuest) });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+// Actualizar plantilla preferida, tamaño/posición de foto o datos de un producto específico
+app.patch('/api/brands/:brandId/products/:productId', (req, res) => {
+  try {
+    const actor = resolveActor(req);
+    const brand = getBrand(req.params.brandId, actor.ownerId);
+    if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+    const pid = String(req.params.productId || '').trim();
+    const prods = Array.isArray(brand.products) ? [...brand.products] : [];
+    const idx = prods.findIndex((p) => String(p?.id || '') === pid);
+    if (idx < 0) return res.status(404).json({ ok: false, error: 'Producto no encontrado.' });
+    const patch = req.body || {};
+    const cur = prods[idx];
+    const nextImgCfg = patch.imageConfig && typeof patch.imageConfig === 'object'
+      ? {
+          size: ['compact', 'medium', 'large', 'hero'].includes(String(patch.imageConfig.size || '')) ? String(patch.imageConfig.size) : (cur.imageConfig?.size || 'medium'),
+          position: ['auto', 'top_center', 'center_float', 'right_showcase', 'left_showcase', 'bottom_feature'].includes(String(patch.imageConfig.position || '')) ? String(patch.imageConfig.position) : (cur.imageConfig?.position || 'auto'),
+          frame: ['card_glass', 'polaroid', 'clean_cutout', 'circle_badge'].includes(String(patch.imageConfig.frame || '')) ? String(patch.imageConfig.frame) : (cur.imageConfig?.frame || 'card_glass')
+        }
+      : cur.imageConfig;
+
+    prods[idx] = {
+      ...cur,
+      ...(typeof patch.name === 'string' && patch.name.trim() ? { name: patch.name.trim() } : {}),
+      ...(typeof patch.price === 'string' ? { price: patch.price.trim() } : {}),
+      ...(typeof patch.description === 'string' ? { description: patch.description.trim(), summary: patch.description.trim() } : {}),
+      ...(typeof patch.preferredTemplateId === 'string' ? { preferredTemplateId: patch.preferredTemplateId.trim() } : {}),
+      ...(nextImgCfg ? { imageConfig: nextImgCfg } : {})
+    };
+    const updated = upsertBrand({ id: brand.id, products: prods }, actor.ownerId);
+    return res.json({
+      ok: true,
+      product: prods[idx],
+      brand: sanitizeBrandForClient(updated, !actor.isGuest),
+      calendar: buildProductCalendar(updated, 14)
+    });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
 });
 
 app.get('/api/brands/:brandId/credentials', (req, res) => {

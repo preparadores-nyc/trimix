@@ -82,6 +82,7 @@ function buildKineticCaptionChunks(text, startSec, endSec) {
 function buildReelStudioHtml({
   storyDataUris = [],
   logoDataUri = '',
+  productImageDataUri = '',
   storyboard,
   captionChunks = [],
   // Compatibilidad con llamadas directas anteriores
@@ -129,6 +130,7 @@ function buildReelStudioHtml({
   const payload = {
     storyDataUris,
     logoDataUri: logoDataUri || '',
+    productImageDataUri: productImageDataUri || '',
     style: sb.style || 'flyer_sync',
     showCaptions: sb.showCaptions !== false,
     durationSec: Number(sb.durationSec || 12.0),
@@ -197,6 +199,7 @@ function buildReelStudioHtml({
 
   const imgs = [];
   let logoImg = null;
+  let productImg = null;
 
   const orbs = Array.from({ length: 18 }, (_, i) => ({
     x: ((i * 239 + 97) % 1020) + 30,
@@ -347,6 +350,35 @@ function buildReelStudioHtml({
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, 0, 2);
+    ctx.restore();
+  }
+
+  // Tarjeta flotante de producto subido (ej. prenda de ropa o artículo) para estilos independientes
+  function drawProductPhotoBadge(t) {
+    if (!productImg || CFG.style === 'flyer_sync') return;
+    const bob = Math.sin(t * 2.6) * 7;
+    const bx = W - 240, by = 320 + bob;
+    const bw = 200, bh = 230;
+    ctx.save();
+    ctx.translate(bx, by);
+    drawRoundedRect(-bw / 2, -bh / 2, bw, bh, 24);
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    ctx.shadowColor = 'rgba(0,0,0,0.42)';
+    ctx.shadowBlur = 26;
+    ctx.shadowOffsetY = 10;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = PAL.accent;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.save();
+    drawRoundedRect(-bw / 2 + 10, -bh / 2 + 10, bw - 20, bh - 20, 16);
+    ctx.clip();
+    const pr = Math.min((bw - 20) / (productImg.naturalWidth || bw), (bh - 20) / (productImg.naturalHeight || bh));
+    const pw = (productImg.naturalWidth || bw) * pr;
+    const ph = (productImg.naturalHeight || bh) * pr;
+    ctx.drawImage(productImg, -pw / 2, -ph / 2, pw, ph);
+    ctx.restore();
     ctx.restore();
   }
 
@@ -1685,6 +1717,7 @@ function buildReelStudioHtml({
     }
 
     if (t < T3 - 0.15) {
+      drawProductPhotoBadge(t);
       drawKineticCaptions(t);
     }
     drawTopProgressBar(t);
@@ -1701,10 +1734,12 @@ function buildReelStudioHtml({
   Promise.all([
     Promise.all((CFG.storyDataUris || []).map(loadImg)),
     loadImg(CFG.logoDataUri),
+    loadImg(CFG.productImageDataUri),
     document.fonts ? document.fonts.ready.catch(() => {}) : Promise.resolve()
-  ]).then(([loadedStories, loadedLogo]) => {
+  ]).then(([loadedStories, loadedLogo, loadedProd]) => {
     for (const im of loadedStories) imgs.push(im);
     logoImg = loadedLogo;
+    productImg = loadedProd;
     drawScene(0);
     window.__TRIMIX_REEL_READY__ = true;
   });
@@ -1728,6 +1763,8 @@ async function renderProReelMp4({
   feedTopic = null,
   storyTopics = [],
   logoDataUri = '',
+  productImageDataUri = '',
+  colorPaletteVariation = null,
   reelConfig = null,
   customReelCopy = null,
   fps = 30,
@@ -1741,6 +1778,7 @@ async function renderProReelMp4({
     feedTopic,
     storyTopics,
     reelConfig: cfg,
+    colorPaletteVariation,
     allowAi: Boolean(page) && !(customReelCopy && Array.isArray(customReelCopy.scenes) && customReelCopy.scenes.length)
   });
 
@@ -1831,6 +1869,7 @@ async function renderProReelMp4({
         : buildReelStudioHtml({
             storyDataUris,
             logoDataUri,
+            productImageDataUri,
             storyboard,
             captionChunks
           });

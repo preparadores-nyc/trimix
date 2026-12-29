@@ -589,20 +589,26 @@
             </div>
 
             <details class="minimal-details" style="margin-top:24px;">
-              <summary>+ Agregar un producto o servicio manualmente a esta página</summary>
+              <summary>+ Agregar un producto o prenda manualmente a esta página (con foto opcional)</summary>
               <div class="form-row-2" style="margin-top:14px;">
                 <div class="field-clean">
-                  <label for="newProdName">Nuevo producto o servicio</label>
-                  <input id="newProdName" type="text" placeholder="Nombre del producto" />
+                  <label for="newProdName">Nuevo producto o prenda</label>
+                  <input id="newProdName" type="text" placeholder="Ej: Chaqueta Denim Oversize" />
                 </div>
                 <div class="field-clean">
                   <label for="newProdPrice">Precio o promoción</label>
-                  <input id="newProdPrice" type="text" placeholder="Ej: $15.000 CLP" />
+                  <input id="newProdPrice" type="text" placeholder="Ej: $29.990 CLP" />
                 </div>
               </div>
-              <div class="field-clean" style="margin-top:12px;">
-                <label for="newProdDesc">Descripción breve</label>
-                <input id="newProdDesc" type="text" placeholder="Qué incluye y cómo se solicita" />
+              <div class="form-row-2" style="margin-top:12px;">
+                <div class="field-clean">
+                  <label for="newProdDesc">Descripción breve</label>
+                  <input id="newProdDesc" type="text" placeholder="Tallas, colores, qué incluye o cómo pedir" />
+                </div>
+                <div class="field-clean">
+                  <label for="newProdImage">Foto del producto (opcional · PNG, JPG o WEBP)</label>
+                  <input id="newProdImage" type="file" accept="image/png,image/jpeg,image/webp" />
+                </div>
               </div>
               <button type="button" id="btnAddProductManual" class="btn-subtle" style="margin-top:12px;">+ Agregar al catálogo</button>
             </details>
@@ -710,6 +716,80 @@
                 <div class="field-clean">
                   <label for="flyerSizeCta">Botón CTA / Pie: <strong id="flyerSizeCtaVal">100%</strong></label>
                   <input id="flyerSizeCta" type="range" min="70" max="160" step="5" value="100" />
+                </div>
+              </div>
+            </div>
+
+            <!-- VARIACIÓN PROFESIONAL DE PALETAS DE COLOR (ORIGINAL VS RANDOM · CADA PIEZA O DIARIA) -->
+            <div class="flyer-text-sizes-bar" id="colorVariationPanel">
+              <div class="flyer-text-sizes-head">
+                <div>
+                  <strong>Paleta de color de tus flyers y Video Reel</strong>
+                  <span class="muted-sub">Elige entre los colores originales de la plantilla o paletas aleatorias profesionales que adaptan degradados, luces y acentos al diseño (sin alterar tu logo ni tus fotos).</span>
+                </div>
+                <span id="colorVariationBadge" class="badge">Original</span>
+              </div>
+              <div class="form-row-2">
+                <div class="field-clean">
+                  <label for="colorVariationModeSelect">Modo de color</label>
+                  <select id="colorVariationModeSelect">
+                    <option value="original" selected>Colores originales de la plantilla</option>
+                    <option value="random">Paletas de color aleatorias (profesionales)</option>
+                  </select>
+                </div>
+                <div class="field-clean" id="colorVariationFreqWrap" style="display:none;">
+                  <label for="colorVariationFreqSelect">Frecuencia de cambio de paleta</label>
+                  <select id="colorVariationFreqSelect">
+                    <option value="per_piece" selected>Diferente paleta en cada Historia, Post y Reel del día</option>
+                    <option value="daily">Cambiar 1 vez al día (todo el día misma paleta, mañana cambia)</option>
+                  </select>
+                </div>
+              </div>
+              <div id="colorVariationExtraWrap" style="display:none;margin-top:10px;">
+                <label class="reel-toggle-inline">
+                  <input type="checkbox" id="chkColorApplyReel" checked />
+                  <span>Adaptar también la paleta del Video Reel</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- TAMAÑO Y POSICIÓN PREDETERMINADA PARA FOTOS DE PRODUCTOS EN EL FLYER -->
+            <div class="flyer-text-sizes-bar" id="productImageDefaultsPanel">
+              <div class="flyer-text-sizes-head">
+                <div>
+                  <strong>Foto de producto en tus flyers (tamaño y posición predeterminados)</strong>
+                  <span class="muted-sub">Aplica cuando subes fotos a tu producto del día o a tus prendas/catálogo (1 a 20 productos en Paso 3). También puedes ajustarlo individualmente por cada producto.</span>
+                </div>
+              </div>
+              <div class="flyer-customizer-bar" style="margin-top:0;padding:0;background:transparent;border:none;">
+                <div class="field-clean">
+                  <label for="prodImgSizeSelect">Tamaño de imagen</label>
+                  <select id="prodImgSizeSelect">
+                    <option value="compact">Compacta (acompaña textos largos)</option>
+                    <option value="medium" selected>Mediana equilibrada (recomendada)</option>
+                    <option value="large">Grande protagonista (ideal ropa / catálogo)</option>
+                    <option value="hero">Escaparate XL (máximo foco visual)</option>
+                  </select>
+                </div>
+                <div class="field-clean">
+                  <label for="prodImgPosSelect">Posición en la plantilla</label>
+                  <select id="prodImgPosSelect">
+                    <option value="auto" selected>Automática (adaptada a la plantilla)</option>
+                    <option value="top_center">Arriba centrada (escaparate superior)</option>
+                    <option value="center_float">Centro flotante con sombra 3D</option>
+                    <option value="right_showcase">Derecha destacada (editorial)</option>
+                    <option value="left_showcase">Izquierda destacada</option>
+                    <option value="bottom_feature">Inferior sobre el botón CTA</option>
+                  </select>
+                </div>
+                <div class="field-clean">
+                  <label for="prodImgFrameSelect">Estilo de presentación</label>
+                  <select id="prodImgFrameSelect">
+                    <option value="card_glass" selected>Tarjeta flotante con sombra pro</option>
+                    <option value="polaroid">Marco editorial limpio</option>
+                    <option value="clean_cutout">Sin marco (ideal PNG sin fondo)</option>
+                    <option value="circle_badge">Medallón circular con aro</option>
+                  </select>
                 </div>
               </div>
             </div>
