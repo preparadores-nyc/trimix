@@ -206,7 +206,7 @@ function readMobileAppVersion() {
       if (m) return m[1].trim();
     }
   } catch {}
-  return '3.21.0';
+  return '3.22.0';
 }
 const MOBILE_APP_VERSION = readMobileAppVersion();
 
@@ -1853,14 +1853,15 @@ app.post('/api/brands/:brandId/pdf/:docId/reanalyze', async (req, res) => {
 app.get('/api/brands/:brandId/pdf/:docId/download', (req, res) => {
   const actor = resolveActor(req);
   const brand = getBrand(req.params.brandId, actor.ownerId);
-  if (!brand) return res.status(404).json({ ok: false, error: 'PÃ¡gina no encontrada.' });
+  if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
   const docs = Array.isArray(brand.businessDocs) ? brand.businessDocs : [];
   const target = docs.find((d) => d.id === req.params.docId);
   if (!target || !target.storedFileName) return res.status(404).json({ ok: false, error: 'Archivo PDF no disponible.' });
   const fp = path.join(BRAND_PDFS_DIR, path.basename(target.storedFileName));
   if (!fs.existsSync(fp)) return res.status(404).json({ ok: false, error: 'Archivo PDF no encontrado en disco.' });
+  const disp = String(req.query.download || '') === '1' ? 'attachment' : 'inline';
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `inline; filename="${path.basename(target.fileName || 'catalogo.pdf').replace(/"/g, '')}"`);
+  res.setHeader('Content-Disposition', `${disp}; filename="${path.basename(target.fileName || 'catalogo.pdf').replace(/"/g, '')}"`);
   return res.sendFile(fp);
 });
 
@@ -3754,6 +3755,21 @@ app.post('/api/brands/:brandId/chatbot/pdf', (req, res) => {
       return res.status(400).json({ ok: false, error: err.message });
     }
   });
+});
+
+app.get('/api/brands/:brandId/chatbot/pdf/:docId/download', (req, res) => {
+  const actor = resolveActor(req);
+  const brand = getBrand(req.params.brandId, actor.ownerId);
+  if (!brand) return res.status(404).json({ ok: false, error: 'Página no encontrada.' });
+  const cb = sanitizeChatbotConfig(brand.chatbot);
+  const target = cb.knowledgeDocs.find((d) => d.id === req.params.docId);
+  if (!target || !target.storedFileName) return res.status(404).json({ ok: false, error: 'Archivo PDF del Chat Bot no disponible.' });
+  const fp = path.join(BRAND_PDFS_DIR, path.basename(target.storedFileName));
+  if (!fs.existsSync(fp)) return res.status(404).json({ ok: false, error: 'Archivo PDF no encontrado en disco.' });
+  const disp = String(req.query.download || '') === '1' ? 'attachment' : 'inline';
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `${disp}; filename="${path.basename(target.fileName || 'conocimiento.pdf').replace(/"/g, '')}"`);
+  return res.sendFile(fp);
 });
 
 app.delete('/api/brands/:brandId/chatbot/pdf/:docId', (req, res) => {

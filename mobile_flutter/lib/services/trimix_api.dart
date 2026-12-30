@@ -358,6 +358,24 @@ class TrimixApiClient {
         timeout: const Duration(seconds: 60),
       );
 
+  String buildBrandPdfUrl(String brandId, String docId, {bool download = false}) {
+    final qp = <String, String>{
+      if (download) 'download': '1',
+      if (_token.isNotEmpty) 'token': _token,
+    };
+    final uri = Uri.parse(resolveUrl('/api/brands/${Uri.encodeComponent(brandId)}/pdf/${Uri.encodeComponent(docId)}/download'));
+    return qp.isEmpty ? uri.toString() : uri.replace(queryParameters: qp).toString();
+  }
+
+  String buildChatbotPdfUrl(String brandId, String docId, {bool download = false}) {
+    final qp = <String, String>{
+      if (download) 'download': '1',
+      if (_token.isNotEmpty) 'token': _token,
+    };
+    final uri = Uri.parse(resolveUrl('/api/brands/${Uri.encodeComponent(brandId)}/chatbot/pdf/${Uri.encodeComponent(docId)}/download'));
+    return qp.isEmpty ? uri.toString() : uri.replace(queryParameters: qp).toString();
+  }
+
   Future<Map<String, dynamic>> deleteBrandPdf(String brandId, String docId) =>
       _request('DELETE', '/api/brands/${Uri.encodeComponent(brandId)}/pdf/${Uri.encodeComponent(docId)}');
 

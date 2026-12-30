@@ -844,6 +844,9 @@ function renderBrandPdfList(b) {
   wrap.innerHTML = docs.map((d) => {
     const engLabel = formatAiEngineBadge(d.analysisEngine, d.aiModel);
     const isAi = d.analysisEngine === 'gemini_ai' || d.analysisEngine === 'openai_ai';
+    const tokQ = authToken ? `token=${encodeURIComponent(authToken)}` : '';
+    const viewUrl = `${API_BASE}/api/brands/${encodeURIComponent(activeBrandId)}/pdf/${encodeURIComponent(d.id)}/download${tokQ ? `?${tokQ}` : ''}`;
+    const dlUrl = `${API_BASE}/api/brands/${encodeURIComponent(activeBrandId)}/pdf/${encodeURIComponent(d.id)}/download?download=1${tokQ ? `&${tokQ}` : ''}`;
     return `
       <div class="pdf-doc-row">
         <div style="flex:1;min-width:220px;">
@@ -855,7 +858,9 @@ function renderBrandPdfList(b) {
           <span>${Number(d.numPages || 1)} pág. · Guardado en "${escHtml(b?.name || 'esta página')}" · ${new Date(d.uploadedAt || Date.now()).toLocaleDateString('es-CL')}</span>
           ${d.businessSummary ? `<span style="margin-top:4px;color:var(--ink-soft);">${escHtml(d.businessSummary.slice(0, 220))}${d.businessSummary.length > 220 ? '…' : ''}</span>` : ''}
         </div>
-        <div class="inline-actions" style="flex-shrink:0;">
+        <div class="inline-actions" style="flex-shrink:0;flex-wrap:wrap;">
+          <a href="${escHtml(viewUrl)}" target="_blank" rel="noopener" class="btn-subtle btn-sm">Ver PDF</a>
+          <a href="${escHtml(dlUrl)}" download="${escHtml(d.fileName || 'catalogo.pdf')}" class="btn-subtle btn-sm">Descargar</a>
           <button type="button" class="btn-subtle btn-sm" data-reanalyze-pdf="${escHtml(d.id)}">Re-analizar con IA</button>
           <button type="button" class="text-btn danger" data-del-pdf="${escHtml(d.id)}">Quitar</button>
         </div>
@@ -6874,10 +6879,18 @@ function renderChatbotSection() {
   if ($('chkCbCommentsIg')) $('chkCbCommentsIg').checked = cb.comments?.instagram !== false;
   if ($('chkCbCommentsDm')) $('chkCbCommentsDm').checked = Boolean(cb.comments?.replyInPrivateDm);
 
+  if ($('chkCbUseChatbotPdfs')) $('chkCbUseChatbotPdfs').checked = cb.useChatbotPdfs !== false;
   if ($('chkCbUseBrandCatalog')) $('chkCbUseBrandCatalog').checked = cb.useBrandCatalog !== false;
   if ($('cbToneSelect')) $('cbToneSelect').value = cb.tone || 'amigable';
-  if ($('cbWelcomeInput')) $('cbWelcomeInput').value = cb.welcomeMessage || '';
-  if ($('cbCustomInstructions')) $('cbCustomInstructions').value = cb.customInstructions || '';
+  if ($('cbWelcomeInput')) {
+    $('cbWelcomeInput').value = cb.welcomeMessage || '';
+    autoGrowTextarea($('cbWelcomeInput'), 56);
+  }
+  if ($('cbCustomInstructions')) {
+    $('cbCustomInstructions').value = cb.customInstructions || '';
+    autoGrowTextarea($('cbCustomInstructions'), 160);
+  }
+  updateChatbotSourcesBadges();
 
   if ($('cbFbConnBadge')) {
     const ok = Boolean(c.facebook?.oauthConnected);
@@ -6901,15 +6914,24 @@ function renderChatbotSection() {
     if (!docs.length) {
       pdfList.innerHTML = '<p class="muted-sub">Aún no has subido un PDF dedicado al Chat Bot de esta página. Sube uno arriba para entrenar sus respuestas.</p>';
     } else {
-      pdfList.innerHTML = docs.map((d) => `
-        <div class="cb-pdf-row">
-          <div>
-            <strong>📄 ${escHtml(d.fileName)}</strong>
-            <span>${d.numPages || 1} pág. · ${d.productsCount || 0} productos detectados</span>
+      pdfList.innerHTML = docs.map((d) => {
+        const tokQ = authToken ? `token=${encodeURIComponent(authToken)}` : '';
+        const viewUrl = `${API_BASE}/api/brands/${encodeURIComponent(b.id)}/chatbot/pdf/${encodeURIComponent(d.id)}/download${tokQ ? `?${tokQ}` : ''}`;
+        const dlUrl = `${API_BASE}/api/brands/${encodeURIComponent(b.id)}/chatbot/pdf/${encodeURIComponent(d.id)}/download?download=1${tokQ ? `&${tokQ}` : ''}`;
+        return `
+          <div class="cb-pdf-row">
+            <div>
+              <strong>📄 ${escHtml(d.fileName)}</strong>
+              <span>${d.numPages || 1} pág. · ${d.productsCount || 0} productos detectados</span>
+            </div>
+            <div class="inline-actions" style="flex-wrap:wrap;">
+              <a href="${escHtml(viewUrl)}" target="_blank" rel="noopener" class="btn-subtle btn-sm">Ver PDF</a>
+              <a href="${escHtml(dlUrl)}" download="${escHtml(d.fileName || 'conocimiento.pdf')}" class="btn-subtle btn-sm">Descargar</a>
+              <button type="button" class="text-btn danger" data-cb-del-pdf="${escHtml(d.id)}">Eliminar</button>
+            </div>
           </div>
-          <button type="button" class="text-btn danger" data-cb-del-pdf="${escHtml(d.id)}">Eliminar</button>
-        </div>
-      `).join('');
+        `;
+      }).join('');
       pdfList.querySelectorAll('[data-cb-del-pdf]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           if (!confirm('¿Quitar este PDF de la base de conocimiento del Chat Bot?')) return;
@@ -6984,6 +7006,7 @@ async function saveChatbotConfigForActiveBrand(extra = {}) {
       phoneNumberId: String($('cbWaPhoneNumberId')?.value || '').trim(),
       displayPhone: String($('cbWaDisplayPhone')?.value || '').trim()
     },
+    useChatbotPdfs: Boolean($('chkCbUseChatbotPdfs')?.checked),
     useBrandCatalog: Boolean($('chkCbUseBrandCatalog')?.checked),
     tone: String($('cbToneSelect')?.value || 'amigable'),
     welcomeMessage: String($('cbWelcomeInput')?.value || '').trim(),
@@ -7008,6 +7031,50 @@ async function saveChatbotConfigForActiveBrand(extra = {}) {
     if ($('cbSaveMsg')) $('cbSaveMsg').textContent = err.message;
   }
 }
+
+function autoGrowTextarea(el, minHeightPx = 150) {
+  if (!el) return;
+  el.style.height = 'auto';
+  const next = Math.max(minHeightPx, el.scrollHeight + 4);
+  el.style.height = `${next}px`;
+}
+
+function updateChatbotSourcesBadges() {
+  const useBotPdf = Boolean($('chkCbUseChatbotPdfs')?.checked);
+  const usePageInfo = Boolean($('chkCbUseBrandCatalog')?.checked);
+  if ($('cbSourcePdfBadge')) {
+    $('cbSourcePdfBadge').textContent = useBotPdf ? 'Activo' : 'Desactivado';
+    $('cbSourcePdfBadge').className = `badge ${useBotPdf ? 'ok' : ''}`;
+  }
+  if ($('cbSourcePageBadge')) {
+    $('cbSourcePageBadge').textContent = usePageInfo ? 'Activo' : 'Desactivado';
+    $('cbSourcePageBadge').className = `badge ${usePageInfo ? 'ok' : ''}`;
+  }
+  if ($('cbSourcesWarnMsg')) {
+    if (!useBotPdf && !usePageInfo) {
+      $('cbSourcesWarnMsg').style.display = 'block';
+      $('cbSourcesWarnMsg').textContent = 'Selecciona al menos una fuente (PDF del Chat Bot o información de la página) para que el bot tenga contenido del cual hablar.';
+    } else {
+      $('cbSourcesWarnMsg').style.display = 'none';
+    }
+  }
+}
+
+['chkCbUseChatbotPdfs', 'chkCbUseBrandCatalog'].forEach((id) => {
+  $(id)?.addEventListener('change', () => {
+    updateChatbotSourcesBadges();
+    saveChatbotConfigForActiveBrand();
+  });
+});
+
+$('cbCustomInstructions')?.addEventListener('input', (e) => autoGrowTextarea(e.target, 160));
+$('cbWelcomeInput')?.addEventListener('input', (e) => autoGrowTextarea(e.target, 56));
+$('accCbPersonality')?.addEventListener('toggle', () => {
+  if ($('accCbPersonality')?.open) {
+    autoGrowTextarea($('cbCustomInstructions'), 160);
+    autoGrowTextarea($('cbWelcomeInput'), 56);
+  }
+});
 
 ['chkCbEnabled', 'chkCbFb', 'chkCbIg', 'chkCbWa', 'chkCbCommentsEnabled'].forEach((id) => {
   $(id)?.addEventListener('change', () => {

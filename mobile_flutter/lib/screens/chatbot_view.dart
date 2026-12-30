@@ -45,6 +45,7 @@ class _ChatbotViewState extends State<ChatbotView> {
   bool _commentsFb = true;
   bool _commentsIg = true;
   bool _commentsDm = false;
+  bool _useChatbotPdfs = true;
   bool _useBrandCatalog = true;
   String _tone = 'amigable';
 
@@ -117,6 +118,7 @@ class _ChatbotViewState extends State<ChatbotView> {
     _commentsFb = cm['facebook'] != false;
     _commentsIg = cm['instagram'] != false;
     _commentsDm = cm['replyInPrivateDm'] == true;
+    _useChatbotPdfs = cb['useChatbotPdfs'] != false;
     _useBrandCatalog = cb['useBrandCatalog'] != false;
     _tone = (cb['tone'] ?? 'amigable').toString();
     _waPhoneIdCtrl.text = (wa['phoneNumberId'] ?? '').toString();
@@ -150,6 +152,7 @@ class _ChatbotViewState extends State<ChatbotView> {
           'phoneNumberId': _waPhoneIdCtrl.text.trim(),
           'displayPhone': _waDisplayCtrl.text.trim(),
         },
+        'useChatbotPdfs': _useChatbotPdfs,
         'useBrandCatalog': _useBrandCatalog,
         'tone': _tone,
         'welcomeMessage': _welcomeCtrl.text.trim(),
@@ -612,11 +615,11 @@ class _ChatbotViewState extends State<ChatbotView> {
 
         const Divider(height: 24, color: TrimixColors.border),
 
-        // Base de conocimiento PDF exclusiva para esta página
+        // Fuentes de conocimiento del Chat Bot (1 o ambas) + PDFs con Ver y Descargar
         Row(
           children: [
             const Expanded(
-              child: Text('PDF de conocimiento (esta página)', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: TrimixColors.ink)),
+              child: Text('De qué hablará el bot (elige 1 o ambas)', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: TrimixColors.ink)),
             ),
             TextButton.icon(
               onPressed: _busy ? null : _uploadPdf,
@@ -629,49 +632,113 @@ class _ChatbotViewState extends State<ChatbotView> {
           dense: true,
           contentPadding: EdgeInsets.zero,
           activeColor: TrimixColors.pink,
-          title: const Text('Usar también el catálogo y PDFs ya analizados de esta página', style: TextStyle(fontSize: 12.5)),
-          value: _useBrandCatalog,
-          onChanged: (v) => setState(() => _useBrandCatalog = v == true),
+          title: const Text('Usar PDF(s) subidos en el Chat Bot', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          subtitle: const Text('Responde usando los documentos subidos aquí abajo.', style: TextStyle(fontSize: 11.5)),
+          value: _useChatbotPdfs,
+          onChanged: (v) {
+            setState(() => _useChatbotPdfs = v == true);
+            _saveConfig();
+          },
         ),
+        CheckboxListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          activeColor: TrimixColors.pink,
+          title: const Text('Usar lo que ya se sabe de esta página', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          subtitle: const Text('Incluye el catálogo, análisis web y PDFs de la sección de Negocio/Diseño.', style: TextStyle(fontSize: 11.5)),
+          value: _useBrandCatalog,
+          onChanged: (v) {
+            setState(() => _useBrandCatalog = v == true);
+            _saveConfig();
+          },
+        ),
+        if (!_useChatbotPdfs && !_useBrandCatalog)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Activa al menos una fuente para que el bot tenga información de tu negocio.',
+              style: TextStyle(fontSize: 12, color: TrimixColors.danger, fontWeight: FontWeight.w600),
+            ),
+          ),
         if (docs.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 6),
             child: Text('Aún no subes un PDF dedicado al Chat Bot de esta página.', style: TextStyle(fontSize: 12, color: TrimixColors.muted)),
           )
         else
-          ...docs.map((d) => Container(
-                margin: const EdgeInsets.only(bottom: 6),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: TrimixColors.surface,
-                  borderRadius: BorderRadius.circular(11),
-                  border: Border.all(color: TrimixColors.border),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(CupertinoIcons.doc_text_fill, size: 18, color: TrimixColors.pink),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text((d['fileName'] ?? 'conocimiento.pdf').toString(), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                          Text('${d['numPages'] ?? 1} pág. · ${d['productsCount'] ?? 0} productos', style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted)),
-                        ],
+          ...docs.map((d) {
+            final docId = d['id'].toString();
+            final bid = (b?['id'] ?? '').toString();
+            return Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: TrimixColors.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: TrimixColors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(CupertinoIcons.doc_text_fill, size: 18, color: TrimixColors.pink),
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text((d['fileName'] ?? 'conocimiento.pdf').toString(), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                            Text('${d['numPages'] ?? 1} pág. · ${d['productsCount'] ?? 0} productos', style: const TextStyle(fontSize: 11.5, color: TrimixColors.muted)),
+                          ],
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      onPressed: _busy ? null : () => _deletePdf(d['id'].toString(), (d['fileName'] ?? '').toString()),
-                      icon: const Icon(CupertinoIcons.trash, size: 16, color: TrimixColors.danger),
-                    ),
-                  ],
-                ),
-              )),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        ),
+                        onPressed: () {
+                          final url = widget.api.buildChatbotPdfUrl(bid, docId, download: false);
+                          launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                        },
+                        icon: const Icon(CupertinoIcons.eye, size: 14),
+                        label: const Text('Ver PDF', style: TextStyle(fontSize: 12)),
+                      ),
+                      const SizedBox(width: 6),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        ),
+                        onPressed: () {
+                          final url = widget.api.buildChatbotPdfUrl(bid, docId, download: true);
+                          launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                        },
+                        icon: const Icon(CupertinoIcons.arrow_down_circle, size: 14),
+                        label: const Text('Descargar', style: TextStyle(fontSize: 12)),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _busy ? null : () => _deletePdf(docId, (d['fileName'] ?? '').toString()),
+                        icon: const Icon(CupertinoIcons.trash, size: 16, color: TrimixColors.danger),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          }),
 
         const SizedBox(height: 12),
 
-        // Personalidad colapsable
+        // Personalidad e instrucciones (más amplia y auto-expandible al escribir)
         Material(
           color: TrimixColors.surface,
           shape: RoundedRectangleBorder(
@@ -683,14 +750,16 @@ class _ChatbotViewState extends State<ChatbotView> {
             children: [
               ListTile(
                 dense: true,
-                title: const Text('Personalidad e instrucciones (opcional)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                title: const Text('Personalidad e instrucciones del bot', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                subtitle: const Text('Amplio · Se expande automáticamente al escribir', style: TextStyle(fontSize: 11.5)),
                 trailing: Icon(_personalityExpanded ? CupertinoIcons.chevron_up : CupertinoIcons.chevron_down, size: 16),
                 onTap: () => setState(() => _personalityExpanded = !_personalityExpanded),
               ),
               if (_personalityExpanded)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       DropdownButtonFormField<String>(
                         initialValue: _tone,
@@ -705,16 +774,30 @@ class _ChatbotViewState extends State<ChatbotView> {
                           if (v != null) setState(() => _tone = v);
                         },
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       TextField(
                         controller: _welcomeCtrl,
-                        decoration: const InputDecoration(labelText: 'Saludo inicial (opcional)'),
+                        minLines: 2,
+                        maxLines: null,
+                        keyboardType: TextInputType.multiline,
+                        decoration: const InputDecoration(
+                          labelText: 'Saludo inicial (opcional)',
+                          alignLabelWithHint: true,
+                        ),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       TextField(
                         controller: _instructionsCtrl,
-                        maxLines: 3,
-                        decoration: const InputDecoration(labelText: 'Reglas extra para la IA (opcional)'),
+                        minLines: 6,
+                        maxLines: null,
+                        keyboardType: TextInputType.multiline,
+                        style: const TextStyle(fontSize: 14, height: 1.48),
+                        decoration: const InputDecoration(
+                          labelText: 'Personalidad, reglas e instrucciones del bot',
+                          hintText: 'Escribe con libertad cómo debe comportarse tu bot, precios, garantías, horarios, qué evitar y cuándo derivar a WhatsApp. El cuadro crece automáticamente al escribir...',
+                          alignLabelWithHint: true,
+                          contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                        ),
                       ),
                     ],
                   ),

@@ -139,8 +139,9 @@ function sanitizeChatbotConfig(raw = {}) {
     channels,
     comments,
     tone: toneId,
-    welcomeMessage: String(src.welcomeMessage || '').trim().slice(0, 400),
-    customInstructions: String(src.customInstructions || '').trim().slice(0, 1200),
+    welcomeMessage: String(src.welcomeMessage || '').trim().slice(0, 600),
+    customInstructions: String(src.customInstructions || '').trim().slice(0, 4000),
+    useChatbotPdfs: src.useChatbotPdfs !== false,
     useBrandCatalog: src.useBrandCatalog !== false,
     whatsappConfig: {
       phoneNumberId: String(wa.phoneNumberId || '').trim().slice(0, 64),
@@ -289,14 +290,16 @@ function collectBrandKnowledge(brand = {}) {
   };
 
   const chunks = [];
-  for (const doc of cb.knowledgeDocs) {
-    if (doc.businessSummary) {
-      chunks.push({ text: doc.businessSummary, source: doc.fileName });
+  if (cb.useChatbotPdfs) {
+    for (const doc of cb.knowledgeDocs) {
+      if (doc.businessSummary) {
+        chunks.push({ text: doc.businessSummary, source: doc.fileName });
+      }
+      for (const c of splitIntoChunks(doc.rawText || '', 420)) {
+        chunks.push({ text: c, source: doc.fileName });
+      }
+      for (const p of (doc.products || [])) addProd(p, doc.fileName);
     }
-    for (const c of splitIntoChunks(doc.rawText || '', 420)) {
-      chunks.push({ text: c, source: doc.fileName });
-    }
-    for (const p of (doc.products || [])) addProd(p, doc.fileName);
   }
 
   if (cb.useBrandCatalog) {
@@ -347,7 +350,7 @@ function retrieveRelevantKnowledge(query, brand = {}) {
     matchedProducts: scoredProducts.map((x) => x.item),
     matchedChunks: scoredChunks.map((x) => x.item),
     allProducts: products,
-    totalDocs: chatbot.knowledgeDocs.length + (chatbot.useBrandCatalog ? (Array.isArray(brand.businessDocs) ? brand.businessDocs.length : 0) : 0),
+    totalDocs: (chatbot.useChatbotPdfs ? chatbot.knowledgeDocs.length : 0) + (chatbot.useBrandCatalog ? (Array.isArray(brand.businessDocs) ? brand.businessDocs.length : 0) : 0),
     chatbot
   };
 }
@@ -782,7 +785,11 @@ function evaluateChatbotRequirements({ brand = {}, dec = {}, creds = {} }) {
   const fbConnected = Boolean(creds?.facebook?.oauthConnected || (oFb.pageId && oFb.pageAccessToken));
   const igConnected = Boolean(creds?.instagram?.oauthConnected || (oIg.igUserId && oIg.accessToken));
   const waConfigured = Boolean(cb.whatsappConfig?.phoneNumberId);
-  const hasKnowledge = (cb.knowledgeDocs?.length || 0) > 0 || (cb.useBrandCatalog && ((brand.products?.length || 0) > 0 || (brand.businessDocs?.length || 0) > 0));
+  const useBotPdf = cb.useChatbotPdfs !== false;
+  const usePageInfo = cb.useBrandCatalog !== false;
+  const hasBotPdfs = useBotPdf && (cb.knowledgeDocs?.length || 0) > 0;
+  const hasPageInfo = usePageInfo && ((brand.products?.length || 0) > 0 || (brand.businessDocs?.length || 0) > 0);
+  const hasKnowledge = hasBotPdfs || hasPageInfo;
 
   const hasFbMsgScope = granted.includes('pages_messaging');
   const hasIgMsgScope = granted.includes('instagram_manage_messages');
@@ -820,8 +827,10 @@ function evaluateChatbotRequirements({ brand = {}, dec = {}, creds = {} }) {
       level: hasKnowledge ? 'ok' : 'warn',
       label: 'Base de conocimiento (PDF / catálogo)',
       note: hasKnowledge
-        ? `Listo (${cb.knowledgeDocs.length} PDF del bot${cb.useBrandCatalog && (brand.products?.length || 0) > 0 ? ` + ${brand.products.length} productos del catálogo` : ''}).`
-        : 'Sube al menos un PDF con tus precios, servicios o preguntas frecuentes para que el bot responda con precisión.'
+        ? `Listo (${hasBotPdfs ? `${cb.knowledgeDocs.length} PDF del bot` : ''}${hasBotPdfs && hasPageInfo ? ' + ' : ''}${hasPageInfo ? `${brand.products?.length || 0} productos / info de la página` : ''}).`
+        : (!useBotPdf && !usePageInfo)
+          ? 'Activa al menos una fuente de conocimiento (PDF del Chat Bot o información ya analizada de la página).'
+          : 'Sube al menos un PDF o activa la información ya analizada de tu página para que el bot responda con precisión.'
     },
     {
       key: 'messaging_permissions',
@@ -1114,6 +1123,7 @@ module.exports = {
   sanitizeChatbotDoc,
   getConversationThread,
   appendConversationTurn,
+  collectBrandKnowledge,
   retrieveRelevantKnowledge,
   generateChatbotReply,
   verifyMetaWebhookSignature,

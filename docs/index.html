@@ -1764,37 +1764,57 @@
 
             <hr class="hairline" />
 
-            <!-- BASE DE CONOCIMIENTO PDF EXCLUSIVA POR PÁGINA -->
+            <!-- BASE DE CONOCIMIENTO Y FUENTES DEL CHAT BOT (1 O AMBAS) -->
             <div class="section-block">
               <div class="block-header">
                 <div>
-                  <h3>Base de conocimiento PDF para esta página</h3>
-                  <p class="muted-sub">Sube uno o más PDFs (catálogo, precios, preguntas frecuentes, políticas). Solo se usan para el Chat Bot de esta página.</p>
+                  <h3>De qué hablará el Chat Bot (elige 1 o ambas fuentes)</h3>
+                  <p class="muted-sub">Elige si el bot responderá usando los PDFs subidos aquí en el Chat Bot, lo que ya sabe de tu página (análisis + PDFs de Negocio/Diseño), o ambas fuentes juntas.</p>
                 </div>
                 <div class="inline-actions">
                   <label class="btn-subtle btn-sm" style="cursor:pointer;">
-                    + Subir PDF de conocimiento
+                    + Subir PDF al Chat Bot
                     <input type="file" id="cbPdfUploadInput" accept="application/pdf,.pdf" style="display:none;" />
                   </label>
                 </div>
               </div>
 
-              <label class="cb-inline-check" style="margin-bottom:12px;">
-                <input type="checkbox" id="chkCbUseBrandCatalog" checked />
-                <span>Incluir también automáticamente el catálogo de productos y PDFs ya analizados en esta página</span>
-              </label>
+              <div class="cb-sources-grid" style="margin-bottom:14px;">
+                <label class="cb-channel-tile" id="cbSourcePdfTile">
+                  <input type="checkbox" id="chkCbUseChatbotPdfs" checked />
+                  <div class="cb-channel-body">
+                    <div class="cb-channel-top">
+                      <strong>PDF(s) subidos en el Chat Bot</strong>
+                      <span id="cbSourcePdfBadge" class="badge ok">Activo</span>
+                    </div>
+                    <span>Responde usando los PDFs específicos cargados aquí abajo (precios, políticas, FAQ o guías del bot).</span>
+                  </div>
+                </label>
+
+                <label class="cb-channel-tile" id="cbSourcePageTile">
+                  <input type="checkbox" id="chkCbUseBrandCatalog" checked />
+                  <div class="cb-channel-body">
+                    <div class="cb-channel-top">
+                      <strong>Información ya analizada de esta página</strong>
+                      <span id="cbSourcePageBadge" class="badge ok">Activo</span>
+                    </div>
+                    <span>Usa el catálogo, productos, sitio web y PDFs ya subidos en la sección de Negocio/Estudio de Diseño.</span>
+                  </div>
+                </label>
+              </div>
+              <p id="cbSourcesWarnMsg" class="feedback-line" style="margin-bottom:8px;display:none;"></p>
 
               <p id="cbPdfMsg" class="feedback-line" style="margin-bottom:8px;"></p>
               <div id="cbPdfList" class="cb-pdf-list"></div>
             </div>
 
-            <!-- PERSONALIDAD E INSTRUCCIONES (COLAPSABLE) -->
+            <!-- PERSONALIDAD E INSTRUCCIONES (AMPLIA Y AUTO-EXPANDIBLE AL ESCRIBIR) -->
             <div class="section-block">
               <details id="accCbPersonality" class="trimix-accordion">
                 <summary class="trimix-accordion-summary">
                   <span class="trimix-acc-left">
                     <strong>Personalidad, saludo e instrucciones del bot</strong>
-                    <span class="trimix-opt-badge">Opcional</span>
+                    <span class="trimix-opt-badge">Amplio · Auto-expandible</span>
                   </span>
                   <span class="trimix-acc-chevron" aria-hidden="true">▾</span>
                 </summary>
@@ -1811,12 +1831,12 @@
                     </div>
                     <div class="field-clean">
                       <label for="cbWelcomeInput">Saludo inicial personalizado (opcional)</label>
-                      <input id="cbWelcomeInput" type="text" placeholder="Ej: ¡Hola! Bienvenido a nuestra tienda. ¿Qué producto buscas?" />
+                      <textarea id="cbWelcomeInput" class="cb-autogrow-textarea cb-welcome-area" rows="2" placeholder="Ej: ¡Hola! Bienvenido a nuestra tienda. ¿Qué producto o servicio buscas hoy?"></textarea>
                     </div>
                   </div>
-                  <div class="field-clean" style="margin-top:10px;">
-                    <label for="cbCustomInstructions">Reglas o indicaciones adicionales para la IA (opcional)</label>
-                    <textarea id="cbCustomInstructions" rows="3" placeholder="Ej: Nunca ofrecer descuentos que no estén en el PDF. Derivar casos urgentes al WhatsApp oficial."></textarea>
+                  <div class="field-clean" style="margin-top:14px;">
+                    <label for="cbCustomInstructions">Personalidad, reglas e instrucciones detalladas para el bot (se expande automáticamente al escribir)</label>
+                    <textarea id="cbCustomInstructions" class="cb-autogrow-textarea cb-instructions-area" rows="6" placeholder="Escribe con toda libertad cómo debe comportarse tu Chat Bot:&#10;• Qué tono y personalidad usar&#10;• Reglas de precios, envíos, horarios o garantías&#10;• Qué responder ante objeciones o cuándo derivar a WhatsApp&#10;• Qué temas NO debe mencionar"></textarea>
                   </div>
                 </div>
               </details>

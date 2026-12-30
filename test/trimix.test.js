@@ -3482,7 +3482,7 @@ test('v3.18.0: Multi-turn Chat Bot memory (no re-greeting, context follow-ups, r
     assert.ok(appJs.includes('enterWorkingCalendarDay') && appJs.includes('saveFinalConfigForWorkingDay'), 'Web JS must manage specific day vs general mode');
     assert.ok(mainDart.includes('_workingCalendarDay') && mainDart.includes('_buildWorkingScopeBanner'), 'Flutter main shell must show persistent working day vs general scope banner');
     assert.ok(cbDart.includes('Nueva conversación') && cbDart.includes('_resetConversation'), 'Flutter ChatbotView must support resetting multi-turn conversation');
-    assert.ok(/version:\s*3\.(18|19|20|21)\.\d+\+\d+/.test(pubspec), 'Flutter pubspec must be bumped to >= 3.18.0');
+    assert.ok(/version:\s*3\.(18|19|20|21|22)\.\d+\+\d+/.test(pubspec), 'Flutter pubspec must be bumped to >= 3.18.0');
   } finally {
     if (prevGem !== undefined) process.env.GEMINI_API_KEY = prevGem;
     if (prevGroq !== undefined) process.env.GROQ_API_KEY = prevGroq;
@@ -3622,12 +3622,104 @@ test('v3.19.0: Day-only scope banner (Save/Discard), 10s custom Reel video, Per-
     assert.equal(mainDart.includes('Modo General · Día actual'), false, 'Flutter must not show Modo General banner');
     assert.ok(mainDart.includes('1 · ESTUDIO DE DISEÑO') && mainDart.includes('2 · CHAT BOT IA') && mainDart.includes('3 · ANUNCIOS META'), 'Flutter Drawer must organize 3 major services');
     assert.ok(adsDart.includes('Desconectar administrador de anuncios') && adsDart.includes('_editAd'), 'Flutter AdsView must support editing ads and disconnecting at bottom');
-    assert.ok(pubspec.includes('version: 3.21.0+32'), 'Flutter pubspec must be 3.21.0+32');
+    assert.ok(/version:\s*3\.2[12]\.\d+\+\d+/.test(pubspec), 'Flutter pubspec must be >= 3.21.0');
     const styleDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'screens', 'step_style_view.dart'), 'utf8');
     assert.equal(styleDart.includes('_buildSocialCaptionBody'), false, 'Flutter StepStyleView must remove redundant standalone Descripción para redes panel');
     assert.equal(styleDart.includes('Guardar ajustes de Reel'), false, 'Flutter StepStyleView must remove redundant Save Reel button');
     assert.ok(styleDart.includes("'id': 'caption'"), 'Flutter StepStyleView copy editor must retain Descripción tab');
   } finally {
+    deleteUserAccount(ownerId);
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('v3.22.0: Chatbot knowledge source selection (1 or both), auto-expanding personality box, and view/download PDFs (Web + Flutter)', async () => {
+  const { collectBrandKnowledge } = require('../src/chatbot/chatbotEngine');
+  const { DATA_DIR } = require('../src/vault/cryptoVault');
+  const { upsertBrand } = require('../src/jobs/scheduler');
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const reg = registerUser({ name: 'V322 Tester', email: `v322_${Date.now()}@trimix.cl`, password: 'Password123!' });
+  const ownerId = reg.user.id;
+  const hdrAuth = { Authorization: `Bearer ${reg.token}` };
+  const pdfDir = path.join(DATA_DIR, 'brand-pdfs');
+  fs.mkdirSync(pdfDir, { recursive: true });
+  const bizFile = `test_biz_${Date.now()}.pdf`;
+  const botFile = `test_bot_${Date.now()}.pdf`;
+  const dummyPdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n', 'utf8');
+  fs.writeFileSync(path.join(pdfDir, bizFile), dummyPdf);
+  fs.writeFileSync(path.join(pdfDir, botFile), dummyPdf);
+
+  try {
+    const brand = upsertBrand({
+      name: 'Marca Fuentes',
+      products: [{ id: 'p_page', name: 'Servicio Exclusivo Pagina', price: '$18.000', summary: 'Viene del análisis de la página.' }],
+      businessDocs: [{ id: 'bdoc_322', fileName: 'catalogo_pagina.pdf', storedFileName: bizFile, numPages: 2, productsCount: 1 }],
+      chatbot: {
+        enabled: true,
+        useChatbotPdfs: true,
+        useBrandCatalog: false,
+        customInstructions: 'Instrucción larga detallada '.repeat(60),
+        knowledgeDocs: [{
+          id: 'cbdoc_322',
+          fileName: 'manual_bot.pdf',
+          storedFileName: botFile,
+          numPages: 3,
+          productsCount: 1,
+          products: [{ name: 'Paquete Exclusivo Bot', price: '$29.990', summary: 'Solo existe en el PDF del bot.' }],
+          rawText: 'Paquete Exclusivo Bot cuesta $29.990.'
+        }]
+      }
+    }, ownerId);
+
+    // 1) ONLY Chatbot PDF selected -> sees bot PDF product, excludes page catalog
+    const onlyBot = collectBrandKnowledge(brand);
+    assert.equal(onlyBot.products.some((p) => p.name === 'Paquete Exclusivo Bot'), true);
+    assert.equal(onlyBot.products.some((p) => p.name === 'Servicio Exclusivo Pagina'), false);
+
+    // 2) ONLY Page Info selected -> sees page catalog, excludes bot PDF
+    const onlyPage = collectBrandKnowledge({ ...brand, chatbot: { ...brand.chatbot, useChatbotPdfs: false, useBrandCatalog: true } });
+    assert.equal(onlyPage.products.some((p) => p.name === 'Servicio Exclusivo Pagina'), true);
+    assert.equal(onlyPage.products.some((p) => p.name === 'Paquete Exclusivo Bot'), false);
+
+    // 3) BOTH selected -> sees both sources together
+    const both = collectBrandKnowledge({ ...brand, chatbot: { ...brand.chatbot, useChatbotPdfs: true, useBrandCatalog: true } });
+    assert.equal(both.products.some((p) => p.name === 'Servicio Exclusivo Pagina'), true);
+    assert.equal(both.products.some((p) => p.name === 'Paquete Exclusivo Bot'), true);
+
+    // 4) View (inline) & Download (attachment) endpoints for BOTH business PDF and chatbot PDF
+    const bizView = await fetch(`${base}/api/brands/${brand.id}/pdf/bdoc_322/download`, { headers: hdrAuth });
+    assert.equal(bizView.status, 200);
+    assert.ok(String(bizView.headers.get('content-disposition') || '').includes('inline'));
+
+    const bizDl = await fetch(`${base}/api/brands/${brand.id}/pdf/bdoc_322/download?download=1`, { headers: hdrAuth });
+    assert.equal(bizDl.status, 200);
+    assert.ok(String(bizDl.headers.get('content-disposition') || '').includes('attachment'));
+
+    const botView = await fetch(`${base}/api/brands/${brand.id}/chatbot/pdf/cbdoc_322/download`, { headers: hdrAuth });
+    assert.equal(botView.status, 200);
+    assert.ok(String(botView.headers.get('content-disposition') || '').includes('inline'));
+
+    const botDl = await fetch(`${base}/api/brands/${brand.id}/chatbot/pdf/cbdoc_322/download?download=1`, { headers: hdrAuth });
+    assert.equal(botDl.status, 200);
+    assert.ok(String(botDl.headers.get('content-disposition') || '').includes('attachment'));
+
+    // 5) Web & Flutter UI markers
+    const html = fs.readFileSync(path.join(__dirname, '..', 'docs', 'index.html'), 'utf8');
+    const appJs = fs.readFileSync(path.join(__dirname, '..', 'docs', 'app.js'), 'utf8');
+    const cbDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'screens', 'chatbot_view.dart'), 'utf8');
+    const bizDart = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'lib', 'screens', 'step_business_view.dart'), 'utf8');
+    const pubspec = fs.readFileSync(path.join(__dirname, '..', 'mobile_flutter', 'pubspec.yaml'), 'utf8');
+
+    assert.ok(html.includes('id="chkCbUseChatbotPdfs"') && html.includes('id="chkCbUseBrandCatalog"') && html.includes('cb-autogrow-textarea'), 'Web must have 2-source Chatbot checkboxes and auto-growing personality textarea');
+    assert.ok(appJs.includes('autoGrowTextarea') && appJs.includes('/chatbot/pdf/') && appJs.includes('Ver PDF') && appJs.includes('Descargar'), 'Web JS must auto-grow instructions and offer View/Download PDF buttons');
+    assert.ok(cbDart.includes('_useChatbotPdfs') && cbDart.includes('minLines: 6') && cbDart.includes('maxLines: null') && cbDart.includes('buildChatbotPdfUrl'), 'Flutter ChatbotView must support 1-or-both sources, auto-expanding instructions, and View/Download PDFs');
+    assert.ok(bizDart.includes('buildBrandPdfUrl') && bizDart.includes('Ver PDF') && bizDart.includes('Descargar'), 'Flutter StepBusinessView must offer View/Download PDF buttons');
+    assert.ok(pubspec.includes('version: 3.22.0+33'), 'Flutter pubspec must be 3.22.0+33');
+  } finally {
+    try { fs.unlinkSync(path.join(pdfDir, bizFile)); } catch {}
+    try { fs.unlinkSync(path.join(pdfDir, botFile)); } catch {}
     deleteUserAccount(ownerId);
     await new Promise((resolve) => server.close(resolve));
   }

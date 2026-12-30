@@ -5071,3 +5071,35 @@ input:focus, select:focus, textarea:focus {
   background: var(--pink);
   box-shadow: 0 0 0 4px rgba(236, 72, 153, 0.22);
 }
+
+/* v3.22.0: Chat Bot sources selector + auto-expanding personality/instructions textarea */
+.cb-sources-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.cb-autogrow-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  line-height: 1.55;
+  font-size: 14px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--hairline-strong);
+  background: #ffffff;
+  color: var(--ink);
+  overflow-y: hidden;
+  resize: vertical;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.cb-autogrow-textarea:focus {
+  outline: none;
+  border-color: var(--pink);
+  box-shadow: 0 0 0 3px rgba(236, 72, 153, 0.14);
+}
+.cb-instructions-area {
+  min-height: 160px;
+}
+.cb-welcome-area {
+  min-height: 56px;
+}

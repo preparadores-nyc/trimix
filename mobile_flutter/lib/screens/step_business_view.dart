@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../services/trimix_api.dart';
 import '../widgets/trimix_ui.dart';
 
@@ -317,32 +318,90 @@ class _StepBusinessViewState extends State<StepBusinessView> {
           else
             ...docs.map((raw) {
               final d = raw as Map<String, dynamic>;
-              return ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                leading: const Icon(CupertinoIcons.doc_text_fill, color: TrimixColors.pink),
-                title: Text(
-                  (d['fileName'] ?? 'catalogo.pdf').toString(),
-                  style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              final docId = (d['id'] ?? '').toString();
+              final bid = (b?['id'] ?? '').toString();
+              return Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: TrimixColors.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: TrimixColors.border),
                 ),
-                subtitle: Text(
-                  '${d['numPages'] ?? 1} pág. · ${d['productsCount'] ?? 0} productos extraídos',
-                  style: const TextStyle(fontSize: 12),
-                ),
-                trailing: IconButton(
-                  icon: const Icon(CupertinoIcons.trash, size: 18, color: TrimixColors.danger),
-                  onPressed: _busy
-                      ? null
-                      : () async {
-                          setState(() => _busy = true);
-                          try {
-                            await widget.api.deleteBrandPdf(b!['id'].toString(), d['id'].toString());
-                            await widget.onRefresh();
-                          } finally {
-                            if (mounted) setState(() => _busy = false);
-                          }
-                        },
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(CupertinoIcons.doc_text_fill, size: 19, color: TrimixColors.pink),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                (d['fileName'] ?? 'catalogo.pdf').toString(),
+                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              Text(
+                                '${d['numPages'] ?? 1} pág. · ${d['productsCount'] ?? 0} productos extraídos',
+                                style: const TextStyle(fontSize: 11.8, color: TrimixColors.muted),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          ),
+                          onPressed: () {
+                            final url = widget.api.buildBrandPdfUrl(bid, docId, download: false);
+                            launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                          },
+                          icon: const Icon(CupertinoIcons.eye, size: 14),
+                          label: const Text('Ver PDF', style: TextStyle(fontSize: 12)),
+                        ),
+                        const SizedBox(width: 6),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          ),
+                          onPressed: () {
+                            final url = widget.api.buildBrandPdfUrl(bid, docId, download: true);
+                            launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                          },
+                          icon: const Icon(CupertinoIcons.arrow_down_circle, size: 14),
+                          label: const Text('Descargar', style: TextStyle(fontSize: 12)),
+                        ),
+                        const Spacer(),
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          tooltip: 'Eliminar PDF',
+                          icon: const Icon(CupertinoIcons.trash, size: 17, color: TrimixColors.danger),
+                          onPressed: _busy
+                              ? null
+                              : () async {
+                                  setState(() => _busy = true);
+                                  try {
+                                    await widget.api.deleteBrandPdf(bid, docId);
+                                    await widget.onRefresh();
+                                  } finally {
+                                    if (mounted) setState(() => _busy = false);
+                                  }
+                                },
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               );
             }),
